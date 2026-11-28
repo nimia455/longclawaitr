@@ -145,8 +145,124 @@ function buildBridgeScript(runId: string): string {
     var reason = e && e.reason ? (e.reason.message || String(e.reason)) : 'Unhandled promise rejection';
     send('error', 'error', [reason]);
   });
+
+  // Prevent opaque-origin SecurityError in snippets that call history.pushState/replaceState
+  try {
+    var noopHistory = function() {};
+    window.history.pushState = noopHistory;
+    window.history.replaceState = noopHistory;
+  } catch (e) {}
+
+  // Never allow broken or unhandled <form> submissions to navigate the sandbox to the host app
+  document.addEventListener('submit', function(e) {
+    if (!e.defaultPrevented) {
+      e.preventDefault();
+      send('console', 'info', ['Form submission was handled inside the preview sandbox.']);
+    }
+  }, false);
+
+  try {
+    var origFormSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function() {
+      var evt = new Event('submit', { bubbles: true, cancelable: true });
+      this.dispatchEvent(evt);
+    };
+    void origFormSubmit;
+  } catch (e) {}
+
+  // Prevent relative/empty/external <a> clicks from navigating the preview iframe to Longclaw
+  document.addEventListener('click', function(e) {
+    if (e.defaultPrevented) return;
+    var target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    var anchor = target.closest('a[href]');
+    if (!anchor) return;
+    var rawHref = (anchor.getAttribute('href') || '').trim();
+    if (!rawHref || rawHref === '#') {
+      e.preventDefault();
+      return;
+    }
+    if (rawHref.charAt(0) === '#') {
+      e.preventDefault();
+      var dest = document.getElementById(rawHref.slice(1));
+      if (dest && typeof dest.scrollIntoView === 'function') {
+        dest.scrollIntoView({ behavior: 'smooth' });
+      }
+      return;
+    }
+    if (/^mailto:|^tel:/i.test(rawHref)) {
+      return;
+    }
+    // Block all page navigations inside the sandboxed preview iframe
+    e.preventDefault();
+    send('console', 'info', ['Navigation to "' + rawHref + '" was blocked inside the preview sandbox.']);
+  }, false);
 })();
 </script>`;
+}
+
+function isExternalOrDataUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.startsWith('https://') ||
+    clean.startsWith('http://') ||
+    clean.startsWith('//') ||
+    clean.startsWith('data:') ||
+    clean.startsWith('blob:')
+  );
+}
+
+/**
+ * Neutralize tags in user HTML that would load the parent Longclaw SPA into the preview iframe
+ * (e.g. relative <script src="/src/main.tsx">, <link href="styles.css">, <iframe src="/">, <meta http-equiv="refresh">).
+ */
+function sanitizeHtmlForSandbox(html: string): { sanitized: string; skippedAssets: string[] } {
+  const skippedAssets: string[] = [];
+
+  let sanitized = html
+    // Strip meta refresh redirects & base tag overrides
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/<base\b[^>]*>/gi, '')
+    // Strip relative local <script src="..."> tags (keep CDN/external scripts)
+    .replace(
+      /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>[\s\S]*?<\/script>/gi,
+      (full, _before, dq, sq, uq) => {
+        const src = (dq ?? sq ?? uq ?? '').trim();
+        if (src && isExternalOrDataUrl(src)) {
+          return full;
+        }
+        if (src) skippedAssets.push(src);
+        return '';
+      }
+    )
+    // Strip relative local <link rel="stylesheet" href="..."> tags (keep CDN/external CSS)
+    .replace(
+      /<link\b([^>]*?)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>/gi,
+      (full, _before, dq, sq, uq) => {
+        const href = (dq ?? sq ?? uq ?? '').trim();
+        if (href && isExternalOrDataUrl(href)) {
+          return full;
+        }
+        if (href && /rel\s*=\s*["']?(?:stylesheet|modulepreload|preload|manifest)["']?/i.test(full)) {
+          skippedAssets.push(href);
+          return '';
+        }
+        return full;
+      }
+    )
+    // Prevent empty or relative <iframe src=""> / <iframe src="/"> from embedding Longclaw itself
+    .replace(
+      /<iframe\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>/gi,
+      (full, before, dq, sq, uq, after) => {
+        const src = (dq ?? sq ?? uq ?? '').trim();
+        if (src && (isExternalOrDataUrl(src) || src.toLowerCase() === 'about:blank')) {
+          return full;
+        }
+        return `<iframe${before} src="about:blank"${after}>`;
+      }
+    );
+
+  return { sanitized, skippedAssets };
 }
 
 function buildHtmlPreview(
@@ -157,26 +273,37 @@ function buildHtmlPreview(
   siblingJs?: string
 ): string {
   const bridge = buildBridgeScript(runId);
-  const trimmed = code.trim();
+  const { sanitized, skippedAssets } = sanitizeHtmlForSandbox(code);
+  const trimmed = sanitized.trim();
   const hasFullDoc = /<!doctype|<html[\s>]/i.test(trimmed);
   const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
   const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
 
+  const hasExternalScriptRef = skippedAssets.some((a) => /\.(?:m?js|ts)$/i.test(a));
+  const hasExternalCssRef = skippedAssets.some((a) => /\.css$/i.test(a));
   const extraCss =
-    siblingCss && !/<style[\s>]/i.test(trimmed)
+    siblingCss && (hasExternalCssRef || !/<style[\s>]/i.test(trimmed))
       ? `<style>\n${siblingCss}\n</style>`
       : '';
   const extraJs =
-    siblingJs && !/<script[\s>]/i.test(trimmed)
+    siblingJs && (hasExternalScriptRef || !/<script[\s>]/i.test(trimmed))
       ? `<script>\n${siblingJs}\n</script>`
+      : '';
+  const skippedNoticeScript =
+    skippedAssets.length > 0 && !siblingCss && !siblingJs
+      ? `<script>console.info(${safeJsonEmbed(
+          `Skipped local asset reference (${skippedAssets.join(', ')}) in standalone preview.`
+        )});</script>`
       : '';
 
   if (hasFullDoc) {
     let doc = trimmed;
     if (/<head[^>]*>/i.test(doc)) {
-      doc = doc.replace(/<head[^>]*>/i, (m) => `${m}\n${bridge}\n${extraCss}`);
+      doc = doc.replace(/<head[^>]*>/i, (m) => `${m}\n${bridge}\n${skippedNoticeScript}\n${extraCss}`);
+    } else if (/<html[^>]*>/i.test(doc)) {
+      doc = doc.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bridge}${skippedNoticeScript}${extraCss}</head>`);
     } else {
-      doc = doc.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bridge}${extraCss}</head>`);
+      doc = `${bridge}\n${skippedNoticeScript}\n${extraCss}\n${doc}`;
     }
     if (extraJs) {
       if (/<\/body>/i.test(doc)) {
@@ -194,6 +321,7 @@ function buildHtmlPreview(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   ${bridge}
+  ${skippedNoticeScript}
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     body {
@@ -208,7 +336,7 @@ function buildHtmlPreview(
   ${extraCss}
 </head>
 <body>
-  ${code}
+  ${sanitized}
   ${extraJs}
 </body>
 </html>`;

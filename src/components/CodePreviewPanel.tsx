@@ -309,9 +309,11 @@ export function CodePreviewPanel({
               <iframe
                 ref={iframeRef}
                 key={runId}
+                name="longclaw-code-preview"
                 title={`${cp.liveResultTitle} (${normalizedLang})`}
                 srcDoc={previewDoc.srcDoc}
                 sandbox="allow-scripts allow-forms allow-modals"
+                referrerPolicy="no-referrer"
                 className="w-full h-full border-0 bg-[var(--card)]"
               />
             </div>
