@@ -50,6 +50,7 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess: () => void;
   onOpenLegal: (type: LegalDocType) => void;
+  onContinueAsGuest?: () => void;
   onAuthFlowPendingChange?: (pending: boolean) => void;
 }
 
@@ -111,6 +112,7 @@ export function AuthModal({
   onClose,
   onSuccess,
   onOpenLegal,
+  onContinueAsGuest,
   onAuthFlowPendingChange,
 }: AuthModalProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -1263,7 +1265,23 @@ export function AuthModal({
             </div>
 
             {viewMode !== 'created' && (
-              <p className="text-[11px] text-[var(--mut)] text-center mt-5">{a.footerSecurity}</p>
+              <div className="mt-5 space-y-3">
+                {viewMode === 'email' && onContinueAsGuest && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      onContinueAsGuest();
+                    }}
+                    className="w-full py-2 rounded-full border border-[var(--bd)] text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {lang === 'tr'
+                      ? 'Hesap açmadan misafir olarak dene'
+                      : 'Continue without an account'}
+                  </button>
+                )}
+                <p className="text-[11px] text-[var(--mut)] text-center">{a.footerSecurity}</p>
+              </div>
             )}
           </motion.div>
         </motion.div>

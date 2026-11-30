@@ -86,23 +86,53 @@ export function CodePreviewPanel({
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = useState<boolean>(previewDoc.isConsoleFirst);
   const [copied, setCopied] = useState(false);
+  const [navigationBlocked, setNavigationBlocked] = useState(false);
 
-  // Reset console and auto-open for console-first scripts whenever target code/run changes
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeLoadCountRef = useRef(0);
+
+  // Reset console, load counter, and navigation guard whenever target code/run/tab changes
   useEffect(() => {
     setConsoleLogs([]);
     setConsoleOpen(previewDoc.isConsoleFirst);
+    setNavigationBlocked(false);
+    iframeLoadCountRef.current = 0;
   }, [runId, previewDoc.isConsoleFirst]);
 
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    if (activeTab === 'preview') {
+      iframeLoadCountRef.current = 0;
+    }
+  }, [activeTab]);
 
-  // Receive console & error messages strictly from our sandboxed preview iframe
+  // Receive console, error, and navigation-guard messages strictly from our sandboxed preview iframe
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (!iframeRef.current?.contentWindow || event.source !== iframeRef.current.contentWindow) {
         return;
       }
       const data = event.data;
-      if (!data || data.source !== 'longclaw-preview' || data.runId !== runId) return;
+      if (!data) return;
+
+      if (data.source === 'longclaw-preview-blocked') {
+        setNavigationBlocked(true);
+        setConsoleOpen(true);
+        setConsoleLogs((prev) => [
+          ...prev.slice(-99),
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            level: 'error',
+            text:
+              lang === 'tr'
+                ? 'Önizleme kodu üst uygulamaya veya geçersiz bir rotaya yönlenmeye çalıştı ve engellendi.'
+                : 'Preview snippet attempted to navigate to an invalid route or the parent app and was blocked.',
+          },
+        ]);
+        return;
+      }
+
+      if (data.source !== 'longclaw-preview' || data.runId !== runId) return;
+      if (data.type === 'ready') return;
 
       const level: ConsoleEntry['level'] =
         data.level === 'warn' || data.level === 'error' || data.level === 'info'
@@ -125,7 +155,7 @@ export function CodePreviewPanel({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [runId]);
+  }, [runId, lang]);
 
   const handleCopy = async () => {
     try {
@@ -306,16 +336,63 @@ export function CodePreviewPanel({
                   : 'w-full sm:rounded-xl border-0 sm:border border-[var(--bd)] shadow-xs'
               }`}
             >
-              <iframe
-                ref={iframeRef}
-                key={runId}
-                name="longclaw-code-preview"
-                title={`${cp.liveResultTitle} (${normalizedLang})`}
-                srcDoc={previewDoc.srcDoc}
-                sandbox="allow-scripts allow-forms allow-modals"
-                referrerPolicy="no-referrer"
-                className="w-full h-full border-0 bg-[var(--card)]"
-              />
+              {navigationBlocked ? (
+                <div className="w-full h-full flex items-center justify-center p-6 bg-[var(--bg)] text-[var(--tx)]">
+                  <div className="max-w-sm w-full rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-6 text-center space-y-3">
+                    <h3 className="text-sm font-semibold">
+                      {lang === 'tr'
+                        ? 'Önizleme dışına yönlendirme engellendi'
+                        : 'Preview navigation blocked'}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[var(--mut)]">
+                      {lang === 'tr'
+                        ? 'Bu kod parçası hata verdi veya başka bir sayfaya yönlenmeye çalıştı. Önizlemeyi sıfırlamak için yeniden çalıştır.'
+                        : 'This code snippet errored or tried to navigate away from the sandbox. Click Re-run to reset the preview.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavigationBlocked(false);
+                        setRunCounter((n) => n + 1);
+                      }}
+                      className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span>{cp.rerunTitle}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <iframe
+                  ref={iframeRef}
+                  key={runId}
+                  name="longclaw-code-preview"
+                  title={`${cp.liveResultTitle} (${normalizedLang})`}
+                  srcDoc={previewDoc.srcDoc}
+                  sandbox="allow-scripts allow-forms allow-modals"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => {
+                    iframeLoadCountRef.current += 1;
+                    // Any load after the initial srcDoc mount means the preview attempted to navigate away
+                    if (iframeLoadCountRef.current > 1) {
+                      setNavigationBlocked(true);
+                      setConsoleOpen(true);
+                      setConsoleLogs((prev) => [
+                        ...prev.slice(-99),
+                        {
+                          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                          level: 'error',
+                          text:
+                            lang === 'tr'
+                              ? 'Önizleme içi sayfa yönlendirmesi engellendi.'
+                              : 'Page navigation inside the preview iframe was blocked.',
+                        },
+                      ]);
+                    }
+                  }}
+                  className="w-full h-full border-0 bg-[var(--card)]"
+                />
+              )}
             </div>
           </div>
         ) : (

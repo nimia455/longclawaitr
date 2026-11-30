@@ -11,6 +11,9 @@ import {
   Terminal,
   Loader2,
   AlertCircle,
+  Download,
+  Keyboard,
+  ShieldCheck,
 } from 'lucide-react';
 import { ConnectorsIcon } from './Icons';
 import { AnimatePresence, motion } from 'motion/react';
@@ -29,6 +32,7 @@ import {
   normalizeCommandName,
 } from '../lib/commands';
 import { Language } from '../lib/i18n';
+import { LegalDocType } from './LegalModal';
 
 export type FontPreference = 'auto' | 'tr-sans' | 'jakarta' | 'serif';
 export type SettingsTab = 'profile' | 'commands' | 'general';
@@ -52,6 +56,9 @@ interface SettingsModalProps {
   onChangeFontPref: (pref: FontPreference) => void;
   onOpenConnectors: () => void;
   onProfileUpdated?: () => void;
+  onExportAllChats?: () => void;
+  chatCount?: number;
+  onOpenLegal?: (type: LegalDocType) => void;
   onClose: () => void;
 }
 
@@ -72,6 +79,9 @@ export function SettingsModal({
   onChangeFontPref,
   onOpenConnectors,
   onProfileUpdated,
+  onExportAllChats,
+  chatCount = 0,
+  onOpenLegal,
   onClose,
 }: SettingsModalProps) {
   const isTr = lang === 'tr';
@@ -912,6 +922,117 @@ export function SettingsModal({
                         >
                           {isTr ? 'Profili düzenle' : 'Edit profile'}
                         </button>
+                      </div>
+                    )}
+
+                    {/* Export All Chats Backup */}
+                    {onExportAllChats && (
+                      <div className="py-4 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">
+                            {isTr ? 'Veri yedeği' : 'Data backup'}
+                          </p>
+                          <p className="text-xs text-[var(--mut)] mt-0.5">
+                            {isTr
+                              ? `Tüm sohbetlerini (${chatCount}) JSON dosyası olarak indir.`
+                              : `Download all saved chats (${chatCount}) as a portable JSON file.`}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={chatCount === 0}
+                          onClick={onExportAllChats}
+                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{isTr ? 'Dışa aktar' : 'Export JSON'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Keyboard Shortcuts */}
+                    <div className="py-4 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <Keyboard className="w-3.5 h-3.5 text-[var(--mut)]" />
+                        <p className="text-sm font-medium">
+                          {isTr ? 'Klavye kısayolları' : 'Keyboard shortcuts'}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs">
+                        {(
+                          [
+                            {
+                              label: isTr ? 'Yeni sohbet' : 'New chat',
+                              keys: '⌘ / Ctrl + K',
+                            },
+                            {
+                              label: isTr ? 'Kenar çubuğunu aç/kapat' : 'Toggle sidebar',
+                              keys: '⌘ / Ctrl + B',
+                            },
+                            {
+                              label: isTr ? 'Komut menüsü' : 'Slash commands',
+                              keys: '/',
+                            },
+                            {
+                              label: isTr ? 'Pencereyi kapat' : 'Close dialog',
+                              keys: 'Esc',
+                            },
+                          ] as const
+                        ).map((item) => (
+                          <div
+                            key={item.keys}
+                            className="flex items-center justify-between gap-3 py-1"
+                          >
+                            <span className="text-[var(--mut)]">{item.label}</span>
+                            <kbd className="px-2 py-0.5 rounded-md border border-[var(--bd)] bg-[var(--surf)] font-mono text-[11px] text-[var(--tx)] shrink-0">
+                              {item.keys}
+                            </kbd>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Legal & Privacy */}
+                    {onOpenLegal && (
+                      <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-3.5 h-3.5 text-[var(--mut)]" />
+                          <p className="text-sm font-medium">
+                            {isTr ? 'Yasal ve gizlilik' : 'Legal & privacy'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenLegal('gizlilik');
+                            }}
+                            className="text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-4 cursor-pointer"
+                          >
+                            {isTr ? 'Gizlilik Politikası' : 'Privacy Policy'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenLegal('sartlar');
+                            }}
+                            className="text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-4 cursor-pointer"
+                          >
+                            {isTr ? 'Kullanım Şartları' : 'Terms of Use'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenLegal('kvkk');
+                            }}
+                            className="text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-4 cursor-pointer"
+                          >
+                            KVKK
+                          </button>
+                        </div>
                       </div>
                     )}
                   </motion.div>

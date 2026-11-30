@@ -9,6 +9,7 @@ const port = Number(process.env.PORT) || 3000;
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    app.use(express.static(path.resolve(__dirname, 'public'), { dotfiles: 'deny' }));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -16,9 +17,19 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist'), { dotfiles: 'deny' }));
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        dotfiles: 'deny',
+        immutable: true,
+        maxAge: '1y',
+      })
+    );
+    app.use(express.static(distDir, { dotfiles: 'deny', index: false }));
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 

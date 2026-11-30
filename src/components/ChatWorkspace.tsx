@@ -35,6 +35,8 @@ import {
   Mic,
   AudioLines,
   Loader2,
+  Download,
+  LogIn,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { LIQUID_MORPH, LIQUID_SPRING, LIQUID_TAP } from '../lib/motion';
@@ -72,7 +74,15 @@ import {
   PendingGmailAction,
 } from './ConnectorsModal';
 import { FontPreference, SettingsModal, SettingsTab } from './SettingsModal';
+import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
+import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
+import {
+  extractWidgetBlocks,
+  InlineWidgetSpec,
+  stripWidgetBlocks,
+  WidgetType,
+} from '../lib/widgets';
 import {
   SlashCommandItem,
   filterSlashCommands,
@@ -148,6 +158,8 @@ interface ChatWorkspaceProps {
   onUpdateChatMessages: (chatId: string, messages: ChatMessage[], newTitle?: string) => Promise<void>;
   onSignOut: () => void;
   onDeleteAccount: () => Promise<void>;
+  onOpenAuth?: (tab: 'in' | 'up') => void;
+  onOpenLegal?: (type: LegalDocType) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   lang: Language;
@@ -177,6 +189,8 @@ export function ChatWorkspace({
   onUpdateChatMessages,
   onSignOut,
   onDeleteAccount,
+  onOpenAuth,
+  onOpenLegal,
   theme,
   onToggleTheme,
   lang,
@@ -201,6 +215,81 @@ export function ChatWorkspace({
     !title || title === 'Yeni sohbet' || title === 'New chat';
   const formatChatTitle = (title?: string | null) =>
     isDefaultChatTitle(title) ? t.common.newChat : title!;
+
+  const triggerFileDownload = (filename: string, content: string, mimeType: string) => {
+    try {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {}
+  };
+
+  const handleExportCurrentChatMarkdown = () => {
+    if (!currentChat || currentChat.messages.length === 0) return;
+    const title = formatChatTitle(currentChat.title);
+    const lines: string[] = [
+      `# ${title}`,
+      '',
+      `_${lang === 'tr' ? 'Longclaw dışa aktarma' : 'Exported from Longclaw'} · ${new Date().toISOString().slice(0, 10)}_`,
+      '',
+      '---',
+      '',
+    ];
+    for (const msg of currentChat.messages) {
+      const speaker =
+        msg.role === 'user' ? (lang === 'tr' ? 'Kullanıcı' : 'You') : 'Longclaw';
+      const cleanedBody = stripGmailDraftBlocks(stripWidgetBlocks(msg.content || '')).trim();
+      lines.push(`## ${speaker}`, '', cleanedBody || (msg.generatedImage ? `_[Image: ${msg.generatedImage.title || 'Generated image'}]_` : ''), '');
+      if (msg.sources && msg.sources.length > 0) {
+        lines.push(`**${lang === 'tr' ? 'Kaynaklar' : 'Sources'}:**`);
+        for (const src of msg.sources) {
+          lines.push(`- [${src.title || src.url}](${src.url})`);
+        }
+        lines.push('');
+      }
+    }
+    const slug = title
+      .toLowerCase()
+      .replace(/[^a-z0-9ğüşöçıİĞÜŞÖÇ]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'longclaw-chat';
+    triggerFileDownload(`${slug}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+    showWorkspaceToast(lang === 'tr' ? 'Sohbet Markdown olarak indirildi.' : 'Conversation exported as Markdown.');
+  };
+
+  const handleExportAllChatsJson = () => {
+    if (chats.length === 0) return;
+    const payload = {
+      app: 'Longclaw',
+      exportedAt: new Date().toISOString(),
+      chatCount: chats.length,
+      chats: chats.map((c) => ({
+        id: c.id,
+        title: formatChatTitle(c.title),
+        pinned: Boolean(c.pin),
+        depth: c.depth,
+        messages: (c.messages || []).map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: stripGmailDraftBlocks(stripWidgetBlocks(m.content || '')).trim(),
+          sources: m.sources || [],
+        })),
+      })),
+    };
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      `longclaw-backup-${dateStamp}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8'
+    );
+    showWorkspaceToast(lang === 'tr' ? 'Tüm sohbetler JSON olarak indirildi.' : 'All chats exported as JSON.');
+  };
 
   // Local chat settings
   const [depth, setDepth] = useState<'fast' | 'mid' | 'deep'>(currentChat?.depth || 'mid');
@@ -290,6 +379,8 @@ export function ChatWorkspace({
   const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
   const [streamingThoughts, setStreamingThoughts] = useState('');
   const [streamingText, setStreamingText] = useState('');
+  const [streamingSearches, setStreamingSearches] = useState<string[]>([]);
+  const [streamingSources, setStreamingSources] = useState<{ url: string; title: string }[]>([]);
   const [isVoiceChatOpen, setIsVoiceChatOpen] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const voiceErrorTimerRef = useRef<number | null>(null);
@@ -376,7 +467,31 @@ export function ChatWorkspace({
     `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   const isSyntheticErrorContent = (content?: string): boolean =>
-    Boolean(content && /^(?:⚠️|\[?(?:Hata|Error)\]?:)/i.test(content.trim()));
+    Boolean(
+      content &&
+        /^(?:⚠️|\[?(?:Hata|Error)\]?:|I couldn['’]t respond right now:|Şu an yanıt veremedim:)/i.test(
+          content.trim()
+        )
+    );
+
+  const sanitizeSafeSourceUrl = (rawUrl: string): string | null => {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+        ? parsed.toString()
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const formatSourceHost = (rawUrl: string): string => {
+    try {
+      return new URL(rawUrl).hostname.replace(/^www\./i, '');
+    } catch {
+      return '';
+    }
+  };
 
   const isImageGenerationPrompt = (prompt: string): boolean => {
     const trimmed = prompt.trim();
@@ -385,9 +500,9 @@ export function ChatWorkspace({
     if (selectedModel === 'longclaw-ultracode-1') {
       return false;
     }
-    // Skip if the user is clearly asking for source code, UI, diagrams, or engineering artifacts
+    // Skip if the user is clearly asking for source code, UI, diagrams, engineering artifacts, or interactive inline apps
     if (
-      /\b(html|css|react|tsx|jsx|python|javascript|typescript|svg\s+kodu|kod\s+yaz|chart|diagram|flowchart|mermaid|canvas|component|button|page|ui|dashboard|form|card|navbar|game|animation|shader|three|webgl|api|sql|class|function|grafik|diyagram|bileşen|arayüz|oyun|web\s+sitesi|uygulama)\b/i.test(
+      /\b(html|css|react|tsx|jsx|python|javascript|typescript|svg\s+kodu|kod\s+yaz|chart|diagram|flowchart|mermaid|canvas|component|button|page|ui|dashboard|form|card|navbar|game|animation|shader|three|webgl|api|sql|class|function|grafik|diyagram|bileşen|arayüz|oyun|web\s+sitesi|uygulama|takvim|calendar|satranç|satranc|chess|pomodoro|timer|sayaç|kronometre|hesap\s+makinesi|calculator|çizim\s+tahtası|whiteboard|sketchpad|2048|xox|tic-?tac-?toe|hafıza\s+oyunu|memory\s+game|flashcards?|çalışma\s+kart|renk\s+paleti|color\s+palette|birim\s+dönüştürücü|unit\s+converter|dünya\s+saat|world\s+clock|görev\s+listesi|todo|checklist)\b/i.test(
         trimmed
       )
     ) {
@@ -396,6 +511,37 @@ export function ChatWorkspace({
     return /(resim\s*(çiz|oluştur|yap|üret|hazırla)|görsel\s*(çiz|oluştur|yap|üret|hazırla)|resmini\s*(çiz|yap|oluştur)|illüstrasyon\s*(çiz|oluştur|yap)|çizim\s*(yap|oluştur)|bana\s+.*\s+(çiz|resmet)|\b(draw|paint|illustrate)\s+(me\s+)?(a|an|the)\b|\b(generate|create|make)\s+(me\s+)?(a|an)\s+(image|picture|artwork|illustration|poster|wallpaper)\b)/i.test(
       trimmed
     );
+  };
+
+  // Per-message interactive inline widgets (Calendar, Chess, Pomodoro, Calculator, +10 more)
+  const [userWidgetsByMsg, setUserWidgetsByMsg] = useState<Record<string, InlineWidgetSpec[]>>({});
+  const [dismissedAiWidgets, setDismissedAiWidgets] = useState<Record<string, boolean>>({});
+  const [widgetPickerMsgId, setWidgetPickerMsgId] = useState<string | null>(null);
+
+  const handleOpenWidgetForMessage = (msgId: string, type: WidgetType) => {
+    setUserWidgetsByMsg((prev) => {
+      const existing = prev[msgId] || [];
+      // Focus/avoid duplicate same-type user widgets on the same message
+      if (existing.some((w) => w.type === type)) {
+        return prev;
+      }
+      const nextSpec: InlineWidgetSpec = {
+        id: `usr-widget-${Date.now()}-${type}`,
+        type,
+      };
+      return { ...prev, [msgId]: [...existing, nextSpec] };
+    });
+  };
+
+  const handleRemoveWidgetForMessage = (msgId: string, widgetId: string, isAiWidget: boolean) => {
+    if (isAiWidget) {
+      setDismissedAiWidgets((prev) => ({ ...prev, [`${msgId}:${widgetId}`]: true }));
+    } else {
+      setUserWidgetsByMsg((prev) => ({
+        ...prev,
+        [msgId]: (prev[msgId] || []).filter((w) => w.id !== widgetId),
+      }));
+    }
   };
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -1088,6 +1234,8 @@ export function ChatWorkspace({
     setCheckingWorkspaceLabel(null);
     setStreamingText('');
     setStreamingThoughts('');
+    setStreamingSearches([]);
+    setStreamingSources([]);
   };
 
   const handleDeleteChatSafe = (id: string) => {
@@ -1124,6 +1272,8 @@ export function ChatWorkspace({
           role: 'assistant' as const,
           content: visiblePartialText || cText.stoppedFallback,
           thoughts: streamingThoughts,
+          ...(streamingSearches.length > 0 ? { searches: streamingSearches } : {}),
+          ...(streamingSources.length > 0 ? { sources: streamingSources } : {}),
           stopped: true,
           modelId: selectedModel,
           createdAt: Date.now(),
@@ -1137,6 +1287,8 @@ export function ChatWorkspace({
     streamDoneRef.current = false;
     setStreamingText('');
     setStreamingThoughts('');
+    setStreamingSearches([]);
+    setStreamingSources([]);
   };
 
   const handleSendMessage = async (
@@ -1307,6 +1459,8 @@ export function ChatWorkspace({
     setStreamingChatId(targetChat.id);
     setStreamingText('');
     setStreamingThoughts('');
+    setStreamingSearches([]);
+    setStreamingSources([]);
     setGeneratingImage(wantsImage);
 
     abortControllerRef.current = new AbortController();
@@ -1430,7 +1584,7 @@ export function ChatWorkspace({
         }
 
         const imgData = await imgRes.json().catch(() => ({}));
-        if (!imgRes.ok || (!imgData?.imageUrl && !imgData?.svg)) {
+        if (!imgRes.ok || (!imgData?.imageDataUrl && !imgData?.imageUrl && !imgData?.svg)) {
           throw new Error(
             imgData?.error ||
               (lang === 'tr'
@@ -1443,16 +1597,56 @@ export function ChatWorkspace({
           cacheGeneratedImageDataUrl(imgData.imageUrl, imgData.imageDataUrl);
         }
 
-        // Persist compact inline dataUrl when small enough for Firestore (avoids rate limits on chat reload)
+        // For direct base64 engines (e.g. Cloudflare Workers AI without a remote URL),
+        // compact oversized payloads via canvas so they always render and fit comfortably in Firestore.
+        let resolvedDataUrl: string | undefined =
+          typeof imgData.imageDataUrl === 'string' ? imgData.imageDataUrl : undefined;
+        if (resolvedDataUrl && !imgData.imageUrl && resolvedDataUrl.length > 210_000) {
+          try {
+            resolvedDataUrl = await new Promise<string>((resolve) => {
+              const img = new Image();
+              img.onload = () => {
+                const maxSide = 896;
+                let { width, height } = img;
+                if (width > maxSide || height > maxSide) {
+                  const scale = maxSide / Math.max(width, height);
+                  width = Math.max(1, Math.round(width * scale));
+                  height = Math.max(1, Math.round(height * scale));
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                  resolve(resolvedDataUrl!);
+                  return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+                let compacted = canvas.toDataURL('image/jpeg', 0.82);
+                if (compacted.length > 220_000) {
+                  compacted = canvas.toDataURL('image/jpeg', 0.68);
+                }
+                resolve(compacted);
+              };
+              img.onerror = () => resolve(resolvedDataUrl!);
+              img.src = resolvedDataUrl!;
+            });
+          } catch {
+            // Keep original dataUrl if browser canvas compression is unavailable
+          }
+        }
+
+        // Persist inline dataUrl when small enough for Firestore (or always when no remote URL exists)
         const existingImageBytes = updatedWithUser.reduce(
           (sum, m) => sum + (m.generatedImage?.dataUrl?.length || 0),
           0
         );
         const persistDataUrl =
-          typeof imgData.imageDataUrl === 'string' &&
-          imgData.imageDataUrl.length < 220_000 &&
-          existingImageBytes + imgData.imageDataUrl.length < 650_000
-            ? imgData.imageDataUrl
+          resolvedDataUrl &&
+          (!imgData.imageUrl ||
+            (resolvedDataUrl.length < 220_000 &&
+              existingImageBytes + resolvedDataUrl.length < 650_000))
+            ? resolvedDataUrl
             : undefined;
 
         const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
@@ -1714,6 +1908,8 @@ export function ChatWorkspace({
       let buffer = '';
       let accumulatedText = '';
       let accumulatedThoughts = '';
+      let accumulatedSearches: string[] = [];
+      let accumulatedSources: { url: string; title: string }[] = [];
 
       stopTypewriterPacer();
       streamTargetTextRef.current = '';
@@ -1729,6 +1925,40 @@ export function ChatWorkspace({
           const event = JSON.parse(line);
           if (event.t === 'hb') {
             return;
+          } else if (event.t === 'ws' && Array.isArray(event.q)) {
+            const qs = event.q
+              .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+              .map((q: string) => q.trim());
+            if (qs.length > 0) {
+              accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
+              setStreamingSearches(accumulatedSearches);
+            }
+          } else if (event.t === 'src') {
+            if (Array.isArray(event.searches)) {
+              const qs = event.searches
+                .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+                .map((q: string) => q.trim());
+              if (qs.length > 0) {
+                accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
+                setStreamingSearches(accumulatedSearches);
+              }
+            }
+            if (Array.isArray(event.sources)) {
+              const validSources = event.sources
+                .map((s: any) => {
+                  const safeUrl = typeof s?.url === 'string' ? sanitizeSafeSourceUrl(s.url) : null;
+                  const title = typeof s?.title === 'string' ? s.title.trim() : '';
+                  return safeUrl ? { url: safeUrl, title: title || formatSourceHost(safeUrl) } : null;
+                })
+                .filter(
+                  (s: { url: string; title: string } | null): s is { url: string; title: string } =>
+                    Boolean(s)
+                );
+              if (validSources.length > 0) {
+                accumulatedSources = validSources;
+                setStreamingSources(validSources);
+              }
+            }
           } else if (event.t === 'tx') {
             accumulatedText += event.x;
             streamTargetTextRef.current = accumulatedText;
@@ -1809,6 +2039,8 @@ export function ChatWorkspace({
         role: 'assistant',
         content: accumulatedText || cText.noResponseFallback,
         thoughts: accumulatedThoughts,
+        ...(accumulatedSearches.length > 0 ? { searches: accumulatedSearches } : {}),
+        ...(accumulatedSources.length > 0 ? { sources: accumulatedSources } : {}),
         dur: finalDuration,
         modelId: selectedModel,
         createdAt: Date.now(),
@@ -1866,6 +2098,8 @@ export function ChatWorkspace({
       setCheckingWorkspaceLabel(null);
       setStreamingText('');
       setStreamingThoughts('');
+      setStreamingSearches([]);
+      setStreamingSources([]);
       abortControllerRef.current = null;
       streamingChatRef.current = null;
     }
@@ -2159,7 +2393,9 @@ export function ChatWorkspace({
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -2393,32 +2629,50 @@ export function ChatWorkspace({
                 <span>{cText.switchLanguageLabel}</span>
               </button>
 
-              <button
-                onClick={() => {
-                  onSignOut();
-                  setProfileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-[var(--surf)] text-[var(--tx)] cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>{cText.signOut}</span>
-              </button>
+              {user ? (
+                <>
+                  <button
+                    onClick={() => {
+                      onSignOut();
+                      setProfileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-[var(--surf)] text-[var(--tx)] cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>{cText.signOut}</span>
+                  </button>
 
-              <button
-                onClick={async () => {
-                  if (!deleteArm) {
-                    setDeleteArm(true);
-                    setTimeout(() => setDeleteArm(false), 4000);
-                    return;
-                  }
-                  await onDeleteAccount();
-                  setProfileMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-red-500/10 text-red-500 font-medium cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>{deleteArm ? cText.deleteAccountConfirm : cText.deleteAccount}</span>
-              </button>
+                  <button
+                    onClick={async () => {
+                      if (!deleteArm) {
+                        setDeleteArm(true);
+                        setTimeout(() => setDeleteArm(false), 4000);
+                        return;
+                      }
+                      await onDeleteAccount();
+                      setProfileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-red-500/10 text-red-500 font-medium cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>{deleteArm ? cText.deleteAccountConfirm : cText.deleteAccount}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onOpenAuth?.('up');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left bg-[var(--surf)] hover:bg-[var(--card)] text-[var(--tx)] font-medium cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>
+                    {lang === 'tr' ? 'Eşitlemek için giriş yap' : 'Sign in to sync chats'}
+                  </span>
+                </button>
+              )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -2446,7 +2700,7 @@ export function ChatWorkspace({
                   {effectiveDisplayName}
                 </p>
                 <p className="text-[10px] text-[var(--mut)] truncate">
-                  {user?.email || 'Firebase Auth'}
+                  {user?.email || (lang === 'tr' ? 'Misafir · Bu cihazda' : 'Guest · Local only')}
                 </p>
               </div>
               <ChevronUp className={`w-3.5 h-3.5 text-[var(--mut)] shrink-0 transition-transform duration-200 ${profileMenuOpen ? 'rotate-180' : ''}`} />
@@ -2510,6 +2764,17 @@ export function ChatWorkspace({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {currentChat && currentChat.messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportCurrentChatMarkdown}
+                title={lang === 'tr' ? 'Sohbeti Markdown (.md) olarak indir' : 'Export conversation as Markdown (.md)'}
+                aria-label={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
+                className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )}
             {/* Calm Pill Segmented Reasoning Depth Switch */}
             <div className="segmented-track-3d flex items-center gap-0.5 p-1 rounded-full text-xs">
               {(
@@ -2782,10 +3047,15 @@ export function ChatWorkspace({
                       {/* Content */}
                       {(() => {
                         const draftProposals = extractGmailDraftBlocks(msg.content);
-                        const displayMarkdown =
+                        const aiWidgets = extractWidgetBlocks(msg.content).filter(
+                          (w) => !dismissedAiWidgets[`${msg.id}:${w.id}`]
+                        );
+                        const userWidgets = userWidgetsByMsg[msg.id] || [];
+                        const withoutDrafts =
                           draftProposals.length > 0
                             ? stripGmailDraftBlocks(msg.content)
                             : msg.content;
+                        const displayMarkdown = stripWidgetBlocks(withoutDrafts);
                         return (
                           <>
                             {displayMarkdown && (
@@ -2870,6 +3140,57 @@ export function ChatWorkspace({
                             {msg.generatedImage && (
                               <GeneratedImageCard image={msg.generatedImage} lang={lang} />
                             )}
+
+                            {msg.sources && msg.sources.length > 0 && (
+                              <div className="pt-3 mt-2 border-t border-[var(--bd)]/75 space-y-2">
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--mut)]">
+                                  <Globe className="w-3 h-3 shrink-0" />
+                                  <span>{cText.sourcesLabel}</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                  {msg.sources.map((src, sIdx) => {
+                                    const safeHref = sanitizeSafeSourceUrl(src.url);
+                                    if (!safeHref) return null;
+                                    const host = formatSourceHost(safeHref);
+                                    return (
+                                      <a
+                                        key={`${msg.id}-src-${sIdx}`}
+                                        href={safeHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-[var(--bd)]/80 hover:border-[var(--tx)]/35 hover:bg-[var(--surf)]/70 transition-colors min-w-0"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-medium text-[var(--tx)] truncate">
+                                            {src.title || host}
+                                          </p>
+                                          {host && (
+                                            <p className="text-[11px] text-[var(--mut)] truncate">
+                                              {host}
+                                            </p>
+                                          )}
+                                        </div>
+                                        <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] shrink-0 transition-colors" />
+                                      </a>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Interactive Inline Apps (Calendar, Chess, Pomodoro, Calculator, +10 more) */}
+                            <InlineWidgetsSection
+                              messageId={msg.id}
+                              lang={lang}
+                              aiWidgets={aiWidgets}
+                              userWidgets={userWidgets}
+                              pickerOpen={widgetPickerMsgId === msg.id}
+                              onClosePicker={() => setWidgetPickerMsgId(null)}
+                              onOpenWidget={(type) => handleOpenWidgetForMessage(msg.id, type)}
+                              onRemoveWidget={(widgetId, isAi) =>
+                                handleRemoveWidgetForMessage(msg.id, widgetId, isAi)
+                              }
+                            />
                           </>
                         );
                       })()}
@@ -2887,7 +3208,9 @@ export function ChatWorkspace({
                         return (
                           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--mut)]">
                             <button
-                              onClick={() => handleCopyMessage(msg.id, msg.content)}
+                              onClick={() =>
+                                handleCopyMessage(msg.id, stripWidgetBlocks(msg.content))
+                              }
                               className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                             >
                               {copiedMessageId === msg.id ? (
@@ -2902,6 +3225,14 @@ export function ChatWorkspace({
                                 </>
                               )}
                             </button>
+
+                            <QuickAddWidgetPill
+                              lang={lang}
+                              active={widgetPickerMsgId === msg.id}
+                              onClick={() =>
+                                setWidgetPickerMsgId((prev) => (prev === msg.id ? null : msg.id))
+                              }
+                            />
 
                             {primaryBlock && (
                               <button
@@ -2970,7 +3301,7 @@ export function ChatWorkspace({
 
                   {streamingText ? (
                     <div className="text-[15px] leading-[1.65] sm:leading-relaxed text-[var(--tx)] font-soft break-words">
-                      {renderMarkdown(stripGmailDraftBlocks(streamingText), {
+                      {renderMarkdown(stripWidgetBlocks(stripGmailDraftBlocks(streamingText), true), {
                         copyCodeLabel: cText.codePreview.copyCode,
                         copiedCodeLabel: cText.codePreview.copiedCode,
                         enablePreviewButtons: false,
@@ -2995,6 +3326,37 @@ export function ChatWorkspace({
                     <div className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]">
                       <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
                       <span className="animate-shimmer">{checkingWorkspaceLabel}</span>
+                    </div>
+                  ) : streamingSearches.length > 0 ? (
+                    <div
+                      className="inline-flex flex-col gap-2 py-1.5"
+                      role="status"
+                      aria-label={cText.searchingWeb}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-medium text-[var(--mut)]">
+                        <Globe className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
+                        <span className="animate-shimmer">
+                          {cText.searchingWeb}{' '}
+                          <span className="font-normal opacity-80">
+                            “{streamingSearches[streamingSearches.length - 1]}”
+                          </span>
+                        </span>
+                      </div>
+                      <div
+                        className="w-28 h-[2px] rounded-full bg-[var(--bd)]/75 overflow-hidden relative"
+                        aria-hidden="true"
+                      >
+                        <motion.span
+                          className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[var(--tx)]/80"
+                          initial={{ x: '-100%' }}
+                          animate={{ x: '220%' }}
+                          transition={{
+                            duration: 1.25,
+                            repeat: Infinity,
+                            ease: [0.4, 0, 0.2, 1],
+                          }}
+                        />
+                      </div>
                     </div>
                   ) : (
                     <div
@@ -3658,6 +4020,11 @@ export function ChatWorkspace({
                 </div>
               </div>
             </div>
+            <p className="mt-1.5 text-center text-[10.5px] text-[var(--mut)]/80 select-none">
+              {lang === 'tr'
+                ? 'Longclaw hata yapabilir. Önemli bilgileri doğrulayın.'
+                : 'Longclaw can make mistakes. Verify important information.'}
+            </p>
           </div>
         </div>
       </main>
@@ -3754,6 +4121,9 @@ export function ChatWorkspace({
         onChangeFontPref={onChangeFontPref}
         onOpenConnectors={() => openConnectors('gmail')}
         onProfileUpdated={() => setUserVersion((v) => v + 1)}
+        onExportAllChats={handleExportAllChatsJson}
+        chatCount={chats.length}
+        onOpenLegal={onOpenLegal}
         onClose={() => setSettingsOpen(false)}
       />
 

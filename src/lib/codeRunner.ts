@@ -103,10 +103,15 @@ function safeJsonEmbed(val: unknown): string {
   return JSON.stringify(val).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
+const SANDBOX_CSP_META = `<meta http-equiv="Content-Security-Policy" content="form-action 'none'; base-uri 'none';" />`;
+
 function buildBridgeScript(runId: string): string {
   return `<script>
 (function() {
   var RUN_ID = ${safeJsonEmbed(runId)};
+  try {
+    window.parent.postMessage({ source: 'longclaw-preview', runId: RUN_ID, type: 'ready' }, '*');
+  } catch (e) {}
   function serializeArg(arg) {
     if (arg === undefined) return 'undefined';
     if (arg === null) return 'null';
@@ -223,9 +228,9 @@ function sanitizeHtmlForSandbox(html: string): { sanitized: string; skippedAsset
     // Strip meta refresh redirects & base tag overrides
     .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
     .replace(/<base\b[^>]*>/gi, '')
-    // Strip relative local <script src="..."> tags (keep CDN/external scripts)
+    // Strip relative local <script src="..."> tags (including self-closing; keep CDN/external scripts)
     .replace(
-      /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*)>[\s\S]*?<\/script>/gi,
+      /<script\b([^>]*?)\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))([^>]*?)(?:\/>|>[\s\S]*?<\/script>)/gi,
       (full, _before, dq, sq, uq) => {
         const src = (dq ?? sq ?? uq ?? '').trim();
         if (src && isExternalOrDataUrl(src)) {
@@ -260,7 +265,14 @@ function sanitizeHtmlForSandbox(html: string): { sanitized: string; skippedAsset
         }
         return `<iframe${before} src="about:blank"${after}>`;
       }
-    );
+    )
+    // Strip relative <object>/<embed> tags that could load the host SPA
+    .replace(/<(?:object|embed)\b[^>]*>/gi, (full) => {
+      if (/\b(?:data|src)\s*=\s*["']?(?:https?:|data:|blob:)/i.test(full)) {
+        return full;
+      }
+      return '';
+    });
 
   return { sanitized, skippedAssets };
 }
@@ -299,15 +311,21 @@ function buildHtmlPreview(
   if (hasFullDoc) {
     let doc = trimmed;
     if (/<head[^>]*>/i.test(doc)) {
-      doc = doc.replace(/<head[^>]*>/i, (m) => `${m}\n${bridge}\n${skippedNoticeScript}\n${extraCss}`);
+      doc = doc.replace(
+        /<head[^>]*>/i,
+        (m) => `${m}\n${SANDBOX_CSP_META}\n${bridge}\n${skippedNoticeScript}\n${extraCss}`
+      );
     } else if (/<html[^>]*>/i.test(doc)) {
-      doc = doc.replace(/<html[^>]*>/i, (m) => `${m}\n<head>${bridge}${skippedNoticeScript}${extraCss}</head>`);
+      doc = doc.replace(
+        /<html[^>]*>/i,
+        (m) => `${m}\n<head>${SANDBOX_CSP_META}${bridge}${skippedNoticeScript}${extraCss}</head>`
+      );
     } else {
-      doc = `${bridge}\n${skippedNoticeScript}\n${extraCss}\n${doc}`;
+      doc = `${SANDBOX_CSP_META}\n${bridge}\n${skippedNoticeScript}\n${extraCss}\n${doc}`;
     }
     if (extraJs) {
       if (/<\/body>/i.test(doc)) {
-        doc = doc.replace(/<\/body>/i, `${extraJs}\n</body>`);
+        doc = doc.replace(/<\/body>/i, () => `${extraJs}\n</body>`);
       } else {
         doc += `\n${extraJs}`;
       }
@@ -320,6 +338,7 @@ function buildHtmlPreview(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  ${SANDBOX_CSP_META}
   ${bridge}
   ${skippedNoticeScript}
   <style>
@@ -550,6 +569,7 @@ function buildReactPreview(code: string, runId: string, theme: 'light' | 'dark')
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  ${SANDBOX_CSP_META}
   ${bridge}
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>

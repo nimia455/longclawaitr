@@ -1,14 +1,22 @@
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
-import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
 const isInsideCodePreviewSandbox =
   typeof window !== 'undefined' &&
-  window.self !== window.top &&
-  window.name === 'longclaw-code-preview';
+  ((window as unknown as { __LC_BLOCKED_NESTED_PREVIEW__?: boolean })
+    .__LC_BLOCKED_NESTED_PREVIEW__ === true ||
+    (window.self !== window.top &&
+      (window.origin === 'null' ||
+        window.location.origin === 'null' ||
+        window.name === 'longclaw-code-preview')));
+
+const rootEl = document.getElementById('root')!;
 
 if (isInsideCodePreviewSandbox) {
+  try {
+    window.parent.postMessage({ source: 'longclaw-preview-blocked' }, '*');
+  } catch {}
+
   const isDark =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-color-scheme: dark)').matches;
@@ -16,7 +24,7 @@ if (isInsideCodePreviewSandbox) {
     typeof document !== 'undefined' &&
     document.documentElement.lang?.toLowerCase().startsWith('tr');
 
-  createRoot(document.getElementById('root')!).render(
+  createRoot(rootEl).render(
     <div
       className={`min-h-screen w-full flex items-center justify-center p-6 font-sans ${
         isDark ? 'bg-black text-white' : 'bg-white text-black'
@@ -32,16 +40,20 @@ if (isInsideCodePreviewSandbox) {
         </h2>
         <p className={`text-xs leading-relaxed ${isDark ? 'text-neutral-400' : 'text-neutral-600'}`}>
           {isTr
-            ? 'Bu kod parçası geçersiz bir rotaya veya üst uygulamaya yönlenmeye çalıştı. Önizlemeyi sıfırlamak için yeniden çalıştır.'
+            ? 'Bu kod geçersiz bir rotaya veya üst uygulamaya yönlenmeye çalıştı. Önizlemeyi sıfırlamak için yeniden çalıştır.'
             : 'This snippet tried to navigate to an invalid route or the parent app. Click Re-run to reset the preview.'}
         </p>
       </div>
     </div>
   );
 } else {
-  createRoot(document.getElementById('root')!).render(
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
+  Promise.all([import('./App.tsx'), import('./components/ErrorBoundary.tsx')]).then(
+    ([{ default: App }, { ErrorBoundary }]) => {
+      createRoot(rootEl).render(
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      );
+    }
   );
 }

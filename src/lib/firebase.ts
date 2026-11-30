@@ -286,6 +286,16 @@ function prepareMessagesForFirestore(rawMessages: ChatMessage[]): ChatMessage[] 
     }
   }
 
+  // Secondary trim: if oldest direct-dataUrl generated images (e.g. Cloudflare Workers AI) still push over 700KB,
+  // trim oldest ones first while keeping the newest message's image intact.
+  for (let i = 0; i < cloned.length - 1 && jsonSize > MAX_BYTES; i++) {
+    const msg = cloned[i];
+    if (msg.generatedImage?.dataUrl) {
+      delete msg.generatedImage.dataUrl;
+      jsonSize = JSON.stringify(cloned).length;
+    }
+  }
+
   return cloned;
 }
 

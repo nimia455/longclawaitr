@@ -291,6 +291,8 @@ export interface Translations {
     copy: string;
     regenerate: string;
     thinking: string;
+    searchingWeb: string;
+    sourcesLabel: string;
     inputPlaceholder: string;
     attachFileTitle: string;
     selectModelTitle: string;
@@ -573,14 +575,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       ],
       checklistTitle: 'Neler var?',
       checklistItems: [
-        'Google, Apple ve e-posta ile giriş',
-        'Masaüstü ve mobilde otomatik eşitleme',
+        'Google, Apple, e-posta veya misafir oturumu ile başla',
+        'Güncel sorularda otomatik canlı web araması ve kaynaklar',
+        'Sohbet içinde 14 etkileşimli araç (Takvim, Satranç, Pomodoro, Hesap Makinesi, Çizim ve daha fazlası)',
+        'Canlı kod önizleme paneli (HTML, React, SVG, JS)',
         '/gmail, /takvim, /drive, /döküman ve /görev komutları',
-        'Ayarlar’dan özel /komut ekleme',
+        'Ayarlar’dan özel /komut ekleme ve kısayollar',
         'Hızlı, Orta ve Derin düşünme modları',
-        'Canlı kod önizleme paneli',
-        'Görsel yükleme ve yeni görsel üretme',
-        'Sohbet sabitleme ve hızlı arama',
+        'Görsel yükleme, yeni görsel üretme ve sesli eşlikçi',
+        'Sohbet sabitleme, hızlı arama ve Markdown/JSON dışa aktarma',
         'Sade siyah-beyaz açık ve koyu temalar',
       ],
       mockSearchPlaceholder: 'sohbetlerde ara...',
@@ -591,16 +594,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       faqTitle: 'Sorular',
       faqs: [
         {
-          q: 'Ücretsiz mi?',
-          a: 'Evet. Hesap açıp hemen kullanmaya başlayabilirsin.',
+          q: 'Ücretsiz mi ve hesap açmadan deneyebilir miyim?',
+          a: 'Evet. Hesap açmadan misafir olarak hemen deneyebilir, dilediğinde giriş yaparak sohbetlerini cihazların arasında eşitleyebilirsin.',
+        },
+        {
+          q: 'Güncel bilgileri web’de otomatik arıyor mu?',
+          a: 'Evet. Hava durumu, haberler, döviz, kripto veya güncel gelişmeler sorulduğunda Longclaw herhangi bir düğmeye basmana gerek kalmadan web’i otomatik arar ve kaynaklarıyla yanıtlar.',
         },
         {
           q: 'Google komutları nasıl çalışır?',
           a: 'Bağlayıcılar’dan Google hesabını bağla, sonra sohbette /gmail, /takvim, /drive, /döküman veya /görev yaz.',
         },
         {
-          q: 'Kendi komutumu ekleyebilir miyim?',
-          a: 'Evet. Ayarlar’dan kendi /komut kısayollarını tanımlayıp kaydedebilirsin.',
+          q: 'Kendi komutumu ekleyebilir veya sohbetlerimi dışa aktarabilir miyim?',
+          a: 'Evet. Ayarlar’dan kendi /komut kısayollarını tanımlayabilir, herhangi bir sohbeti tek tıkla Markdown veya JSON olarak indirebilirsin.',
         },
         {
           q: 'Sohbetlerimi silebilir miyim?',
@@ -992,6 +999,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       copy: 'Kopyala',
       regenerate: 'Tekrar dene',
       thinking: 'Üzerine düşünüyor…',
+      searchingWeb: 'Web’de aranıyor…',
+      sourcesLabel: 'Kaynaklar',
       inputPlaceholder: 'Aklındakini yaz veya komutlar için / kullan...',
       attachFileTitle: 'Görsel veya dosya ekle',
       selectModelTitle: 'Kullanılacak modeli seç',
@@ -1277,14 +1286,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       ],
       checklistTitle: 'What’s inside',
       checklistItems: [
-        'Google, Apple, and email sign-in',
-        'Synced across desktop and mobile',
+        'Google, Apple, email, or instant guest mode',
+        'Automatic live web search with citations when needed',
+        '14 interactive inline tools (Calendar, Chess, Pomodoro, Calculator, Whiteboard & more)',
+        'Live code preview panel (HTML, React, SVG, JS)',
         'Direct /gmail, /calendar, /drive, /docs, and /tasks commands',
-        'Custom /commands in Settings',
-        'Fast, Balanced, and Deep modes',
-        'Live code preview panel',
-        'Image upload and generation',
-        'Pinned chats and instant search',
+        'Custom /commands and keyboard shortcuts in Settings',
+        'Fast, Balanced, and Deep reasoning modes',
+        'Image upload, image generation, and expressive voice companion',
+        'Pinned chats, instant search, and Markdown/JSON export',
         'Clean black & white light and dark themes',
       ],
       mockSearchPlaceholder: 'search chats...',
@@ -1295,16 +1305,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       faqTitle: 'Questions',
       faqs: [
         {
-          q: 'Is it free?',
-          a: 'Yes. Create an account and start right away.',
+          q: 'Is it free, and can I try it without an account?',
+          a: 'Yes. Start right away as a guest with zero friction, and sign in anytime to sync your chats across devices.',
+        },
+        {
+          q: 'Does Longclaw search the web automatically?',
+          a: 'Yes. Whenever you ask about weather, news, prices, or current events, Longclaw searches the live web automatically and cites its sources—no toggle needed.',
         },
         {
           q: 'How do Google commands work?',
           a: 'Connect your Google account in Connectors, then type /gmail, /calendar, /drive, /docs, or /tasks in chat.',
         },
         {
-          q: 'Can I add my own commands?',
-          a: 'Yes. Create and save custom /command shortcuts anytime in Settings.',
+          q: 'Can I add custom commands or export my conversations?',
+          a: 'Yes. Save your own /command shortcuts in Settings and export any conversation as Markdown or JSON anytime.',
         },
         {
           q: 'Can I delete my chats?',
@@ -1692,6 +1706,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       copy: 'Copy',
       regenerate: 'Try again',
       thinking: 'Thinking it through…',
+      searchingWeb: 'Searching the web…',
+      sourcesLabel: 'Sources',
       inputPlaceholder: 'Write whatever’s on your mind, or type / for commands...',
       attachFileTitle: 'Attach image or file',
       selectModelTitle: 'Choose model',

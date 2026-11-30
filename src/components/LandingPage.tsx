@@ -56,6 +56,8 @@ interface LandingPageProps {
   onToggleTheme: () => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
+  initialPage?: 'home' | 'benchmarks';
+  onPageChange?: (page: 'home' | 'benchmarks') => void;
 }
 
 type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks';
@@ -68,6 +70,8 @@ export function LandingPage({
   onToggleTheme,
   lang,
   onChangeLang,
+  initialPage = 'home',
+  onPageChange,
 }: LandingPageProps) {
   const t = TRANSLATIONS[lang];
   const l = t.landing;
@@ -76,8 +80,12 @@ export function LandingPage({
   const prefersReducedMotion = useReducedMotion();
   const isCoarsePointer = useIsCoarsePointer();
 
-  const [activePage, setActivePage] = useState<'home' | 'benchmarks'>('home');
+  const [activePage, setActivePage] = useState<'home' | 'benchmarks'>(initialPage);
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
+
+  useEffect(() => {
+    setActivePage(initialPage);
+  }, [initialPage]);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -118,6 +126,7 @@ export function LandingPage({
   const openBenchmarks = () => {
     setMobileNavOpen(false);
     setActivePage('benchmarks');
+    onPageChange?.('benchmarks');
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -126,6 +135,7 @@ export function LandingPage({
   const navigateToSection = (sectionId: 'top' | 'gun' | 'modlar' | 'sss') => {
     setMobileNavOpen(false);
     setActivePage('home');
+    onPageChange?.('home');
     setActiveSection(sectionId);
     setTimeout(() => {
       if (sectionId === 'top') {
@@ -209,6 +219,12 @@ export function LandingPage({
 
   return (
     <div className="ambient-canvas relative min-h-screen font-soft text-[var(--tx)] selection:bg-[var(--tx)] selection:text-[var(--bg)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[90] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[var(--ac)] focus:text-[var(--on)] focus:text-xs focus:font-medium"
+      >
+        {lang === 'tr' ? 'İçeriğe geç' : 'Skip to content'}
+      </a>
       {/* Ultra-subtle fine-art paper grain (desktop only so mobile GPUs avoid full-screen noise compositing) */}
       <div
         className="hidden md:block ambient-grain pointer-events-none fixed inset-0 z-0 opacity-[0.028] dark:opacity-[0.04]"
@@ -473,6 +489,7 @@ export function LandingPage({
           </motion.div>
         ) : (
           <motion.main
+            id="main-content"
             key="home-view"
             initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}

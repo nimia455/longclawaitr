@@ -1,10 +1,15 @@
 import express, { NextFunction, Request, Response } from 'express';
 import dotenv from 'dotenv';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   buildTrainedChatSystemPrompt,
   buildTrainedVoiceSystemPrompt,
 } from './longclawTraining.ts';
+import {
+  executeLiveWebSearch,
+  shouldQuickSearchForVoice,
+  WebSearchResponse,
+} from './webSearch.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -606,15 +611,13 @@ function buildModelAttemptParams(
 ) {
   const thinking = resolveThinkingForModel(targetModel, tier, includeThoughts);
   const nextConfig: any = { ...(params?.config || {}) };
-  if (params?.config?.thinkingConfig) {
-    if (thinking) {
-      nextConfig.thinkingConfig = {
-        thinkingLevel: thinking.level,
-        includeThoughts: thinking.includeThoughts,
-      };
-    } else {
-      delete nextConfig.thinkingConfig;
-    }
+  if (thinking) {
+    nextConfig.thinkingConfig = {
+      thinkingLevel: thinking.level,
+      includeThoughts: thinking.includeThoughts,
+    };
+  } else {
+    delete nextConfig.thinkingConfig;
   }
   return {
     ...params,
@@ -681,12 +684,42 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+const SEARCH_WEB_DECLARATION: FunctionDeclaration = {
+  name: 'search_web',
+  description:
+    'Search the live web for real-time or up-to-date information: current news, weather, exchange rates, crypto/stock prices, sports scores, recent software or product releases, current officeholders, or factual verification.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      query: {
+        type: Type.STRING,
+        description:
+          'Concise, targeted search query in the most relevant language (e.g., "Istanbul weather today", "Bitcoin price USD", "latest React release").',
+      },
+      topic: {
+        type: Type.STRING,
+        description: 'Optional topic hint: "general", "news", "weather", or "finance".',
+      },
+    },
+    required: ['query'],
+  },
+};
+
 function chunkHasAnyText(chunk: any): boolean {
   if (!chunk) return false;
   if (typeof chunk.text === 'string' && chunk.text.length > 0) return true;
   const parts = chunk?.candidates?.[0]?.content?.parts;
   if (Array.isArray(parts)) {
     return parts.some((p: any) => typeof p?.text === 'string' && p.text.length > 0);
+  }
+  return false;
+}
+
+function chunkHasAnySignal(chunk: any): boolean {
+  if (chunkHasAnyText(chunk)) return true;
+  const parts = chunk?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    return parts.some((p: any) => Boolean(p?.functionCall?.name));
   }
   return false;
 }
@@ -719,11 +752,12 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
     // whereas generateContent returns the full multimodal response in ~1.2s.
     const nextConfig = { ...(attemptParams?.config || {}) };
     delete nextConfig.thinkingConfig;
+    delete nextConfig.tools;
     const response = await client.models.generateContent({
       ...attemptParams,
       config: nextConfig,
     });
-    if (!chunkHasAnyText(response)) {
+    if (!chunkHasAnySignal(response)) {
       const emptyErr: any = new Error('Model returned an empty response.');
       emptyErr.status = 502;
       throw emptyErr;
@@ -736,26 +770,47 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
     return {
       iterator: emptyIterator,
       initialChunks: [response],
+      model: modelName,
     };
   }
 
   const stream = await client.models.generateContentStream(attemptParams);
   const iterator = stream[Symbol.asyncIterator]();
-  const firstResult = await iterator.next();
-  if (firstResult.done || !chunkHasAnyText(firstResult.value)) {
-    // Peek once more in case the first chunk was metadata-only
-    const secondResult = firstResult.done ? firstResult : await iterator.next();
-    if (secondResult.done && !chunkHasAnyText(firstResult.value)) {
+  const initialChunks: any[] = [];
+  let sawSignal = false;
+
+  // Peek up to 6 startup chunks so metadata-only / thought-signature-only frames never falsely fail
+  for (let peek = 0; peek < 6; peek++) {
+    const resChunk = await iterator.next();
+    if (resChunk.done) {
+      break;
+    }
+    if (resChunk.value) {
+      initialChunks.push(resChunk.value);
+      if (chunkHasAnySignal(resChunk.value)) {
+        sawSignal = true;
+        break;
+      }
+    }
+  }
+
+  if (initialChunks.length === 0 || !sawSignal) {
+    // If stream ended with zero text and zero function calls, trigger clean retry/failover
+    const tail = initialChunks.length > 0 ? await iterator.next() : { done: true, value: undefined };
+    if (!tail.done && tail.value) {
+      initialChunks.push(tail.value);
+      if (chunkHasAnySignal(tail.value)) {
+        return { iterator, initialChunks, model: modelName };
+      }
+    }
+    if (!initialChunks.some(chunkHasAnySignal)) {
       const emptyErr: any = new Error('Model returned an empty stream.');
       emptyErr.status = 502;
       throw emptyErr;
     }
-    return {
-      iterator,
-      initialChunks: [firstResult.value, secondResult.done ? null : secondResult.value].filter(Boolean),
-    };
   }
-  return { iterator, initialChunks: [firstResult.value] };
+
+  return { iterator, initialChunks, model: modelName };
 }
 
 async function generateStreamWithFailover(params: any, routePlan: SilentRoutePlan) {
@@ -791,11 +846,11 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
       const hasFallbackRemaining = hasNextModelPass || i < passKeys.length - 1;
       const firstChunkTimeoutMs = hasNextModelPass
         ? routePlan.tier === 'deep'
-          ? 18_000
-          : 12_000
+          ? 22_000
+          : 15_000
         : hasFallbackRemaining
-          ? 16_000
-          : 30_000;
+          ? 18_000
+          : 32_000;
 
       const maxKeyTries = !hasNextModelPass ? 3 : pass === 0 && passKeys.length === 1 ? 2 : 1;
       for (let retry = 0; retry < maxKeyTries; retry++) {
@@ -813,6 +868,22 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
           const upperMsg = String(err?.message || '').toUpperCase();
           const isRateLimitErr = status === 429 || upperMsg.includes('RESOURCE_EXHAUSTED');
           const isTransientErr = status === 503 || status === 502;
+          // If an upstream model rejects tool declarations with 400, gracefully retry without tools
+          if (status === 400 && attemptParams?.config?.tools) {
+            try {
+              const strippedConfig = { ...attemptParams.config };
+              delete strippedConfig.tools;
+              const strippedResult = await withTimeout(
+                executeStreamAttempt(client, { ...attemptParams, config: strippedConfig }),
+                firstChunkTimeoutMs,
+                `Stream no-tools (${attemptParams.model})`
+              );
+              markKeySuccess(apiKey, attemptParams.model);
+              return strippedResult;
+            } catch (strippedErr: any) {
+              lastError = strippedErr;
+            }
+          }
           if (retry + 1 < maxKeyTries) {
             if (isTransientErr) {
               await new Promise((r) => setTimeout(r, 450 + Math.floor(Math.random() * 250)));
@@ -1119,7 +1190,13 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
 
       const textContent = String(m?.content || '').trim().slice(0, 32_000);
       // Skip synthetic error bubbles from prior failed requests so they never pollute multi-turn context
-      if (role === 'model' && parts.length === 0 && /^(?:⚠️|\[?(?:Hata|Error)\]?:)/i.test(textContent)) {
+      if (
+        role === 'model' &&
+        parts.length === 0 &&
+        /^(?:⚠️|\[?(?:Hata|Error)\]?:|I couldn['’]t respond right now:|Şu an yanıt veremedim:)/i.test(
+          textContent
+        )
+      ) {
         continue;
       }
 
@@ -1169,8 +1246,21 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       routePlan.includeThoughts
     );
 
+    const lastUserTextForTools = String(
+      [...trimmedMessages].reverse().find((m: any) => m?.role !== 'assistant')?.content || ''
+    ).trim();
+    const enableAutoWebSearch =
+      !hasWorkspaceContext &&
+      lastUserTextForTools.length >= 3 &&
+      !TRIVIAL_CHAT_PATTERN.test(lastUserTextForTools);
+
     const config: any = {
       systemInstruction: systemPrompt,
+      ...(enableAutoWebSearch
+        ? {
+            tools: [{ functionDeclarations: [SEARCH_WEB_DECLARATION] }],
+          }
+        : {}),
       ...(effort
         ? {
             thinkingConfig: {
@@ -1181,7 +1271,11 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         : {}),
     };
 
-    const { iterator, initialChunks } = await generateStreamWithFailover(
+    const {
+      iterator,
+      initialChunks,
+      model: turn1ResolvedModel,
+    } = await generateStreamWithFailover(
       {
         model: selectedModel,
         contents,
@@ -1191,8 +1285,11 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     );
 
     let clientClosed = false;
-    req.on('close', () => {
-      clientClosed = true;
+    // Listen on `res` close (NOT `req` close, which fires on Node 18+/22+ right after POST body read completes!)
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+      }
     });
 
     // Set streaming headers (JSON Lines / ndjson) only after stream starts cleanly
@@ -1205,15 +1302,40 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     res.flushHeaders?.();
 
     let emittedAnyAnswerText = false;
+    const pendingSearchCalls: Array<{
+      id?: string;
+      name: string;
+      query: string;
+      topic?: 'general' | 'news' | 'weather' | 'finance';
+    }> = [];
 
-    const writeChunk = (chunk: any) => {
+    const writeChunk = (chunk: any, captureToolCalls: boolean) => {
       if (clientClosed || res.writableEnded) return;
       const candidate = chunk?.candidates?.[0];
       const parts = candidate?.content?.parts || [];
       let emittedFromParts = false;
 
       for (const part of parts) {
-        if (!part.text) continue;
+        if (captureToolCalls) {
+          if (part?.functionCall?.name === 'search_web') {
+            const rawQuery = String(part.functionCall.args?.query || '').trim();
+            const rawTopic = String(part.functionCall.args?.topic || 'general').toLowerCase();
+            const topic: 'general' | 'news' | 'weather' | 'finance' =
+              rawTopic === 'news' || rawTopic === 'weather' || rawTopic === 'finance'
+                ? rawTopic
+                : 'general';
+            if (rawQuery) {
+              pendingSearchCalls.push({
+                ...(part.functionCall.id ? { id: String(part.functionCall.id) } : {}),
+                name: 'search_web',
+                query: rawQuery,
+                topic,
+              });
+            }
+            continue;
+          }
+        }
+        if (!part?.text) continue;
         if ((part as any).thought) {
           res.write(JSON.stringify({ t: 'th', x: part.text }) + '\n');
         } else {
@@ -1223,14 +1345,14 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         }
       }
 
-      // Fallback if chunk.text is populated outside parts
-      if (!emittedFromParts && chunk?.text) {
+      // Fallback if chunk.text is populated outside parts (only when not a tool-call chunk)
+      if (!emittedFromParts && pendingSearchCalls.length === 0 && chunk?.text) {
         emittedAnyAnswerText = true;
         res.write(JSON.stringify({ t: 'tx', x: chunk.text }) + '\n');
       }
     };
 
-    // Lightweight keep-alive heartbeat prevents idle proxy drops during long deep-thinking intervals
+    // Lightweight keep-alive heartbeat prevents idle proxy drops during long deep-thinking or search intervals
     const heartbeatTimer = setInterval(() => {
       if (!clientClosed && !res.writableEnded) {
         try {
@@ -1239,22 +1361,150 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       }
     }, 12_000);
 
+    let activeIterator: AsyncIterator<any> | null = iterator;
+
     try {
       for (const initialChunk of initialChunks) {
         if (clientClosed || res.writableEnded) break;
-        writeChunk(initialChunk);
+        writeChunk(initialChunk, true);
       }
 
       while (!clientClosed && !res.writableEnded) {
         const next = await withTimeout(
           iterator.next(),
           35_000,
-          `Stream chunk (${selectedModel})`
+          `Stream chunk (${turn1ResolvedModel})`
         );
         if (next.done || clientClosed || res.writableEnded) {
           break;
         }
-        if (next.value) writeChunk(next.value);
+        if (next.value) writeChunk(next.value, true);
+      }
+
+      // Autonomous Web Search Turn 2: if the model called search_web, fetch live results and stream grounded reply
+      if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0) {
+        const cappedCalls = pendingSearchCalls.slice(0, 3);
+        const uniqueQueries = Array.from(new Set(cappedCalls.map((c) => c.query)));
+
+        // Notify UI immediately so it shows subtle monochrome "Searching the web…" feedback
+        res.write(JSON.stringify({ t: 'ws', q: uniqueQueries }) + '\n');
+
+        const searchResponses: WebSearchResponse[] = await Promise.all(
+          cappedCalls.map((call) =>
+            executeLiveWebSearch(call.query, {
+              lang: uiLang,
+              topic: call.topic,
+            }).catch(() => ({ query: call.query, results: [] }))
+          )
+        );
+
+        // Deduplicate verified web sources to display as clickable links in the UI
+        const seenUrls = new Set<string>();
+        const uiSources: Array<{ url: string; title: string }> = [];
+        for (const sr of searchResponses) {
+          for (const item of sr.results) {
+            const norm = item.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+            if (seenUrls.has(norm)) continue;
+            seenUrls.add(norm);
+            uiSources.push({ url: item.url, title: item.title });
+            if (uiSources.length >= 8) break;
+          }
+          if (uiSources.length >= 8) break;
+        }
+
+        if (!clientClosed && !res.writableEnded) {
+          res.write(
+            JSON.stringify({
+              t: 'src',
+              sources: uiSources,
+              searches: uniqueQueries,
+            }) + '\n'
+          );
+        }
+
+        const groundedBlock = searchResponses
+          .map((sr) => {
+            const lines = sr.results
+              .map(
+                (r, i) =>
+                  `${i + 1}. ${r.title} (${r.url})${r.publishedAt ? ` [${r.publishedAt}]` : ''}\n   ${r.snippet}`
+              )
+              .join('\n');
+            return `Web search query: "${sr.query}"${sr.liveSummary ? `\nLive data: ${sr.liveSummary}` : ''}\n${lines || 'No results returned.'}`;
+          })
+          .join('\n\n');
+
+        const groundedSystemInstruction = `${systemPrompt}\n\nLIVE WEB SEARCH RESULTS (fetched just now — answer directly and accurately in the user's language using these live facts without calling tools again):\n${groundedBlock}`;
+
+        // Turn 2 synthesizes directly from the live grounded context so it works seamlessly across
+        // both flagship and fallback models with zero thoughtSignature mismatch or recursive tool loops.
+        const turn2Fallbacks = FALLBACK_MODEL_CHAIN.filter((m) => m !== turn1ResolvedModel);
+        const turn2RoutePlan: SilentRoutePlan = {
+          ...routePlan,
+          primaryModel: turn1ResolvedModel,
+          fallbackModels: turn2Fallbacks,
+        };
+        const turn2Effort = resolveThinkingForModel(
+          turn1ResolvedModel,
+          turn2RoutePlan.tier,
+          turn2RoutePlan.includeThoughts
+        );
+        const turn2Config: any = {
+          systemInstruction: groundedSystemInstruction,
+          ...(turn2Effort
+            ? {
+                thinkingConfig: {
+                  thinkingLevel: turn2Effort.level,
+                  includeThoughts: turn2Effort.includeThoughts,
+                },
+              }
+            : {}),
+        };
+
+        const streamGroundedTurn2 = async (targetModel: string, targetPlan: SilentRoutePlan, targetConfig: any) => {
+          const turn2Stream = await generateStreamWithFailover(
+            {
+              model: targetModel,
+              contents,
+              config: targetConfig,
+            },
+            targetPlan
+          );
+
+          activeIterator = turn2Stream.iterator;
+
+          for (const chunk2 of turn2Stream.initialChunks) {
+            if (clientClosed || res.writableEnded) break;
+            writeChunk(chunk2, false);
+          }
+
+          while (!clientClosed && !res.writableEnded) {
+            const next2 = await withTimeout(
+              turn2Stream.iterator.next(),
+              30_000,
+              `Stream chunk turn2 (${turn2Stream.model})`
+            );
+            if (next2.done || clientClosed || res.writableEnded) {
+              break;
+            }
+            if (next2.value) writeChunk(next2.value, false);
+          }
+        };
+
+        await streamGroundedTurn2(turn1ResolvedModel, turn2RoutePlan, turn2Config);
+
+        // Safety net: if a thinking model emitted only thoughts and ended with 0 answer tokens, recover on fast model
+        if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
+          const recoveryPlan: SilentRoutePlan = {
+            tier: 'light',
+            primaryModel: FALLBACK_UNPAID_MODEL,
+            fallbackModels: ['gemini-4-hydrogen'],
+            includeThoughts: false,
+          };
+          await streamGroundedTurn2(FALLBACK_UNPAID_MODEL, recoveryPlan, {
+            systemInstruction: groundedSystemInstruction,
+          });
+        }
       }
 
       if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
@@ -1273,7 +1523,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     }
 
     if (clientClosed) {
-      await iterator.return?.(undefined).catch(() => {});
+      await activeIterator?.return?.(undefined).catch(() => {});
     }
 
     if (!res.writableEnded) {
@@ -1341,7 +1591,7 @@ Asistan: ${resolvedAssistantMessage.slice(0, 500)}`;
         model: FALLBACK_UNPAID_MODEL,
         contents: prompt,
         config: {
-          maxOutputTokens: 24,
+          maxOutputTokens: 120,
         },
       },
       8_000
@@ -1517,9 +1767,132 @@ app.get('/api/image-proxy', proxyRateLimit, async (req: Request, res: Response) 
   }
 });
 
-// Two-stage real raster image generation without a paid image API:
-// 1) Free-tier Gemini (gemini-4-hydrogen) art-directs & translates the user's request into a vivid English diffusion prompt + localized title/caption.
-// 2) Free zero-key Pollinations.ai diffusion engine renders the actual pixel image.
+const ALLOWED_CLOUDFLARE_IMAGE_MODELS = new Set([
+  '@cf/black-forest-labs/flux-1-schnell',
+  '@cf/black-forest-labs/flux-2-dev',
+  '@cf/bytedance/stable-diffusion-xl-lightning',
+  '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+  '@cf/lykon/dreamshaper-8-lcm',
+]);
+
+const DEFAULT_CLOUDFLARE_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+
+function getCloudflareImageConfig(): {
+  accountId: string;
+  apiToken: string;
+  model: string;
+} | null {
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  if (!accountId || !apiToken) return null;
+  if (!/^[a-f0-9]{16,64}$/i.test(accountId)) return null;
+
+  const requestedModel = (process.env.CLOUDFLARE_IMAGE_MODEL || '').trim();
+  const model = ALLOWED_CLOUDFLARE_IMAGE_MODELS.has(requestedModel)
+    ? requestedModel
+    : DEFAULT_CLOUDFLARE_IMAGE_MODEL;
+
+  return { accountId, apiToken, model };
+}
+
+async function generateCloudflareWorkersImage(options: {
+  prompt: string;
+  width: number;
+  height: number;
+  timeoutMs?: number;
+}): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const cf = getCloudflareImageConfig();
+  if (!cf) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 28_000);
+  try {
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cf.accountId)}/ai/run/${cf.model}`;
+    const isFluxModel = cf.model.startsWith('@cf/black-forest-labs/');
+    const bodyPayload: Record<string, unknown> = isFluxModel
+      ? {
+          prompt: options.prompt.slice(0, 2000),
+          steps: 6,
+        }
+      : {
+          prompt: options.prompt.slice(0, 2000),
+          width: options.width,
+          height: options.height,
+        };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${cf.apiToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, image/png, image/jpeg, image/webp',
+      },
+      body: JSON.stringify(bodyPayload),
+    });
+
+    if (!res.ok) {
+      const errSnippet = (await res.text().catch(() => '')).slice(0, 240);
+      throw new Error(`Cloudflare Workers AI returned HTTP ${res.status}: ${errSnippet}`);
+    }
+
+    const rawContentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+
+    if (rawContentType.startsWith('image/')) {
+      const declaredLength = Number(res.headers.get('content-length') || 0);
+      if (declaredLength > MAX_PROXY_IMAGE_BYTES) {
+        throw new Error('Cloudflare image exceeded maximum allowed size.');
+      }
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength > MAX_PROXY_IMAGE_BYTES) {
+        throw new Error('Cloudflare image exceeded maximum allowed size.');
+      }
+      const buffer = Buffer.from(arr);
+      if (buffer.length < 1024) {
+        throw new Error('Cloudflare returned an unexpectedly small image.');
+      }
+      return { buffer, contentType: rawContentType };
+    }
+
+    // FLUX models return JSON: { result: { image: "<base64>" }, success: true }
+    const json = (await res.json()) as {
+      success?: boolean;
+      result?: { image?: string };
+      errors?: Array<{ message?: string }>;
+    };
+    const b64 = typeof json?.result?.image === 'string' ? json.result.image.trim() : '';
+    if (!b64) {
+      const msg = json?.errors?.[0]?.message || 'Cloudflare response did not contain image data.';
+      throw new Error(msg);
+    }
+
+    const buffer = Buffer.from(b64, 'base64');
+    if (buffer.length < 1024 || buffer.length > MAX_PROXY_IMAGE_BYTES) {
+      throw new Error('Cloudflare base64 image payload size out of bounds.');
+    }
+
+    // Detect JPEG vs PNG vs WebP magic bytes cleanly
+    const isPng =
+      buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+    const isWebp =
+      buffer[0] === 0x52 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x46 &&
+      buffer[3] === 0x46 &&
+      buffer[8] === 0x57 &&
+      buffer[9] === 0x45;
+    const contentType = isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
+
+    return { buffer, contentType };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Two-stage real raster image generation on free tiers:
+// 1) Free-tier Gemini art-directs & translates the user's request into a vivid English diffusion prompt + localized title/caption.
+// 2) Cloudflare Workers AI (FLUX.1-schnell, 10,000 free Neurons/day) renders the image when configured,
+//    automatically falling back to zero-key Pollinations.ai if Cloudflare isn't configured or hits its daily quota.
 app.post('/api/generate-image', imageRateLimit, async (req: Request, res: Response) => {
   const uiLang = resolveUiLang(req.body);
   try {
@@ -1610,12 +1983,39 @@ Given a user's image request in any language, output ONLY a JSON object with:
       } catch (geminiErr: any) {
         console.log(
           '[Longclaw] Gemini prompt enhancement skipped, using direct prompt:',
-          geminiErr?.message || 'err'
+          sanitizeForLog(geminiErr)
         );
       }
     }
 
-    // Stage 2: Render the real pixel image via Pollinations.ai (no API key required)
+    // Stage 2A: Try Cloudflare Workers AI first when configured (fast FLUX.1-schnell, 10,000 free Neurons/day)
+    if (getCloudflareImageConfig()) {
+      try {
+        const cfResult = await generateCloudflareWorkersImage({
+          prompt: enhancedPrompt,
+          width: dims.w,
+          height: dims.h,
+          timeoutMs: 28_000,
+        });
+        if (cfResult) {
+          const imageDataUrl = `data:${cfResult.contentType};base64,${cfResult.buffer.toString('base64')}`;
+          return res.json({
+            title,
+            caption,
+            enhancedPrompt,
+            imageDataUrl,
+            aspectRatio,
+          });
+        }
+      } catch (cfErr: any) {
+        console.log(
+          '[Longclaw] Cloudflare Workers AI image failed, falling back to Pollinations:',
+          sanitizeForLog(cfErr)
+        );
+      }
+    }
+
+    // Stage 2B: Fallback to zero-key Pollinations.ai diffusion engine
     const buildPollinationsUrl = () => {
       const seed = Math.floor(Math.random() * 900_000_000) + 100_000;
       return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=${dims.w}&height=${dims.h}&nologo=true&seed=${seed}`;
@@ -2054,11 +2454,24 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
       contents.push({ role: 'user', parts: [{ text: rawTranscript }] });
     }
 
-    const voiceSystemInstruction = buildTrainedVoiceSystemPrompt(
+    let voiceSystemInstruction = buildTrainedVoiceSystemPrompt(
       uiLang,
       req.body?.nowIso,
       req.body?.timeZone
     );
+
+    if (shouldQuickSearchForVoice(rawTranscript)) {
+      const voiceSearch = await executeLiveWebSearch(rawTranscript, { lang: uiLang }).catch(
+        () => null
+      );
+      if (voiceSearch && (voiceSearch.liveSummary || voiceSearch.results.length > 0)) {
+        const compactResults = voiceSearch.results
+          .slice(0, 4)
+          .map((r) => `- ${r.title}: ${r.snippet}`)
+          .join('\n');
+        voiceSystemInstruction += `\n\nLIVE WEB FACTS (use these directly to answer accurately in natural speech without reading URLs aloud):\n${voiceSearch.liveSummary ? `${voiceSearch.liveSummary}\n` : ''}${compactResults}`;
+      }
+    }
 
     const aiResponse = await generateContentWithFailover(
       {

@@ -31,8 +31,38 @@ export default function App() {
     authFlowPendingRef.current = pending;
   }, []);
 
+  const parseRouteFromPath = (pathname: string): {
+    initialView: 'landing' | 'chat';
+    landingPage: 'home' | 'benchmarks';
+    legalDoc: LegalDocType;
+  } => {
+    const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    if (clean === '/privacy' || clean === '/gizlilik') {
+      return { initialView: 'landing', landingPage: 'home', legalDoc: 'gizlilik' };
+    }
+    if (clean === '/terms' || clean === '/sartlar') {
+      return { initialView: 'landing', landingPage: 'home', legalDoc: 'sartlar' };
+    }
+    if (clean === '/kvkk') {
+      return { initialView: 'landing', landingPage: 'home', legalDoc: 'kvkk' };
+    }
+    if (clean === '/benchmarks') {
+      return { initialView: 'landing', landingPage: 'benchmarks', legalDoc: null };
+    }
+    if (clean === '/app') {
+      return { initialView: 'chat', landingPage: 'home', legalDoc: null };
+    }
+    return { initialView: 'landing', landingPage: 'home', legalDoc: null };
+  };
+
+  const initialRoute =
+    typeof window !== 'undefined'
+      ? parseRouteFromPath(window.location.pathname)
+      : { initialView: 'landing' as const, landingPage: 'home' as const, legalDoc: null as LegalDocType };
+
   // App view: 'landing' or 'chat'
-  const [view, setView] = useState<'landing' | 'chat'>('landing');
+  const [view, setView] = useState<'landing' | 'chat'>(initialRoute.initialView);
+  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks'>(initialRoute.landingPage);
 
   // Chats state (synced with Firestore when authenticated, local fallback when guest)
   const [chats, setChats] = useState<ChatSession[]>([]);
@@ -41,7 +71,7 @@ export default function App() {
   const getChatSyncSignature = (chat: ChatSession): string => {
     const msgs = chat.messages || [];
     const last = msgs[msgs.length - 1];
-    return `${chat.title || ''}|${chat.pin ? 1 : 0}|${msgs.length}|${last?.id || ''}|${last?.content?.length || 0}`;
+    return `${chat.title || ''}|${chat.pin ? 1 : 0}|${msgs.length}|${last?.id || ''}|${last?.content?.length || 0}|${last?.sources?.length || 0}`;
   };
   const pendingLocalChatsRef = useRef<
     Map<string, { chat: ChatSession; updatedAt: number; signature: string }>
@@ -55,7 +85,7 @@ export default function App() {
   const [authModalTab, setAuthModalTab] = useState<'in' | 'up'>('in');
   const [initialResetCode, setInitialResetCode] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
-  const [legalModalType, setLegalModalType] = useState<LegalDocType>(null);
+  const [legalModalType, setLegalModalType] = useState<LegalDocType>(initialRoute.legalDoc);
   const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'
   );
@@ -119,8 +149,8 @@ export default function App() {
         : 'Longclaw – Calm AI Workspace for Writing, Coding & Thinking';
     const description =
       lang === 'tr'
-        ? 'Longclaw; yazma, canlı önizlemeli kodlama, görsel üretimi ve doğrudan Google Workspace komutları için sakin bir yapay zekâ çalışma alanıdır.'
-        : 'Longclaw is a calm AI workspace for writing, coding with live preview, image generation, and direct Google Workspace commands across desktop and mobile.';
+        ? 'Longclaw; otomatik canlı web araması, etkileşimli araçlar, canlı kod önizleme, sesli eşlikçi ve Google Workspace komutları sunan sakin bir yapay zekâ çalışma alanıdır.'
+        : 'Longclaw is a calm AI workspace with automatic live web search, sandboxed code preview, interactive inline tools, voice companion, and Google Workspace commands.';
 
     document.title = title;
 
@@ -175,6 +205,45 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
     };
   }, []);
+
+  // Support browser back/forward navigation across public routes (/privacy, /terms, /kvkk, /benchmarks, /app)
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = parseRouteFromPath(window.location.pathname);
+      setLegalModalType(next.legalDoc);
+      setLandingPage(next.landingPage);
+      if (next.initialView === 'chat') {
+        setView('chat');
+      } else if (!auth.currentUser) {
+        setView('landing');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const syncPathSilently = (targetPath: string) => {
+    try {
+      if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    } catch {}
+  };
+
+  const handleOpenLegal = (type: LegalDocType) => {
+    setLegalModalType(type);
+    if (view === 'landing') {
+      if (type === 'gizlilik') syncPathSilently('/privacy');
+      else if (type === 'sartlar') syncPathSilently('/terms');
+      else if (type === 'kvkk') syncPathSilently('/kvkk');
+      else syncPathSilently(landingPage === 'benchmarks' ? '/benchmarks' : '/');
+    }
+  };
+
+  const handleLandingPageChange = (page: 'home' | 'benchmarks') => {
+    setLandingPage(page);
+    syncPathSilently(page === 'benchmarks' ? '/benchmarks' : '/');
+  };
 
   // Sync font preference with DOM and localStorage
   useEffect(() => {
@@ -650,7 +719,7 @@ export default function App() {
       enabled: anyModalOpen,
       handler: () => {
         if (legalModalType !== null) {
-          setLegalModalType(null);
+          handleOpenLegal(null);
         } else if (authModalOpen) {
           const wasPending = authFlowPendingRef.current;
           authFlowPendingRef.current = false;
@@ -722,11 +791,13 @@ export default function App() {
           <LandingPage
             user={user}
             onOpenAuth={handleOpenAuth}
-            onOpenLegal={(type) => setLegalModalType(type)}
+            onOpenLegal={handleOpenLegal}
             theme={theme}
             onToggleTheme={toggleTheme}
             lang={lang}
             onChangeLang={setLang}
+            initialPage={landingPage}
+            onPageChange={handleLandingPageChange}
           />
         </div>
       ) : !authLoading ? (
@@ -744,13 +815,18 @@ export default function App() {
             onUpdateChatMessages={handleUpdateChatMessages}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}
+            onOpenAuth={handleOpenAuth}
+            onOpenLegal={handleOpenLegal}
             theme={theme}
             onToggleTheme={toggleTheme}
             lang={lang}
             onChangeLang={setLang}
             fontPref={fontPref}
             onChangeFontPref={setFontPref}
-            onBackToLanding={() => setView('landing')}
+            onBackToLanding={() => {
+              setView('landing');
+              syncPathSilently('/');
+            }}
             sidebarOpen={sidebarOpen}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleSidebar={handleToggleSidebar}
@@ -789,11 +865,17 @@ export default function App() {
           }
           setView('chat');
         }}
-        onOpenLegal={(type) => setLegalModalType(type)}
+        onContinueAsGuest={() => {
+          authFlowPendingRef.current = false;
+          setAuthModalOpen(false);
+          setInitialResetCode(null);
+          setView('chat');
+        }}
+        onOpenLegal={handleOpenLegal}
       />
 
       {/* Legal & Compliance Modal */}
-      <LegalModal type={legalModalType} lang={lang} onClose={() => setLegalModalType(null)} />
+      <LegalModal type={legalModalType} lang={lang} onClose={() => handleOpenLegal(null)} />
     </div>
   );
 }

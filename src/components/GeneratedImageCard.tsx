@@ -84,6 +84,11 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
     return '';
   }, [image.dataUrl, image.url, image.svg]);
 
+  useEffect(() => {
+    setImageLoaded(false);
+    setLoadError(false);
+  }, [displaySrc]);
+
   const aspectClass =
     image.aspectRatio === '16:9'
       ? 'aspect-video max-w-2xl'
