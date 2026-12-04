@@ -45,11 +45,61 @@
 :root[data-font="jakarta"] {
   --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-editorial: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-brand: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font="jakarta-playfair"] {
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Playfair Display', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font="jakarta-fraunces"] {
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Fraunces', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font="jakarta-cormorant"] {
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Cormorant Garamond', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }
 
 :root[data-font="serif"] {
   --font-ui: 'Source Serif 4', Georgia, serif;
   --font-editorial: 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-font="serif-lora"] {
+  --font-ui: 'Lora', 'Source Serif 4', Georgia, serif;
+  --font-editorial: 'Lora', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Lora', 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-font="serif-playfair"] {
+  --font-ui: 'Lora', 'Source Serif 4', Georgia, serif;
+  --font-editorial: 'Playfair Display', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Playfair Display', 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-font="serif-fraunces"] {
+  --font-ui: 'Source Serif 4', Georgia, serif;
+  --font-editorial: 'Fraunces', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Fraunces', 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-font="serif-baskerville"] {
+  --font-ui: 'Libre Baskerville', 'Source Serif 4', Georgia, serif;
+  --font-editorial: 'Libre Baskerville', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Libre Baskerville', 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-font="serif-cormorant"] {
+  --font-ui: 'Lora', 'Source Serif 4', Georgia, serif;
+  --font-editorial: 'Cormorant Garamond', 'Source Serif 4', Georgia, serif;
+  --font-brand: 'Cormorant Garamond', 'Source Serif 4', Georgia, serif;
 }
 
 [data-theme="dark"] {

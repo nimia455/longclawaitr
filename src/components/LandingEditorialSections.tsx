@@ -219,6 +219,7 @@ const MODEL_QUALITATIVE_PROFILES: Record<
   ChatModelId,
   { speed: number; depth: number; creativity: number }
 > = {
+  'longclaw-auto': { speed: 95, depth: 96, creativity: 94 },
   'longclaw-ultracode-1': { speed: 84, depth: 99, creativity: 99 },
   'longclaw-clawing-1.2-ultra': { speed: 64, depth: 98, creativity: 96 },
   'longclaw-clawing-1.2-pro': { speed: 84, depth: 88, creativity: 90 },

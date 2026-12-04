@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Maximize2, X, Check, Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Maximize2, X, Check, Loader2, Pencil } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { GeneratedImageData } from '../lib/firebase';
 import { Language } from '../lib/i18n';
-import { apiUrl, isStaticHostWithoutBackend } from '../lib/api';
 
 // In-memory cache so newly generated images render instantaneously without a second round-trip
 const generatedImageDataUrlCache = new Map<string, string>();
@@ -18,9 +17,15 @@ export function cacheGeneratedImageDataUrl(url: string, dataUrl: string): void {
   }
 }
 
+export function getCachedGeneratedImageDataUrl(url: string): string | undefined {
+  if (!url) return undefined;
+  return generatedImageDataUrlCache.get(url);
+}
+
 interface GeneratedImageCardProps {
   image: GeneratedImageData;
   lang: Language;
+  onEditImage?: (image: GeneratedImageData, resolvedSrc: string) => void;
 }
 
 function getDimensionsForRatio(ratio: GeneratedImageData['aspectRatio']): { w: number; h: number } {
@@ -46,12 +51,11 @@ function slugifyFilename(title: string): string {
   return clean || 'longclaw-image';
 }
 
-export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
+export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageCardProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [downloadedFmt, setDownloadedFmt] = useState<'image' | 'svg' | null>(null);
   const [downloading, setDownloading] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const [loadError, setLoadError] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -71,8 +75,7 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
     if (image.url) {
       const cached = generatedImageDataUrlCache.get(image.url);
       if (cached) return cached;
-      if (isStaticHostWithoutBackend()) return image.url;
-      return apiUrl(`/api/image-proxy?url=${encodeURIComponent(image.url)}`);
+      return image.url;
     }
     if (image.svg) {
       try {
@@ -84,9 +87,25 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
     return '';
   }, [image.dataUrl, image.url, image.svg]);
 
+  const isInlineDataUrl = displaySrc.startsWith('data:');
+  const [imageLoaded, setImageLoaded] = useState(() => isInlineDataUrl);
+  const [loadError, setLoadError] = useState(false);
+
   useEffect(() => {
-    setImageLoaded(false);
     setLoadError(false);
+    if (!displaySrc) {
+      setImageLoaded(false);
+      return;
+    }
+    const imgEl = imgRef.current;
+    if (
+      displaySrc.startsWith('data:') ||
+      (imgEl && imgEl.complete && imgEl.naturalWidth > 0)
+    ) {
+      setImageLoaded(true);
+    } else {
+      setImageLoaded(false);
+    }
   }, [displaySrc]);
 
   const aspectClass =
@@ -168,6 +187,7 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
     lang === 'tr'
       ? {
           downloadImage: 'Görseli İndir',
+          editImage: 'Düzenle',
           downloadSvg: 'SVG',
           downloaded: 'İndirildi',
           expand: 'Büyüt',
@@ -176,6 +196,7 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
         }
       : {
           downloadImage: 'Download Image',
+          editImage: 'Edit',
           downloadSvg: 'SVG',
           downloaded: 'Saved',
           expand: 'Expand',
@@ -183,14 +204,16 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
           loadFailed: 'Could not load image.',
         };
 
+  const isVisible = imageLoaded || isInlineDataUrl;
+
   return (
     <>
       <div className="mt-2 space-y-2.5">
         <div
           className={`photo-frame-3d group relative w-full ${aspectClass} overflow-hidden rounded-2xl bg-[var(--surf)]`}
         >
-          {!imageLoaded && !loadError && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[var(--surf)] animate-pulse">
+          {!isVisible && !loadError && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[var(--surf)] animate-pulse">
               <Loader2 className="w-5 h-5 text-[var(--mut)] animate-spin" />
             </div>
           )}
@@ -202,20 +225,24 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
           ) : (
             displaySrc && (
               <img
+                ref={imgRef}
                 src={displaySrc}
                 alt={image.title || image.prompt}
                 referrerPolicy="no-referrer"
-                onLoad={() => setImageLoaded(true)}
+                onLoad={() => {
+                  setImageLoaded(true);
+                  setLoadError(false);
+                }}
                 onError={() => setLoadError(true)}
                 className={`w-full h-full object-cover block cursor-zoom-in transition-opacity duration-300 ${
-                  imageLoaded ? 'opacity-100' : 'opacity-0'
+                  isVisible ? 'opacity-100' : 'opacity-0'
                 }`}
                 onClick={() => setLightboxOpen(true)}
               />
             )
           )}
 
-          {imageLoaded && !loadError && (
+          {isVisible && !loadError && (
             <button
               type="button"
               onClick={() => setLightboxOpen(true)}
@@ -249,6 +276,17 @@ export function GeneratedImageCard({ image, lang }: GeneratedImageCardProps) {
               </>
             )}
           </button>
+
+          {onEditImage && isRaster && displaySrc && !loadError && (
+            <button
+              type="button"
+              onClick={() => onEditImage(image, displaySrc)}
+              className="inline-flex items-center gap-1.5 py-1 font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>{labels.editImage}</span>
+            </button>
+          )}
 
           {!isRaster && image.svg && (
             <button

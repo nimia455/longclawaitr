@@ -33,9 +33,38 @@ import {
 } from '../lib/commands';
 import { Language } from '../lib/i18n';
 import { LegalDocType } from './LegalModal';
+import { ApiUsageSection } from './ApiUsageSection';
 
-export type FontPreference = 'auto' | 'tr-sans' | 'jakarta' | 'serif';
-export type SettingsTab = 'profile' | 'commands' | 'general';
+export type FontPreference =
+  | 'auto'
+  | 'tr-sans'
+  | 'jakarta'
+  | 'jakarta-playfair'
+  | 'jakarta-fraunces'
+  | 'jakarta-cormorant'
+  | 'serif'
+  | 'serif-lora'
+  | 'serif-playfair'
+  | 'serif-fraunces'
+  | 'serif-baskerville'
+  | 'serif-cormorant';
+
+export const VALID_FONT_PREFERENCES: readonly FontPreference[] = [
+  'auto',
+  'tr-sans',
+  'jakarta',
+  'jakarta-playfair',
+  'jakarta-fraunces',
+  'jakarta-cormorant',
+  'serif',
+  'serif-lora',
+  'serif-playfair',
+  'serif-fraunces',
+  'serif-baskerville',
+  'serif-cormorant',
+];
+
+export type SettingsTab = 'profile' | 'commands' | 'usage' | 'general';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -338,7 +367,7 @@ export function SettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1, transition: MODAL_SHEET_ENTER }}
             exit={{ opacity: 0, y: 8, scale: 0.985, transition: MODAL_SHEET_EXIT }}
             onClick={(e) => e.stopPropagation()}
-            className="surface-3d-elevated w-full max-w-2xl max-h-[86dvh] rounded-3xl flex flex-col overflow-hidden text-[var(--tx)]"
+            className="surface-3d-elevated w-full max-w-[740px] max-h-[86dvh] rounded-3xl flex flex-col overflow-hidden text-[var(--tx)]"
           >
             {/* Header */}
             <div className="px-5 sm:px-6 pt-5 pb-0 border-b border-[var(--bd)] shrink-0">
@@ -349,8 +378,8 @@ export function SettingsModal({
                   </h2>
                   <p className="text-xs text-[var(--mut)] mt-0.5">
                     {isTr
-                      ? 'Profilini, /komutlarını, görünümü ve çalışma alanını düzenle.'
-                      : 'Customize your profile, /commands, typography, and workspace.'}
+                      ? 'Profilini, /komutlarını, API kullanımını ve çalışma alanını düzenle.'
+                      : 'Customize your profile, /commands, API usage, and workspace.'}
                   </p>
                 </div>
                 <button
@@ -364,11 +393,12 @@ export function SettingsModal({
               </div>
 
               {/* Clean compositor-only active underline tabs */}
-              <div className="flex items-center gap-6 text-xs font-medium">
+              <div className="flex items-center gap-5 sm:gap-6 text-xs font-medium overflow-x-auto no-scrollbar">
                 {(
                   [
                     { id: 'profile', label: isTr ? 'Profil' : 'Profile' },
                     { id: 'commands', label: isTr ? 'Komutlar (/)' : 'Commands (/)' },
+                    { id: 'usage', label: isTr ? 'API Kullanımı' : 'API Usage' },
                     { id: 'general', label: isTr ? 'Genel' : 'General' },
                   ] as const
                 ).map((tab) => {
@@ -770,6 +800,16 @@ export function SettingsModal({
                       </div>
                     </div>
                   </motion.div>
+                ) : activeTab === 'usage' ? (
+                  <motion.div
+                    key="settings-usage-panel"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: LIQUID_EASE }}
+                  >
+                    <ApiUsageSection lang={lang} active={isOpen && activeTab === 'usage'} />
+                  </motion.div>
                 ) : (
                   <motion.div
                     key="settings-general-panel"
@@ -836,44 +876,170 @@ export function SettingsModal({
                       </button>
                     </div>
 
-                    {/* Typography Selector */}
-                    <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    {/* Typography Selector — Curated Jakarta & Serif Library */}
+                    <div className="py-4 space-y-3">
                       <div>
                         <p className="text-sm font-medium">
-                          {isTr ? 'Yazı tipi' : 'Typography'}
+                          {isTr ? 'Yazı tipi ve eşleştirmeler' : 'Typography & font pairings'}
                         </p>
                         <p className="text-xs text-[var(--mut)] mt-0.5">
                           {isTr
-                            ? 'Editoryal Serif + Sans, yalın Sans veya tam Serif (Türkçe tam uyumlu)'
-                            : 'Editorial Serif + Sans (Auto), clean Jakarta Sans, or full Source Serif'}
+                            ? 'Jakarta modern arayüz eşleştirmeleri ve editoryal Serif aileleri (Türkçe tam uyumlu)'
+                            : 'Plus Jakarta Sans pairings and editorial Serif families with live specimen previews'}
                         </p>
                       </div>
-                      <div className="segmented-track-3d inline-flex items-center gap-1 p-1 rounded-full shrink-0 self-start sm:self-auto">
-                        {(
-                          [
-                            { id: 'auto', label: isTr ? 'Otomatik' : 'Auto' },
-                            { id: 'jakarta', label: 'Sans' },
-                            { id: 'serif', label: 'Serif' },
-                          ] as const
-                        ).map((opt) => {
-                          const normalizedPref = fontPref === 'tr-sans' ? 'jakarta' : fontPref;
-                          const active = normalizedPref === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => onChangeFontPref(opt.id)}
-                              className={`px-3 py-1 rounded-full text-xs transition-colors cursor-pointer whitespace-nowrap ${
-                                active
-                                  ? 'segmented-thumb-3d text-[var(--tx)] font-semibold'
-                                  : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+
+                      {(() => {
+                        const normalizedPref: FontPreference =
+                          fontPref === 'tr-sans' ? 'jakarta' : fontPref;
+
+                        const fontGroups: Array<{
+                          title: string;
+                          items: Array<{
+                            id: FontPreference;
+                            label: string;
+                            meta: string;
+                            displayFamily: string;
+                            uiFamily: string;
+                          }>;
+                        }> = [
+                          {
+                            title: isTr ? 'Jakarta & Modern Eşleştirmeler' : 'Jakarta & Editorial Pairings',
+                            items: [
+                              {
+                                id: 'auto',
+                                label: isTr ? 'Jakarta + Source Serif' : 'Jakarta + Source Serif',
+                                meta: isTr ? 'Varsayılan editoryal' : 'Default editorial',
+                                displayFamily: "'Source Serif 4', Georgia, serif",
+                                uiFamily: "'Plus Jakarta Sans', sans-serif",
+                              },
+                              {
+                                id: 'jakarta',
+                                label: 'Plus Jakarta Sans',
+                                meta: isTr ? 'Saf geometrik sans' : 'Pure geometric sans',
+                                displayFamily: "'Plus Jakarta Sans', sans-serif",
+                                uiFamily: "'Plus Jakarta Sans', sans-serif",
+                              },
+                              {
+                                id: 'jakarta-playfair',
+                                label: 'Jakarta + Playfair',
+                                meta: isTr ? 'Yüksek kontrastlı başlık' : 'High-contrast editorial',
+                                displayFamily: "'Playfair Display', Georgia, serif",
+                                uiFamily: "'Plus Jakarta Sans', sans-serif",
+                              },
+                              {
+                                id: 'jakarta-fraunces',
+                                label: 'Jakarta + Fraunces',
+                                meta: isTr ? 'Sıcak yumuşak serif' : 'Warm soft display',
+                                displayFamily: "'Fraunces', Georgia, serif",
+                                uiFamily: "'Plus Jakarta Sans', sans-serif",
+                              },
+                              {
+                                id: 'jakarta-cormorant',
+                                label: 'Jakarta + Cormorant',
+                                meta: isTr ? 'Klasik galeri başlık' : 'Classical gallery head',
+                                displayFamily: "'Cormorant Garamond', Georgia, serif",
+                                uiFamily: "'Plus Jakarta Sans', sans-serif",
+                              },
+                            ],
+                          },
+                          {
+                            title: isTr ? 'Serif Koleksiyonu' : 'Serif Collection',
+                            items: [
+                              {
+                                id: 'serif',
+                                label: 'Source Serif 4',
+                                meta: isTr ? 'Dengeli okuma serifi' : 'Balanced reading serif',
+                                displayFamily: "'Source Serif 4', Georgia, serif",
+                                uiFamily: "'Source Serif 4', Georgia, serif",
+                              },
+                              {
+                                id: 'serif-lora',
+                                label: 'Lora',
+                                meta: isTr ? 'Çağdaş kitap serifi' : 'Contemporary book serif',
+                                displayFamily: "'Lora', Georgia, serif",
+                                uiFamily: "'Lora', Georgia, serif",
+                              },
+                              {
+                                id: 'serif-playfair',
+                                label: 'Playfair + Lora',
+                                meta: isTr ? 'Dergi başlık & gövde' : 'Magazine head & prose',
+                                displayFamily: "'Playfair Display', Georgia, serif",
+                                uiFamily: "'Lora', Georgia, serif",
+                              },
+                              {
+                                id: 'serif-fraunces',
+                                label: 'Fraunces + Source',
+                                meta: isTr ? 'Yumuşak editoryal' : 'Soft expressive editorial',
+                                displayFamily: "'Fraunces', Georgia, serif",
+                                uiFamily: "'Source Serif 4', Georgia, serif",
+                              },
+                              {
+                                id: 'serif-baskerville',
+                                label: 'Libre Baskerville',
+                                meta: isTr ? 'Klasik edebi serif' : 'Classic literary serif',
+                                displayFamily: "'Libre Baskerville', Georgia, serif",
+                                uiFamily: "'Libre Baskerville', Georgia, serif",
+                              },
+                              {
+                                id: 'serif-cormorant',
+                                label: 'Cormorant + Lora',
+                                meta: isTr ? 'İnce klasik serif' : 'Refined classical serif',
+                                displayFamily: "'Cormorant Garamond', Georgia, serif",
+                                uiFamily: "'Lora', Georgia, serif",
+                              },
+                            ],
+                          },
+                        ];
+
+                        return (
+                          <div className="space-y-3.5">
+                            {fontGroups.map((group) => (
+                              <div key={group.title} className="space-y-2">
+                                <p className="text-[11px] font-medium text-[var(--mut)]">
+                                  {group.title}
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {group.items.map((opt) => {
+                                    const active = normalizedPref === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => onChangeFontPref(opt.id)}
+                                        className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                                          active
+                                            ? 'border-[var(--tx)] bg-[var(--surf)] text-[var(--tx)]'
+                                            : 'border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)]/65 text-[var(--tx)]'
+                                        }`}
+                                      >
+                                        <div className="min-w-0">
+                                          <div
+                                            className="text-[13px] font-semibold leading-tight truncate"
+                                            style={{ fontFamily: opt.uiFamily }}
+                                          >
+                                            {opt.label}
+                                          </div>
+                                          <div className="text-[11px] text-[var(--mut)] truncate mt-0.5">
+                                            {opt.meta}
+                                          </div>
+                                        </div>
+                                        <span
+                                          className="text-lg font-semibold leading-none shrink-0 text-[var(--tx)]/85"
+                                          style={{ fontFamily: opt.displayFamily }}
+                                          aria-hidden="true"
+                                        >
+                                          Aa
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Connectors */}

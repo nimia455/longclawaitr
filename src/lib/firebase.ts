@@ -170,6 +170,19 @@ export interface AttachedImage {
   dataUrl: string;
 }
 
+export interface BotDiscussionTurn {
+  id: string;
+  bot: 'nova' | 'kael' | 'vex';
+  text: string;
+}
+
+export interface BotActionReceipt {
+  id: string;
+  kind: 'search' | 'terminal' | 'code' | 'note';
+  label: string;
+  detail?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -177,6 +190,8 @@ export interface ChatMessage {
   thoughts?: string;
   searches?: string[];
   sources?: { url: string; title: string }[];
+  botDiscussion?: BotDiscussionTurn[];
+  botActions?: BotActionReceipt[];
   dur?: number;
   stopped?: boolean;
   modelId?: string;

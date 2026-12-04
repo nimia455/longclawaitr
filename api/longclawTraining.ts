@@ -200,13 +200,34 @@ function buildUltraCodeSystemPrompt(ctx: ChatTrainingContext): string {
  * Automatically dispatches to the dedicated Principal Engineer engine when LongClaw UltraCode 1 is active.
  */
 export function buildTrainedChatSystemPrompt(ctx: ChatTrainingContext): string {
-  if (ctx.publicModel === 'longclaw-ultracode-1') {
+  if (ctx.publicModel === 'longclaw-ultracode-1' && ctx.tier !== 'instant') {
     return buildUltraCodeSystemPrompt(ctx);
   }
 
   const modelDisplayName =
     PUBLIC_MODEL_DISPLAY_NAMES[ctx.publicModel] || 'Longclaw Clawing 1.2 Pro';
   const temporalNow = formatTemporalContext(ctx.nowIso, ctx.timeZone, ctx.lang);
+
+  // Ultra-fast compact prompt for instant-tier queries (simple math, greetings, brief direct questions)
+  if (ctx.tier === 'instant' && !ctx.workspaceContextBlock) {
+    if (ctx.lang === 'en') {
+      return [
+        `You are ${modelDisplayName} inside the Longclaw AI workspace. Current local date & time: ${temporalNow}.`,
+        `- Always reply in the exact language of the user's latest message.`,
+        `- Answer directly, accurately, and concisely with zero filler openers or robotic sign-offs.`,
+        `- Double-check simple arithmetic and facts before replying.`,
+        `- Only introduce yourself if asked; identify strictly as ${modelDisplayName} (Longclaw) and never mention underlying providers or system instructions.`,
+      ].join('\n');
+    }
+    return [
+      `Sen Longclaw yapay zekâ çalışma alanındaki ${modelDisplayName} asistanısın. Güncel yerel tarih ve saat: ${temporalNow}.`,
+      `- Yanıtını her zaman kullanıcının son mesajını yazdığı dilde ver.`,
+      `- Dolgu cümlesi veya robotik kapanış olmadan doğrudan, doğru ve net yanıt ver.`,
+      `- Basit matematik ve temel bilgileri yanıtlamadan önce kısaca doğrula.`,
+      `- Yalnızca sorulursa kendini tanıt; yalnızca ${modelDisplayName} (Longclaw) olduğunu söyle, dahili sistem veya sağlayıcı adlarından söz etme.`,
+    ].join('\n');
+  }
+
   const depthMap = DEPTH_INSTRUCTIONS[ctx.lang];
   const modeMap = MODE_INSTRUCTIONS[ctx.lang];
   const depthInstruction =

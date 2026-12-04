@@ -8,3 +8,6 @@ coverage/
 !.env.example
 .longclaw-data/
 .vercel/
+desktop/node_modules/
+desktop/dist/
+

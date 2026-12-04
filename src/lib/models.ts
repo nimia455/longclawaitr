@@ -1,4 +1,5 @@
 export type ChatModelId =
+  | 'longclaw-auto'
   | 'longclaw-ultracode-1'
   | 'longclaw-clawing-1.2-ultra'
   | 'longclaw-clawing-1.2-pro'
@@ -15,11 +16,21 @@ export interface ChatModelOption {
   tagline: string;
   description: string;
   inFamily: boolean;
+  hidden?: boolean;
 }
 
-export const DEFAULT_CHAT_MODEL: ChatModelId = 'longclaw-clawing-1.2-pro';
+export const DEFAULT_CHAT_MODEL: ChatModelId = 'longclaw-auto';
 
 export const CHAT_MODELS: ChatModelOption[] = [
+  {
+    id: 'longclaw-auto',
+    name: 'Longclaw Otomatik',
+    shortName: 'Otomatik',
+    tagline: 'Akıllı Seçim',
+    description:
+      'İsteğini okuyup basit sorulara anında, kodlama ve derin analizlere en güçlü modelle yanıt verir.',
+    inFamily: true,
+  },
   {
     id: 'longclaw-ultracode-1',
     name: 'LongClaw UltraCode 1',
@@ -87,8 +98,8 @@ export const CHAT_MODELS: ChatModelOption[] = [
   },
 ];
 
-export const FAMILY_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => m.inFamily);
-export const OTHER_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => !m.inFamily);
+export const FAMILY_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => m.inFamily && !m.hidden);
+export const OTHER_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => !m.inFamily && !m.hidden);
 
 export function isValidChatModel(value: unknown): value is ChatModelId {
   return typeof value === 'string' && CHAT_MODELS.some((m) => m.id === value);

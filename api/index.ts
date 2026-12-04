@@ -10,6 +10,12 @@ import {
   shouldQuickSearchForVoice,
   WebSearchResponse,
 } from './webSearch.ts';
+import { runOSAgentLoop, OSVirtualFile } from './osAgent.ts';
+import {
+  RecentApiEvent,
+  UsageMetadataLike,
+  usageTracker,
+} from './usageTracker.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -39,16 +45,40 @@ function sanitizeForLog(err: unknown): string {
   return raw
     .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[REDACTED_KEY]')
     .replace(/(?:sk|ghp|ya29|xoxb)-[0-9A-Za-z._-]{12,}/g, '[REDACTED_TOKEN]')
+    .replace(/cfut_[0-9A-Za-z._-]{12,}/g, '[REDACTED_TOKEN]')
     .replace(/Bearer\s+[0-9A-Za-z._~+/=-]+/gi, 'Bearer [REDACTED]')
     .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, '$1[REDACTED]')
     .slice(0, 500);
 }
 
 // Safe CORS for longclaw.vercel.app, this Vercel project's deployments, GitHub Pages, and explicitly allowed origins
+function normalizeConfiguredOrigin(raw: string): string {
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (!/^https?:\/\//i.test(cleaned)) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleaned);
+    cleaned = `${isLocal ? 'http' : 'https'}://${cleaned}`;
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
 const configuredAllowedOrigins = new Set(
   (process.env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
+    .map(normalizeConfiguredOrigin)
     .filter(Boolean)
 );
 
@@ -87,6 +117,14 @@ function isAllowedCorsOrigin(origin: string): boolean {
   }
   return false;
 }
+
+// Collapse accidental duplicate /api/api/... prefixes from misconfigured client base URLs
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.url.startsWith('/api/api/')) {
+    req.url = req.url.slice(4);
+  }
+  next();
+});
 
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -156,6 +194,7 @@ const proxyRateLimit = createRateLimiter('proxy', 60, 60_000);
 const transcribeRateLimit = createRateLimiter('transcribe', 20, 60_000);
 const voiceChatRateLimit = createRateLimiter('voice-chat', 30, 60_000);
 const ttsRateLimit = createRateLimiter('tts', 30, 60_000);
+const osAgentRateLimit = createRateLimiter('os-agent', 20, 60_000);
 
 // Multi-key unpaid Gemini client pool (supports up to 3 fallback keys: GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3)
 const clientPool = new Map<string, GoogleGenAI>();
@@ -246,6 +285,7 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
 
 function markKeySuccess(apiKey: string, model: string) {
   keyModelCooldownUntil.delete(cooldownKey(apiKey, model));
+  usageTracker.clearModelCooldown(model);
   const keys = getConfiguredApiKeys();
   const idx = keys.indexOf(apiKey);
   if (idx >= 0) {
@@ -268,16 +308,18 @@ function markKeyFailure(apiKey: string, model: string, err: any) {
   const singleKey = getConfiguredApiKeys().length <= 1;
   const cooldownMs = isAuthError
     ? singleKey
-      ? 60_000
-      : 300_000
+      ? 20_000
+      : 120_000
     : isRateLimit
-      ? 45_000
+      ? 25_000
       : status === 503 || status === 504
-        ? singleKey
-          ? 8_000
-          : 30_000
-        : 10_000;
-  keyModelCooldownUntil.set(cooldownKey(apiKey, model), Date.now() + cooldownMs);
+        ? 10_000
+        : 5_000;
+  const untilMs = Date.now() + cooldownMs;
+  keyModelCooldownUntil.set(cooldownKey(apiKey, model), untilMs);
+  if (isRateLimit) {
+    usageTracker.markModelCooldown(model, untilMs, false);
+  }
 }
 
 // Supported Longclaw model aliases -> underlying Gemini models
@@ -296,6 +338,9 @@ const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
 };
 
 function resolvePublicModel(requestedModel: unknown): string {
+  if (requestedModel === 'longclaw-auto') {
+    return 'longclaw-auto';
+  }
   if (requestedModel === 'longclaw-clawing-1-low') {
     return 'longclaw-clawing-1.1-low';
   }
@@ -315,31 +360,46 @@ interface SilentRoutePlan {
   primaryModel: string;
   fallbackModels: string[];
   includeThoughts: boolean;
+  routedPublicModel: string;
+  autoSwitched: boolean;
+  needsWebSearch: boolean;
 }
 
 const TRIVIAL_CHAT_PATTERN =
-  /^(merhaba+|selam+|günaydın|iyi\s*(akşamlar|geceler|günler)|nasılsın\??|naber\??|ne\s*haber\??|teşekkür(ler| ederim)?|sağ\s*ol|eyvallah|tamam|ok(ay)?|peki|evet|hayır|görüşürüz|hoşça\s*kal|hi+|hello+|hey+|good\s*(morning|afternoon|evening|night)|how\s*are\s*you\??|thanks?(\s*you)?|bye|goodbye|yes|no|sure|hangi\s*modelsin\??|what\s*model\s*are\s*you\??|sen\s*kimsin\??|who\s*are\s*you\??)[!.\s?]*$/i;
+  /^(merhaba+|selam+|selamlar|slm|mrb|günaydın|tünaydın|iyi\s*(akşamlar|geceler|günler)|nasılsın\??|naber\??|ne\s*haber\??|teşekkür(ler| ederim)?|sağ\s*ol|eyvallah|tamam|ok(ay)?|peki|evet|hayır|görüşürüz|hoşça\s*kal|hi+|hello+|hey+|yo+|sup\??|good\s*(morning|afternoon|evening|night)|how\s*are\s*you\??|thanks?(\s*you)?|bye|goodbye|yes|no|sure|hangi\s*modelsin\??|what\s*model\s*are\s*you\??|sen\s*kimsin\??|who\s*are\s*you\??|test|deneme)[!.\s?]*$/i;
+
+// Direct simple arithmetic / quick calculation (e.g. "1+1", "1+1 kaç eder?", "what is 25 * 4?", "100 / 5")
+const SIMPLE_ARITHMETIC_PATTERN =
+  /^(?:(?:what(?:'s|\s+is)|calculate|hesapla)\s+)?[\d.,]+(?:\s*(?:\+|-|\*|x|×|\/|÷|\^|%|artı|eksi|çarpı|bölü|plus|minus|times|divided\s+by)\s*[\d.,]+)+(?:\s*(?:=|kaç(?:tır|\s+eder|\s+yapar)?|nedir|eder|equals?))?[?\s!.=]*$/i;
+
+// Live / real-time web lookup cues that benefit from search_web tool
+const LIVE_WEB_SEARCH_PATTERN =
+  /(?<!\p{L})(?:weather|hava\s+(?:durumu|nasıl)|forecast|sıcaklık|news|haber|haberler|gündem|today|bugün|yesterday|dün|tonight|bu\s+akşam|current|güncel|latest|son\s+sürüm|en\s+son|price|fiyat|fiyatı|kaç\s+tl|dolar|euro|altın|bitcoin|btc|eth|crypto|kripto|stock|hisse|borsa|score|skor|maç|match|standings|puan\s+durumu|release\s+date|çıkış\s+tarihi|president|cumhurbaşkanı|başkan|ceo|who\s+is\s+the\s+current|kimdir|2025|2026|2027|search|araştır|webde\s+ara|internetten\s+bak)(?!\p{L})/iu;
+
+// Inline interactive widget cues that need the full system prompt (to emit ```longclaw-widget blocks)
+const INTERACTIVE_WIDGET_PATTERN =
+  /(?<!\p{L})(?:chess|satranç|pomodoro|timer|kronometre|zamanlayıcı|calculator|hesap\s+makinesi|to-?do|yapılacaklar|checklist|world\s*clock|dünya\s+saat|sketch|çizim\s+tahtası|whiteboard|tic-?tac-?toe|xox|2048|memory\s*(?:game|match)|hafıza\s+oyunu|flashcards?|çalışma\s+kart|color\s+palette|renk\s+paleti|takvim\s+aç|open\s+calendar|not\s+defteri)(?!\p{L})/iu;
 
 const DEEP_EFFORT_PATTERNS: RegExp[] = [
   /```/,
-  /\b(architecture|mimari|system\s+design|sistem\s+tasarımı|microservices|distributed)\b/i,
-  /\b(debug|hata\s*ayıkla|stack\s*trace|traceback|exception|segfault|deadlock|race\s+condition|root\s+cause|kök\s+neden)\b/i,
-  /\b(algorithm|algoritma|dynamic\s+programming|time\s+complexity|big\s*o|optimize|refactor|compiler|derleyici)\b/i,
-  /\b(proof|prove|kanıtla|kanıt|ispat|theorem|teorem|integral|türev|derivative|differential|eigenvalue|matrix|matris|probability|olasılık)\b/i,
-  /\b(compare|karşılaştır|trade-?offs?|pros\s+and\s+cons|step\s+by\s+step|adım\s+adım|in-?depth|comprehensive|detaylı|kapsamlı|analyze|analiz)\b/i,
-  /\b(security\s+audit|güvenlik|cryptography|encryption|sql|regex|docker|kubernetes|terraform|concurrency|async)\b/i,
-  /\b(quantum|kuantum|physics|fizik|chemistry|kimya|biology|biyoloji|economics|ekonomi|legal|hukuk|philosophy|felsefe|calculus|algebra)\b/i,
-  /\b(how\s+many\s+(?:times|letters|words)|kaç\s+(?:tane|kez|harf)|riddle|puzzle|bulmaca|mantık\s+sorusu)\b/i,
+  /(?<!\p{L})(?:architecture|mimari|system\s+design|sistem\s+tasarımı|microservices|distributed)(?!\p{L})/iu,
+  /(?<!\p{L})(?:debug|hata\s*ayıkla|stack\s*trace|traceback|exception|segfault|deadlock|race\s+condition|root\s+cause|kök\s+neden)(?!\p{L})/iu,
+  /(?<!\p{L})(?:algorithm|algoritma|dynamic\s+programming|time\s+complexity|big\s*o|optimize|refactor|compiler|derleyici)(?!\p{L})/iu,
+  /(?<!\p{L})(?:proof|prove|kanıtla|kanıt|ispat|theorem|teorem|integral|türev|derivative|differential|eigenvalue|matrix|matris|probability|olasılık)(?!\p{L})/iu,
+  /(?<!\p{L})(?:compare|karşılaştır|trade-?offs?|pros\s+and\s+cons|step\s+by\s+step|adım\s+adım|in-?depth|comprehensive|detaylı|kapsamlı|analyze|analiz|derinlemesine)(?!\p{L})/iu,
+  /(?<!\p{L})(?:security\s+audit|güvenlik\s+denetimi|cryptography|encryption|kubernetes|terraform|concurrency|async)(?!\p{L})/iu,
+  /(?<!\p{L})(?:quantum|kuantum|relativity|görelilik|thermodynamics|termodinamik|philosophy|felsefe|calculus|linear\s+algebra|lineer\s+cebir)(?!\p{L})/iu,
+  /(?<!\p{L})(?:how\s+many\s+(?:times|letters|words)|kaç\s+(?:tane|kez|harf)|riddle|puzzle|bulmaca|mantık\s+sorusu)(?!\p{L})/iu,
 ];
 
 const CODING_EFFORT_PATTERN =
-  /\b(typescript|javascript|python|rust|golang|java|c\+\+|react|nextjs|vue|svelte|html|css|svg|api|json|yaml|bash|shell|function|component|class|hook|script|kod|code|app|uygulama|website|web\s*sitesi|game|oyun|timer|pomodoro|kronometre|calculator|hesap\s*makinesi|dashboard|chart|grafik|diagram|diyagram|flowchart|interactive|etkileşimli|shader|canvas|mermaid)\b/i;
+  /(?<!\p{L})(?:typescript|javascript|python|rust|golang|java|c\+\+|c#|swift|kotlin|react|nextjs|next\.js|vue|svelte|html|css|tailwind|svg|api|rest\s+api|graphql|sql|regex|docker|json|yaml|bash|shell|function|fonksiyon|component|bileşen|class|sınıf|hook|script|betik|kod|code|coding|kodla|app|uygulama|website|web\s*sitesi|game|oyun|dashboard|chart|grafik|diagram|diyagram|flowchart|interactive|etkileşimli|shader|canvas|mermaid|bug|hata\s+var|compile|derle)(?!\p{L})/iu;
 
 const BUILD_ACTION_PATTERN =
-  /\b(write|build|create|design|implement|fix|generate|make|yaz|oluştur|tasarla|yap|düzelt|geliştir)\b/i;
+  /(?<!\p{L})(?:write|build|create|design|implement|fix|generate|make|code|refactor|debug|yaz|oluştur|tasarla|yap|düzelt|geliştir|kodla)(?!\p{L})/iu;
 
 const MEDIUM_EFFORT_PATTERN =
-  /\b(explain|açıkla|anlat|why|neden|niçin|how|nasıl|summarize|özetle|translate|çevir|email|e-posta|mail|draft|taslak|rewrite|yeniden\s+yaz|improve|plan|strateji|strategy|essay|makale|article|report|rapor|ideas|fikir|brainstorm|difference|fark|calculate|hesapla|solve|çöz|slash|komut|commands?)\b/i;
+  /(?<!\p{L})(?:explain|açıkla|anlat|why|neden|niçin|how|nasıl|summarize|özetle|translate|çevir|email|e-posta|mail|draft|taslak|rewrite|yeniden\s+yaz|improve|plan|strateji|strategy|essay|makale|article|report|rapor|ideas|fikir|brainstorm|difference|fark|solve|çöz|slash|komut|commands?|story|hikaye|şiir|poem)(?!\p{L})/iu;
 
 function assessSilentRoutePlan(options: {
   messages: Array<{ role?: string; content?: string; images?: unknown[] }>;
@@ -347,27 +407,51 @@ function assessSilentRoutePlan(options: {
   publicModel: string;
   hasAttachedImages: boolean;
   hasWorkspaceContext: boolean;
+  autoSwitchModel?: boolean;
 }): SilentRoutePlan {
-  const { messages, depth, publicModel, hasAttachedImages, hasWorkspaceContext } = options;
+  const {
+    messages,
+    depth,
+    publicModel,
+    hasAttachedImages,
+    hasWorkspaceContext,
+    autoSwitchModel = true,
+  } = options;
   const lastUser = [...messages].reverse().find((m) => m.role !== 'assistant');
   const text = (lastUser?.content || '').trim();
-
-  // Trivial greetings / acknowledgments / identity checks switch silently to the fastest responsive tier
-  // while keeping LongClaw UltraCode 1 on its dedicated flagship engine (with low latency, no thoughts)
-  if (!hasAttachedImages && !hasWorkspaceContext && (!text || TRIVIAL_CHAT_PATTERN.test(text))) {
-    if (publicModel === 'longclaw-ultracode-1') {
-      return buildSilentRoutePlan('balanced', 'fast');
-    }
-    return buildSilentRoutePlan('instant', depth);
-  }
-
   const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
   const lineCount = text ? text.split('\n').length : 0;
   const questionMarks = (text.match(/\?/g) || []).length;
 
-  let score = 0;
+  const isTrivialChat = !text || TRIVIAL_CHAT_PATTERN.test(text);
+  const isSimpleArithmetic = Boolean(text) && SIMPLE_ARITHMETIC_PATTERN.test(text);
+  const hasLiveWebCue = Boolean(text) && LIVE_WEB_SEARCH_PATTERN.test(text);
+  const hasWidgetCue = Boolean(text) && INTERACTIVE_WIDGET_PATTERN.test(text);
+  const hasCodingCue = Boolean(text) && (CODING_EFFORT_PATTERN.test(text) || /```/.test(text));
+  const hasBuildAction = Boolean(text) && BUILD_ACTION_PATTERN.test(text);
+  const hasMediumCue = Boolean(text) && MEDIUM_EFFORT_PATTERN.test(text);
+
+  let deepHits = 0;
+  for (const pattern of DEEP_EFFORT_PATTERNS) {
+    if (pattern.test(text)) {
+      deepHits += 1;
+    }
+  }
+
+  // 0. Fast-path guarantee: simple math ("1+1"), greetings, and trivial checks ALWAYS execute
+  // instantaneously on gemini-3.1-flash-lite with zero thinking and zero web-search tool overhead,
+  // regardless of previous coding turns, UltraCode selection, or deep mode.
+  if (!hasAttachedImages && !hasWorkspaceContext && (isTrivialChat || isSimpleArithmetic)) {
+    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.1-low' : publicModel;
+    return buildSilentRoutePlan('instant', 'fast', {
+      routedPublicModel,
+      autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
+      needsWebSearch: false,
+    });
+  }
 
   // 1. Prompt length & structural density
+  let score = 0;
   if (text.length >= 1200 || lineCount >= 12) {
     score += 4;
   } else if (text.length >= 450 || lineCount >= 6) {
@@ -383,22 +467,21 @@ function assessSilentRoutePlan(options: {
   }
 
   // 2. Deep reasoning / math / debugging / architecture cues
-  let deepHits = 0;
-  for (const pattern of DEEP_EFFORT_PATTERNS) {
-    if (pattern.test(text)) {
-      deepHits += 1;
-    }
-  }
   score += Math.min(5, deepHits * 2);
 
   // 3. Coding & building cues
-  const hasCodingCue = CODING_EFFORT_PATTERN.test(text) || /```/.test(text);
   if (hasCodingCue) {
-    score += BUILD_ACTION_PATTERN.test(text) ? 4 : 3;
+    score += hasBuildAction ? 4 : 3;
   }
 
-  // 4. Everyday synthesis / writing / explanation cues
-  if (MEDIUM_EFFORT_PATTERN.test(text)) {
+  // 4. Everyday synthesis / writing / explanation / widget / live-web cues
+  if (hasMediumCue) {
+    score += 2;
+  }
+  if (hasLiveWebCue) {
+    score += 2;
+  }
+  if (hasWidgetCue) {
     score += 2;
   }
 
@@ -410,33 +493,82 @@ function assessSilentRoutePlan(options: {
     score += 3;
   }
 
-  // 6. Conversation continuity: follow-ups inside an active coding or long technical thread
+  // 6. Conversation continuity: only elevate short follow-ups that actually refer back to code
   let priorHasCode = false;
   if (messages.length > 2) {
     const recentPrior = messages.slice(-6, -1);
     priorHasCode = recentPrior.some((m) => String(m?.content || '').includes('```'));
-    const priorChars = recentPrior.reduce((sum, m) => sum + String(m?.content || '').length, 0);
-    if (priorHasCode || priorChars > 1800) {
+    const looksLikeFollowUp =
+      /\b(bunu|şunu|onu|değiştir|düzelt|ekle|güncelle|devam|ayrıca|aynı|this|that|it|fix|update|change|add|continue|above|previous)\b/i.test(
+        text
+      );
+    if (priorHasCode && looksLikeFollowUp) {
       score += 2;
     }
   }
 
   const intrinsicScore = score;
 
-  // 7. Gentle bias from user's depth preference & model family without hard-locking
-  if (depth === 'deep') {
+  // Short direct prompts with zero deep/coding/web/widget/image/workspace signals stay instant & snappy!
+  if (
+    !hasAttachedImages &&
+    !hasWorkspaceContext &&
+    !hasCodingCue &&
+    !hasLiveWebCue &&
+    !hasWidgetCue &&
+    deepHits === 0 &&
+    intrinsicScore <= 1 &&
+    text.length < 80 &&
+    words <= 12
+  ) {
+    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.1-low' : publicModel;
+    return buildSilentRoutePlan('instant', 'fast', {
+      routedPublicModel,
+      autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
+      needsWebSearch: false,
+    });
+  }
+
+  // 7. Gentle bias from user's depth preference (never inflating simple prompts)
+  if (depth === 'deep' && intrinsicScore >= 3) {
     score += 2;
   } else if (depth === 'fast') {
     score -= 2;
   }
 
-  const isUltraCode = publicModel === 'longclaw-ultracode-1';
-  if (isUltraCode) {
-    score += 3;
-  } else if (publicModel.includes('ultra')) {
-    score += 1;
-  } else if (publicModel.includes('low')) {
-    score -= 1;
+  // Choose the best public Longclaw model by reading the request when autoSwitchModel is enabled
+  let routedPublicModel = publicModel;
+  if (autoSwitchModel) {
+    if (
+      (hasCodingCue && (hasBuildAction || /```/.test(text) || deepHits > 0 || words >= 4)) ||
+      (priorHasCode &&
+        hasBuildAction &&
+        /\b(code|kod|bug|hata|function|fonksiyon|component|bileşen|ekle|düzelt|fix|update)\b/i.test(
+          text
+        ))
+    ) {
+      routedPublicModel = 'longclaw-ultracode-1';
+    } else if (
+      deepHits >= 2 ||
+      (deepHits >= 1 && (text.length >= 70 || words >= 10 || depth === 'deep')) ||
+      intrinsicScore >= 6 ||
+      (depth === 'deep' && intrinsicScore >= 4)
+    ) {
+      routedPublicModel = 'longclaw-clawing-1.2-ultra';
+    } else if (intrinsicScore <= 1 && !hasAttachedImages && !hasWorkspaceContext) {
+      routedPublicModel = 'longclaw-clawing-1.1-low';
+    } else {
+      routedPublicModel = 'longclaw-clawing-1.2-pro';
+    }
+  } else {
+    // Manual model lock: still apply gentle preference bias
+    if (publicModel === 'longclaw-ultracode-1') {
+      score += 2;
+    } else if (publicModel.includes('ultra')) {
+      score += 1;
+    } else if (publicModel.includes('low')) {
+      score -= 1;
+    }
   }
 
   let tier: EffortTier;
@@ -450,27 +582,48 @@ function assessSilentRoutePlan(options: {
     tier = 'deep';
   }
 
-  // Safety floors:
-  // - LongClaw UltraCode 1 is purpose-built for coding and always routes to balanced or deep on our flagship model
-  // - Any real coding/debugging/multimodal/workspace prompt never downgrades below balanced
-  if (isUltraCode) {
+  if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
+    tier = 'instant';
+  } else if (routedPublicModel === 'longclaw-ultracode-1') {
     if (tier === 'instant' || tier === 'light') {
       tier = 'balanced';
     }
-    if ((hasCodingCue || deepHits > 0 || priorHasCode) && depth !== 'fast' && score >= 6) {
+    if ((deepHits >= 1 || text.length >= 300 || depth === 'deep') && depth !== 'fast' && score >= 6) {
       tier = 'deep';
     }
+  } else if (routedPublicModel.includes('ultra')) {
+    if (deepHits >= 1 || intrinsicScore >= 5 || depth === 'deep') {
+      tier = 'deep';
+    } else if (tier === 'instant') {
+      tier = 'balanced';
+    }
   } else if (
-    (hasAttachedImages || hasWorkspaceContext || hasCodingCue || intrinsicScore >= 7) &&
-    (tier === 'instant' || tier === 'light')
+    (hasAttachedImages || hasWorkspaceContext || hasCodingCue || hasLiveWebCue || hasWidgetCue) &&
+    tier === 'instant'
   ) {
     tier = 'balanced';
   }
 
-  return buildSilentRoutePlan(tier, depth);
+  // Only attach search_web tool when live/external lookup could actually help (skip pure math/instant/offline coding)
+  const needsWebSearch =
+    !hasWorkspaceContext &&
+    tier !== 'instant' &&
+    !isSimpleArithmetic &&
+    !isTrivialChat &&
+    (hasLiveWebCue || (!hasCodingCue && text.length >= 16));
+
+  return buildSilentRoutePlan(tier, depth, {
+    routedPublicModel,
+    autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
+    needsWebSearch,
+  });
 }
 
-function buildSilentRoutePlan(tier: EffortTier, depth: string): SilentRoutePlan {
+function buildSilentRoutePlan(
+  tier: EffortTier,
+  depth: string,
+  meta: { routedPublicModel: string; autoSwitched: boolean; needsWebSearch: boolean }
+): SilentRoutePlan {
   switch (tier) {
     case 'instant':
       return {
@@ -478,27 +631,31 @@ function buildSilentRoutePlan(tier: EffortTier, depth: string): SilentRoutePlan 
         primaryModel: 'gemini-3.1-flash-lite',
         fallbackModels: ['gemini-4-hydrogen'],
         includeThoughts: false,
+        ...meta,
       };
     case 'light':
       return {
         tier,
-        primaryModel: 'gemini-3.1-flash-lite',
-        fallbackModels: ['gemini-4-hydrogen'],
+        primaryModel: 'gemini-4-hydrogen',
+        fallbackModels: ['gemini-3.1-flash-lite'],
         includeThoughts: false,
+        ...meta,
       };
     case 'balanced':
       return {
         tier,
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
-        includeThoughts: depth !== 'fast',
+        includeThoughts: false,
+        ...meta,
       };
     case 'deep':
       return {
         tier,
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
-        includeThoughts: true,
+        includeThoughts: depth === 'deep' || meta.routedPublicModel.includes('ultra'),
+        ...meta,
       };
   }
 }
@@ -510,36 +667,28 @@ function resolveThinkingForModel(
 ): { level: ThinkingLevel; includeThoughts: boolean } | null {
   const isLiteModel = backendModel.includes('flash-lite');
 
-  // gemini-3.1-flash-lite stalls under ThinkingLevel.MINIMAL or includeThoughts: true in streaming;
-  // omit thinkingConfig for instant/light tiers and keep includeThoughts false for balanced/deep.
+  // gemini-3.1-flash-lite streams fastest when thinkingConfig is omitted; never set includeThoughts: true on flash-lite.
   if (isLiteModel) {
-    if (tier === 'instant' || tier === 'light') {
-      return null;
+    if (tier === 'deep') {
+      return {
+        level: ThinkingLevel.LOW,
+        includeThoughts: false,
+      };
     }
-    return {
-      level: tier === 'deep' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
-      includeThoughts: false,
-    };
+    return null;
   }
 
-  if (tier === 'instant' || tier === 'light') {
+  // gemini-4-hydrogen: LOW for instant/light/balanced (snappy 1-3s replies), MEDIUM for deep (balanced speed & depth)
+  if (tier === 'deep') {
     return {
-      level: ThinkingLevel.LOW,
-      includeThoughts: false,
-    };
-  }
-
-  if (tier === 'balanced') {
-    return {
-      level: includeThoughts ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+      level: ThinkingLevel.MEDIUM,
       includeThoughts,
     };
   }
 
-  // Deep tier: maximize reasoning effort on flagship model
   return {
-    level: ThinkingLevel.HIGH,
-    includeThoughts,
+    level: ThinkingLevel.LOW,
+    includeThoughts: false,
   };
 }
 
@@ -597,7 +746,8 @@ function formatGeminiError(err: any, lang: 'en' | 'tr' = 'tr'): { status: number
   };
 }
 
-const FALLBACK_UNPAID_MODEL = 'gemini-3.1-flash-lite';
+const FAST_LITE_MODEL = 'gemini-3.1-flash-lite';
+const FALLBACK_UNPAID_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL_CHAIN = [
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
@@ -779,8 +929,8 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
   const initialChunks: any[] = [];
   let sawSignal = false;
 
-  // Peek up to 6 startup chunks so metadata-only / thought-signature-only frames never falsely fail
-  for (let peek = 0; peek < 6; peek++) {
+  // Peek up to 12 startup chunks so metadata-only / thought-signature-only frames never falsely fail
+  for (let peek = 0; peek < 12; peek++) {
     const resChunk = await iterator.next();
     if (resChunk.done) {
       break;
@@ -846,13 +996,15 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
       const hasFallbackRemaining = hasNextModelPass || i < passKeys.length - 1;
       const firstChunkTimeoutMs = hasNextModelPass
         ? routePlan.tier === 'deep'
-          ? 22_000
-          : 15_000
+          ? 20_000
+          : routePlan.tier === 'instant'
+            ? 8_000
+            : 12_000
         : hasFallbackRemaining
-          ? 18_000
-          : 32_000;
+          ? 16_000
+          : 26_000;
 
-      const maxKeyTries = !hasNextModelPass ? 3 : pass === 0 && passKeys.length === 1 ? 2 : 1;
+      const maxKeyTries = !hasNextModelPass ? 2 : 1;
       for (let retry = 0; retry < maxKeyTries; retry++) {
         try {
           const result = await withTimeout(
@@ -943,13 +1095,18 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
   throw lastError || new Error('AI backend request failed.');
 }
 
-async function generateContentWithFailover(params: any, timeoutMs = 15_000) {
+async function generateContentWithFailover(
+  params: any,
+  timeoutMs = 15_000,
+  customFallbacks?: string[],
+  usageEndpoint: RecentApiEvent['endpoint'] = 'chat'
+) {
   const configuredKeys = getConfiguredApiKeys();
   if (configuredKeys.length === 0) {
     throw new Error('AI backend service is not configured.');
   }
 
-  const attempts = buildFailoverAttempts(params, 'instant', false);
+  const attempts = buildFailoverAttempts(params, 'instant', false, customFallbacks);
 
   let lastError: any = null;
 
@@ -971,6 +1128,7 @@ async function generateContentWithFailover(params: any, timeoutMs = 15_000) {
       const maxKeyTries = !hasNextModelPass ? 3 : pass === 0 && passKeys.length === 1 ? 2 : 1;
 
       for (let retry = 0; retry < maxKeyTries; retry++) {
+        const startedAt = Date.now();
         try {
           const response = await withTimeout(
             client.models.generateContent(attemptParams),
@@ -978,6 +1136,14 @@ async function generateContentWithFailover(params: any, timeoutMs = 15_000) {
             `Generate (${attemptParams.model})`
           );
           markKeySuccess(apiKey, attemptParams.model);
+          usageTracker.recordGeminiUsage({
+            endpoint: usageEndpoint,
+            modelId: String(attemptParams.model || ''),
+            usageMetadata: (response as any)?.usageMetadata,
+            latencyMs: Date.now() - startedAt,
+            ok: true,
+            statusCode: 200,
+          });
           return response;
         } catch (err: any) {
           lastError = err;
@@ -996,6 +1162,16 @@ async function generateContentWithFailover(params: any, timeoutMs = 15_000) {
             }
           }
           markKeyFailure(apiKey, attemptParams.model, err);
+          if (!hasNextModelPass && i === passKeys.length - 1) {
+            usageTracker.recordGeminiUsage({
+              endpoint: usageEndpoint,
+              modelId: String(attemptParams.model || ''),
+              usageMetadata: null,
+              latencyMs: Date.now() - startedAt,
+              ok: false,
+              statusCode: status,
+            });
+          }
           break;
         }
       }
@@ -1022,6 +1198,83 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
+function buildUsageSnapshotForRequest(req: Request) {
+  const now = Date.now();
+  const keys = getConfiguredApiKeys();
+  const clientIp = getClientIp(req);
+  const imgUntil = imageCooldownUntilByIp.get(clientIp) || 0;
+  const imageCooldownRemainingSec =
+    imgUntil > now ? Math.max(1, Math.ceil((imgUntil - now) / 1000)) : 0;
+
+  return usageTracker.getSnapshot({
+    geminiConfigured: keys.length > 0,
+    cloudflareConfigured: Boolean(getCloudflareImageConfig()),
+    keyCooldownByModel: (modelId: string) => {
+      if (keys.length === 0) return 0;
+      // Only report key-level cooldown when ALL configured keys for that model are cooling down
+      let minUntil = Infinity;
+      for (const k of keys) {
+        const until = keyModelCooldownUntil.get(cooldownKey(k, modelId)) || 0;
+        if (until <= now) return 0;
+        if (until < minUntil) minUntil = until;
+      }
+      return Number.isFinite(minUntil) ? minUntil : 0;
+    },
+    imageCooldownRemainingSec,
+    imageCooldownIntervalSec: Math.round(IMAGE_COOLDOWN_MS / 1000),
+  });
+}
+
+// Real-time API usage & quota snapshot
+app.get('/api/usage', (req: Request, res: Response) => {
+  res.json(buildUsageSnapshotForRequest(req));
+});
+
+// Live Server-Sent Events stream for real-time Settings usage panel updates
+app.get('/api/usage/stream', (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (!process.env.VERCEL) {
+    res.setHeader('Connection', 'keep-alive');
+  }
+  res.flushHeaders?.();
+
+  let closed = false;
+  const sendSnapshot = () => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(buildUsageSnapshotForRequest(req))}\n\n`);
+    } catch {
+      closed = true;
+    }
+  };
+
+  sendSnapshot();
+  const unsubscribe = usageTracker.subscribe(sendSnapshot);
+  // Periodic 2s tick keeps live cooldown countdowns & 1-minute RPM windows accurate
+  const ticker = setInterval(sendSnapshot, 2_000);
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(ticker);
+    unsubscribe();
+    if (!res.writableEnded) {
+      res.end();
+    }
+  };
+
+  res.on('close', cleanup);
+  req.on('close', cleanup);
+});
+
+// Reset local session usage counters (preserves live upstream cooldown/exhaustion state)
+app.post('/api/usage/reset', (req: Request, res: Response) => {
+  usageTracker.resetSessionCounters();
+  res.json(buildUsageSnapshotForRequest(req));
+});
+
 // Stream Gemini Chat completion
 app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
   const uiLang = resolveUiLang(req.body);
@@ -1031,6 +1284,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       depth = 'mid',
       mode = 'chat',
       model,
+      autoSwitchModel = true,
       nowIso,
       timeZone,
       gmailConnected = false,
@@ -1063,14 +1317,20 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       driveFiles.length > 0 ||
       docItems.length > 0 ||
       taskItems.length > 0;
-    const publicModel = resolvePublicModel(model);
+    const resolvedInputModel = resolvePublicModel(model);
+    const isAutoSelected =
+      resolvedInputModel === 'longclaw-auto' || autoSwitchModel === true;
+    const basePublicModel =
+      resolvedInputModel === 'longclaw-auto' ? DEFAULT_PUBLIC_MODEL : resolvedInputModel;
     const routePlan = assessSilentRoutePlan({
       messages: trimmedMessages,
       depth,
-      publicModel,
+      publicModel: basePublicModel,
       hasAttachedImages,
       hasWorkspaceContext,
+      autoSwitchModel: isAutoSelected,
     });
+    const effectivePublicModel = routePlan.routedPublicModel;
     const selectedModel = routePlan.primaryModel;
 
     if (getConfiguredApiKeys().length === 0) {
@@ -1149,7 +1409,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     }
 
     const systemPrompt = buildTrainedChatSystemPrompt({
-      publicModel,
+      publicModel: effectivePublicModel,
       lang: uiLang,
       depth,
       mode,
@@ -1246,13 +1506,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       routePlan.includeThoughts
     );
 
-    const lastUserTextForTools = String(
-      [...trimmedMessages].reverse().find((m: any) => m?.role !== 'assistant')?.content || ''
-    ).trim();
-    const enableAutoWebSearch =
-      !hasWorkspaceContext &&
-      lastUserTextForTools.length >= 3 &&
-      !TRIVIAL_CHAT_PATTERN.test(lastUserTextForTools);
+    const enableAutoWebSearch = routePlan.needsWebSearch;
 
     const config: any = {
       systemInstruction: systemPrompt,
@@ -1271,6 +1525,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         : {}),
     };
 
+    const turn1StartedAt = Date.now();
     const {
       iterator,
       initialChunks,
@@ -1301,7 +1556,18 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     }
     res.flushHeaders?.();
 
+    // Inform client immediately which Longclaw model was selected for this request
+    res.write(
+      JSON.stringify({
+        t: 'meta',
+        model: effectivePublicModel,
+        tier: routePlan.tier,
+        autoSwitched: routePlan.autoSwitched,
+      }) + '\n'
+    );
+
     let emittedAnyAnswerText = false;
+    let activeTurnUsage: UsageMetadataLike | null = null;
     const pendingSearchCalls: Array<{
       id?: string;
       name: string;
@@ -1310,6 +1576,9 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     }> = [];
 
     const writeChunk = (chunk: any, captureToolCalls: boolean) => {
+      if (chunk?.usageMetadata) {
+        activeTurnUsage = chunk.usageMetadata;
+      }
       if (clientClosed || res.writableEnded) return;
       const candidate = chunk?.candidates?.[0];
       const parts = candidate?.content?.parts || [];
@@ -1380,6 +1649,17 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         }
         if (next.value) writeChunk(next.value, true);
       }
+
+      usageTracker.recordGeminiUsage({
+        endpoint: 'chat',
+        modelId: turn1ResolvedModel,
+        publicModel: effectivePublicModel,
+        usageMetadata: activeTurnUsage,
+        latencyMs: Date.now() - turn1StartedAt,
+        ok: true,
+        statusCode: 200,
+      });
+      activeTurnUsage = null;
 
       // Autonomous Web Search Turn 2: if the model called search_web, fetch live results and stream grounded reply
       if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0) {
@@ -1462,6 +1742,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         };
 
         const streamGroundedTurn2 = async (targetModel: string, targetPlan: SilentRoutePlan, targetConfig: any) => {
+          const turn2StartedAt = Date.now();
+          activeTurnUsage = null;
           const turn2Stream = await generateStreamWithFailover(
             {
               model: targetModel,
@@ -1489,6 +1771,17 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             }
             if (next2.value) writeChunk(next2.value, false);
           }
+
+          usageTracker.recordGeminiUsage({
+            endpoint: 'chat',
+            modelId: turn2Stream.model,
+            publicModel: effectivePublicModel,
+            usageMetadata: activeTurnUsage,
+            latencyMs: Date.now() - turn2StartedAt,
+            ok: true,
+            statusCode: 200,
+          });
+          activeTurnUsage = null;
         };
 
         await streamGroundedTurn2(turn1ResolvedModel, turn2RoutePlan, turn2Config);
@@ -1496,15 +1789,69 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         // Safety net: if a thinking model emitted only thoughts and ended with 0 answer tokens, recover on fast model
         if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
           const recoveryPlan: SilentRoutePlan = {
-            tier: 'light',
-            primaryModel: FALLBACK_UNPAID_MODEL,
+            tier: 'instant',
+            primaryModel: FAST_LITE_MODEL,
             fallbackModels: ['gemini-4-hydrogen'],
             includeThoughts: false,
+            routedPublicModel: effectivePublicModel,
+            autoSwitched: routePlan.autoSwitched,
+            needsWebSearch: false,
           };
-          await streamGroundedTurn2(FALLBACK_UNPAID_MODEL, recoveryPlan, {
+          await streamGroundedTurn2(FAST_LITE_MODEL, recoveryPlan, {
             systemInstruction: groundedSystemInstruction,
           });
         }
+      } else if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
+        // Turn 1 safety net: if a thinking model produced thoughts or metadata with 0 answer tokens, recover cleanly
+        const recoveryStartedAt = Date.now();
+        activeTurnUsage = null;
+        const recoveryPlan: SilentRoutePlan = {
+          tier: 'light',
+          primaryModel: FALLBACK_UNPAID_MODEL,
+          fallbackModels: [FAST_LITE_MODEL],
+          includeThoughts: false,
+          routedPublicModel: effectivePublicModel,
+          autoSwitched: routePlan.autoSwitched,
+          needsWebSearch: false,
+        };
+        const recoveryStream = await generateStreamWithFailover(
+          {
+            model: FALLBACK_UNPAID_MODEL,
+            contents,
+            config: {
+              systemInstruction: systemPrompt,
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.LOW,
+                includeThoughts: false,
+              },
+            },
+          },
+          recoveryPlan
+        );
+        activeIterator = recoveryStream.iterator;
+        for (const rChunk of recoveryStream.initialChunks) {
+          if (clientClosed || res.writableEnded) break;
+          writeChunk(rChunk, false);
+        }
+        while (!clientClosed && !res.writableEnded) {
+          const rNext = await withTimeout(
+            recoveryStream.iterator.next(),
+            25_000,
+            `Stream recovery (${recoveryStream.model})`
+          );
+          if (rNext.done || clientClosed || res.writableEnded) break;
+          if (rNext.value) writeChunk(rNext.value, false);
+        }
+        usageTracker.recordGeminiUsage({
+          endpoint: 'chat',
+          modelId: recoveryStream.model,
+          publicModel: effectivePublicModel,
+          usageMetadata: activeTurnUsage,
+          latencyMs: Date.now() - recoveryStartedAt,
+          ok: true,
+          statusCode: 200,
+        });
+        activeTurnUsage = null;
       }
 
       if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
@@ -1554,8 +1901,8 @@ function buildLocalFallbackTitle(raw: string, fallbackDefault: string): string {
   return (lastSpace > 14 ? sliced.slice(0, lastSpace) : sliced).trim();
 }
 
-// Auto-title chat endpoint (uses fast unpaid model with multi-key failover and silent title fallback)
-app.post('/api/name-chat', titleRateLimit, async (req: Request, res: Response) => {
+// Auto-title chat endpoint (zero-API instant local title generation to preserve API key quota)
+app.post('/api/name-chat', titleRateLimit, (req: Request, res: Response) => {
   const uiLang = resolveUiLang(req.body);
   const fallbackDefault = uiLang === 'en' ? 'New chat' : 'Yeni sohbet';
   const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
@@ -1564,49 +1911,8 @@ app.post('/api/name-chat', titleRateLimit, async (req: Request, res: Response) =
       rawMessages.find((m: any) => m?.role !== 'assistant')?.content ??
       ''
   ).trim();
-  const resolvedAssistantMessage = String(
-    req.body?.assistantMessage ??
-      rawMessages.find((m: any) => m?.role === 'assistant')?.content ??
-      ''
-  ).trim();
   const localTitle = buildLocalFallbackTitle(resolvedUserMessage, fallbackDefault);
-  try {
-    if ((!resolvedUserMessage && !resolvedAssistantMessage) || getConfiguredApiKeys().length === 0) {
-      return res.json({ title: localTitle });
-    }
-
-    const prompt =
-      uiLang === 'en'
-        ? `Give this conversation a crisp 2-4 word title in the same language as the user's message. Output ONLY the title — no quotes, periods, emojis, or extra text.
-
-User: ${resolvedUserMessage.slice(0, 500)}
-Assistant: ${resolvedAssistantMessage.slice(0, 500)}`
-        : `Aşağıdaki konuşmaya kullanıcının mesaj diliyle aynı dilde 2-4 kelimelik kısa, net bir başlık ver. Tırnak, nokta, emoji ve fazladan açıklama olmadan SADECE başlığı yaz.
-
-Kullanıcı: ${resolvedUserMessage.slice(0, 500)}
-Asistan: ${resolvedAssistantMessage.slice(0, 500)}`;
-
-    const response = await generateContentWithFailover(
-      {
-        model: FALLBACK_UNPAID_MODEL,
-        contents: prompt,
-        config: {
-          maxOutputTokens: 120,
-        },
-      },
-      8_000
-    );
-
-    const cleanTitle = (response.text || '')
-      .trim()
-      .split('\n')[0]
-      .replace(/^["'“”’.\s]+|["'“”’.\s]+$/g, '')
-      .slice(0, 40);
-
-    res.json({ title: cleanTitle || localTitle });
-  } catch {
-    res.json({ title: localTitle });
-  }
+  return res.json({ title: localTitle });
 });
 
 const serverImageCache = new Map<string, { buffer: Buffer; contentType: string }>();
@@ -1776,18 +2082,43 @@ const ALLOWED_CLOUDFLARE_IMAGE_MODELS = new Set([
 ]);
 
 const DEFAULT_CLOUDFLARE_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+const IMAGE_COOLDOWN_MS = 30_000;
+const imageCooldownUntilByIp = new Map<string, number>();
+
+function stripWrappingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function extractCloudflareAccountId(raw: string): string {
+  const cleaned = stripWrappingQuotes(raw);
+  if (!cleaned) return '';
+  if (/^[a-f0-9]{16,64}$/i.test(cleaned)) {
+    return cleaned;
+  }
+  // Recover standard 32-char hex Cloudflare Account ID if pasted with surrounding label, URL, or whitespace
+  const hexMatch = cleaned.match(/(?:^|[^a-f0-9])([a-f0-9]{32})(?:$|[^a-f0-9])/i);
+  return hexMatch ? hexMatch[1] : '';
+}
 
 function getCloudflareImageConfig(): {
   accountId: string;
   apiToken: string;
   model: string;
 } | null {
-  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const accountId = extractCloudflareAccountId(process.env.CLOUDFLARE_ACCOUNT_ID || '');
+  const apiToken = stripWrappingQuotes(process.env.CLOUDFLARE_API_TOKEN || '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
   if (!accountId || !apiToken) return null;
-  if (!/^[a-f0-9]{16,64}$/i.test(accountId)) return null;
 
-  const requestedModel = (process.env.CLOUDFLARE_IMAGE_MODEL || '').trim();
+  const requestedModel = stripWrappingQuotes(process.env.CLOUDFLARE_IMAGE_MODEL || '');
   const model = ALLOWED_CLOUDFLARE_IMAGE_MODELS.has(requestedModel)
     ? requestedModel
     : DEFAULT_CLOUDFLARE_IMAGE_MODEL;
@@ -1795,48 +2126,135 @@ function getCloudflareImageConfig(): {
   return { accountId, apiToken, model };
 }
 
-async function generateCloudflareWorkersImage(options: {
+interface ReferenceImageInput {
+  buffer: Buffer;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  base64: string;
+}
+
+const MAX_REFERENCE_IMAGES = 4;
+const MAX_SINGLE_REFERENCE_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB per image
+const MAX_TOTAL_REFERENCE_IMAGE_BYTES = 6 * 1024 * 1024; // 6 MB total
+
+function parseReferenceImages(raw: unknown): ReferenceImageInput[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const results: ReferenceImageInput[] = [];
+  let totalBytes = 0;
+
+  for (const item of raw.slice(0, MAX_REFERENCE_IMAGES)) {
+    if (typeof item !== 'string') continue;
+    const match = item
+      .trim()
+      .match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!match) continue;
+
+    const rawMime = match[1].toLowerCase();
+    const mimeType: 'image/jpeg' | 'image/png' | 'image/webp' =
+      rawMime === 'image/png'
+        ? 'image/png'
+        : rawMime === 'image/webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+    const cleanBase64 = match[2].replace(/\s+/g, '');
+    if (!cleanBase64 || cleanBase64.length > Math.ceil((MAX_SINGLE_REFERENCE_IMAGE_BYTES * 4) / 3) + 16) {
+      continue;
+    }
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length < 128 || buffer.length > MAX_SINGLE_REFERENCE_IMAGE_BYTES) {
+      continue;
+    }
+    if (totalBytes + buffer.length > MAX_TOTAL_REFERENCE_IMAGE_BYTES) {
+      break;
+    }
+    totalBytes += buffer.length;
+    results.push({ buffer, mimeType, base64: cleanBase64 });
+  }
+
+  return results;
+}
+
+async function callCloudflareImageModel(options: {
+  accountId: string;
+  apiToken: string;
+  model: string;
   prompt: string;
   width: number;
   height: number;
-  timeoutMs?: number;
-}): Promise<{ buffer: Buffer; contentType: string } | null> {
-  const cf = getCloudflareImageConfig();
-  if (!cf) return null;
-
+  timeoutMs: number;
+  inputImages?: ReferenceImageInput[];
+}): Promise<{ buffer: Buffer; contentType: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 28_000);
+  const timer = setTimeout(() => controller.abort(), Math.max(3_000, options.timeoutMs));
   try {
-    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cf.accountId)}/ai/run/${cf.model}`;
-    const isFluxModel = cf.model.startsWith('@cf/black-forest-labs/');
-    const bodyPayload: Record<string, unknown> = isFluxModel
-      ? {
-          prompt: options.prompt.slice(0, 2000),
-          steps: 6,
-        }
-      : {
-          prompt: options.prompt.slice(0, 2000),
-          width: options.width,
-          height: options.height,
-        };
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(options.accountId)}/ai/run/${options.model}`;
+    const isFlux2Multipart = options.model.startsWith('@cf/black-forest-labs/flux-2');
+    const isFlux1 = options.model.startsWith('@cf/black-forest-labs/flux-1');
+    const hasInputImages = Array.isArray(options.inputImages) && options.inputImages.length > 0;
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${cf.apiToken}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json, image/png, image/jpeg, image/webp',
-      },
-      body: JSON.stringify(bodyPayload),
-    });
+    let res: globalThis.Response;
+    if (isFlux2Multipart) {
+      // @cf/black-forest-labs/flux-2-dev requires multipart/form-data for both text-to-image and image-to-image editing
+      const form = new FormData();
+      form.append('prompt', options.prompt.slice(0, 2000));
+      form.append('width', String(options.width));
+      form.append('height', String(options.height));
+      form.append('steps', hasInputImages ? '14' : '10');
+
+      if (hasInputImages) {
+        options.inputImages!.slice(0, MAX_REFERENCE_IMAGES).forEach((img, idx) => {
+          const ext = img.mimeType === 'image/png' ? 'png' : img.mimeType === 'image/webp' ? 'webp' : 'jpg';
+          const blob = new Blob([new Uint8Array(img.buffer)], { type: img.mimeType });
+          form.append(`input_image_${idx}`, blob, `input_image_${idx}.${ext}`);
+        });
+      }
+
+      res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${options.apiToken}`,
+          Accept: 'application/json, image/png, image/jpeg, image/webp',
+        },
+        body: form,
+      });
+    } else {
+      const bodyPayload: Record<string, unknown> = isFlux1
+        ? {
+            prompt: options.prompt.slice(0, 2000),
+            steps: 4,
+          }
+        : {
+            prompt: options.prompt.slice(0, 2000),
+            width: options.width,
+            height: options.height,
+          };
+
+      res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${options.apiToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, image/png, image/jpeg, image/webp',
+        },
+        body: JSON.stringify(bodyPayload),
+      });
+    }
 
     if (!res.ok) {
       const errSnippet = (await res.text().catch(() => '')).slice(0, 240);
-      throw new Error(`Cloudflare Workers AI returned HTTP ${res.status}: ${errSnippet}`);
+      const err: any = new Error(
+        `Cloudflare Workers AI (${options.model}) returned HTTP ${res.status}: ${errSnippet}`
+      );
+      err.status = res.status;
+      throw err;
     }
 
-    const rawContentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const rawContentType = (res.headers.get('content-type') || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
 
     if (rawContentType.startsWith('image/')) {
       const declaredLength = Number(res.headers.get('content-length') || 0);
@@ -1854,13 +2272,20 @@ async function generateCloudflareWorkersImage(options: {
       return { buffer, contentType: rawContentType };
     }
 
-    // FLUX models return JSON: { result: { image: "<base64>" }, success: true }
+    // FLUX models return JSON: { result: { image: "<base64>" }, success: true } (or top-level { image: "<base64>" })
     const json = (await res.json()) as {
       success?: boolean;
+      image?: string;
       result?: { image?: string };
       errors?: Array<{ message?: string }>;
     };
-    const b64 = typeof json?.result?.image === 'string' ? json.result.image.trim() : '';
+    const rawImage =
+      typeof json?.result?.image === 'string'
+        ? json.result.image.trim()
+        : typeof json?.image === 'string'
+          ? json.image.trim()
+          : '';
+    const b64 = rawImage.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').trim();
     if (!b64) {
       const msg = json?.errors?.[0]?.message || 'Cloudflare response did not contain image data.';
       throw new Error(msg);
@@ -1889,14 +2314,265 @@ async function generateCloudflareWorkersImage(options: {
   }
 }
 
-// Two-stage real raster image generation on free tiers:
-// 1) Free-tier Gemini art-directs & translates the user's request into a vivid English diffusion prompt + localized title/caption.
-// 2) Cloudflare Workers AI (FLUX.1-schnell, 10,000 free Neurons/day) renders the image when configured,
-//    automatically falling back to zero-key Pollinations.ai if Cloudflare isn't configured or hits its daily quota.
+async function generateCloudflareWorkersImage(options: {
+  prompt: string;
+  fallbackTextPrompt?: string;
+  width: number;
+  height: number;
+  deadlineMs: number;
+  inputImages?: ReferenceImageInput[];
+}): Promise<{ buffer: Buffer; contentType: string; model: string } | null> {
+  const cf = getCloudflareImageConfig();
+  if (!cf) return null;
+
+  const remainingForPrimary = options.deadlineMs - Date.now();
+  if (remainingForPrimary < 5_000) return null;
+
+  const hasInputImages = Array.isArray(options.inputImages) && options.inputImages.length > 0;
+  // Use FLUX.2-dev for native image-to-image editing, and ultra-efficient FLUX.1-schnell (~8-10x fewer Neurons/image) for text-to-image creation
+  const primaryModel = hasInputImages
+    ? '@cf/black-forest-labs/flux-2-dev'
+    : '@cf/black-forest-labs/flux-1-schnell';
+  const backupModel = hasInputImages
+    ? '@cf/black-forest-labs/flux-1-schnell'
+    : '@cf/black-forest-labs/flux-2-dev';
+
+  const primaryTimeout = primaryModel.includes('flux-2')
+    ? Math.min(hasInputImages ? 30_000 : 24_000, Math.max(8_000, remainingForPrimary - 12_000))
+    : Math.min(16_000, Math.max(8_000, remainingForPrimary - 10_000));
+
+  try {
+    const primaryRes = await callCloudflareImageModel({
+      accountId: cf.accountId,
+      apiToken: cf.apiToken,
+      model: primaryModel,
+      prompt: options.prompt,
+      width: options.width,
+      height: options.height,
+      timeoutMs: primaryTimeout,
+      inputImages: options.inputImages,
+    });
+    return { ...primaryRes, model: primaryModel };
+  } catch (primaryErr: any) {
+    const status = Number(primaryErr?.status || 0);
+    const remainingForBackup = options.deadlineMs - Date.now();
+    // Try alternate Cloudflare FLUX model on non-auth, non-429 errors
+    if (
+      status !== 401 &&
+      status !== 403 &&
+      status !== 429 &&
+      remainingForBackup >= 8_000
+    ) {
+      console.log(
+        `[Longclaw] Cloudflare ${primaryModel} failed, trying ${backupModel} fallback:`,
+        sanitizeForLog(primaryErr)
+      );
+      const backupRes = await callCloudflareImageModel({
+        accountId: cf.accountId,
+        apiToken: cf.apiToken,
+        model: backupModel,
+        prompt: options.fallbackTextPrompt || options.prompt,
+        width: options.width,
+        height: options.height,
+        timeoutMs: Math.min(14_000, remainingForBackup - 4_000),
+      });
+      return { ...backupRes, model: backupModel };
+    }
+    throw primaryErr;
+  }
+}
+
+// Zero-key distributed GPU fallback (AI Horde) when Pollinations shared-IP hits 402/429/503
+async function generateAiHordeImage(options: {
+  prompt: string;
+  aspectRatio: '1:1' | '16:9' | '4:3' | '9:16';
+  deadlineMs: number;
+  sourceImageBase64?: string;
+}): Promise<{ buffer: Buffer; contentType: string }> {
+  // Anonymous key free-tier safe dimensions (multiples of 64, <= 512px -> <= 6 kudos, accepted immediately)
+  const dims =
+    options.aspectRatio === '16:9'
+      ? { w: 512, h: 320 }
+      : options.aspectRatio === '4:3'
+        ? { w: 512, h: 384 }
+        : options.aspectRatio === '9:16'
+          ? { w: 320, h: 512 }
+          : { w: 512, h: 512 };
+
+  const apiKey = (process.env.AI_HORDE_API_KEY || '').trim() || '0000000000';
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    apikey: apiKey,
+    'Client-Agent': 'Longclaw:1.0:web',
+  };
+
+  const payload: Record<string, unknown> = {
+    prompt: `${options.prompt.slice(0, 900)} ### deformed, creepy, distorted, horror, ugly, blurry, low quality, bad anatomy, extra limbs, cropped head, cut off face, watermark, text, logo`,
+    models: [
+      'Deliberate',
+      'DreamShaper',
+      'Realistic Vision',
+      'Epic Diffusion',
+      'Ether Real Mix',
+      'Dreamlike Diffusion',
+      'AbsoluteReality',
+      'stable_diffusion',
+    ],
+    params: {
+      width: dims.w,
+      height: dims.h,
+      steps: 20,
+      n: 1,
+      ...(options.sourceImageBase64 ? { denoising_strength: 0.65 } : {}),
+    },
+    ...(options.sourceImageBase64
+      ? {
+          source_image: options.sourceImageBase64,
+          source_processing: 'img2img',
+        }
+      : {}),
+    nsfw: false,
+    censor_nsfw: true,
+    r2: true,
+  };
+
+  const submitTimeout = Math.min(8_000, Math.max(3_000, options.deadlineMs - Date.now() - 8_000));
+  const submitController = new AbortController();
+  const submitTimer = setTimeout(() => submitController.abort(), submitTimeout);
+  let jobId = '';
+  try {
+    const submitRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+      method: 'POST',
+      headers,
+      signal: submitController.signal,
+      body: JSON.stringify(payload),
+    });
+    const submitJson = (await submitRes.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!submitRes.ok || !submitJson.id) {
+      throw new Error(submitJson.message || `AI Horde submit failed (HTTP ${submitRes.status})`);
+    }
+    jobId = submitJson.id;
+  } finally {
+    clearTimeout(submitTimer);
+  }
+
+  // Poll until complete within the remaining request budget
+  while (Date.now() < options.deadlineMs - 4_500) {
+    await new Promise((r) => setTimeout(r, 1_400));
+    const chkController = new AbortController();
+    const chkTimer = setTimeout(() => chkController.abort(), 4_500);
+    try {
+      const chkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${encodeURIComponent(jobId)}`, {
+        headers: { 'Client-Agent': 'Longclaw:1.0:web' },
+        signal: chkController.signal,
+      });
+      if (!chkRes.ok) continue;
+      const chk = (await chkRes.json().catch(() => ({}))) as {
+        done?: boolean;
+        faulted?: boolean;
+        is_possible?: boolean;
+      };
+      if (chk.faulted || chk.is_possible === false) {
+        throw new Error('AI Horde could not fulfill image request.');
+      }
+      if (chk.done) {
+        break;
+      }
+    } finally {
+      clearTimeout(chkTimer);
+    }
+  }
+
+  const statusController = new AbortController();
+  const statusTimer = setTimeout(() => statusController.abort(), 5_000);
+  let imgRef = '';
+  try {
+    const stRes = await fetch(`https://aihorde.net/api/v2/generate/status/${encodeURIComponent(jobId)}`, {
+      headers: { 'Client-Agent': 'Longclaw:1.0:web' },
+      signal: statusController.signal,
+    });
+    if (!stRes.ok) {
+      throw new Error(`AI Horde status failed (HTTP ${stRes.status})`);
+    }
+    const stJson = (await stRes.json().catch(() => ({}))) as {
+      done?: boolean;
+      generations?: Array<{ img?: string; censored?: boolean }>;
+    };
+    const gen = stJson.generations?.[0];
+    if (!stJson.done || !gen?.img) {
+      throw new Error('AI Horde generation did not finish before deadline.');
+    }
+    imgRef = gen.img;
+  } finally {
+    clearTimeout(statusTimer);
+  }
+
+  // Either an R2 HTTPS URL or raw base64 webp
+  if (/^https?:\/\//i.test(imgRef)) {
+    const imgController = new AbortController();
+    const imgTimer = setTimeout(() => imgController.abort(), 7_000);
+    try {
+      const imgRes = await fetch(imgRef, { signal: imgController.signal });
+      if (!imgRes.ok) {
+        throw new Error(`AI Horde R2 image fetch failed (HTTP ${imgRes.status})`);
+      }
+      const rawType = (imgRes.headers.get('content-type') || 'image/webp').split(';')[0].trim().toLowerCase();
+      const arr = await imgRes.arrayBuffer();
+      const buffer = Buffer.from(arr);
+      if (buffer.length < 1024 || buffer.length > MAX_PROXY_IMAGE_BYTES) {
+        throw new Error('AI Horde image payload size out of bounds.');
+      }
+      return {
+        buffer,
+        contentType: rawType.startsWith('image/') ? rawType : 'image/webp',
+      };
+    } finally {
+      clearTimeout(imgTimer);
+    }
+  }
+
+  const buffer = Buffer.from(imgRef, 'base64');
+  if (buffer.length < 1024 || buffer.length > MAX_PROXY_IMAGE_BYTES) {
+    throw new Error('AI Horde base64 payload size out of bounds.');
+  }
+  return { buffer, contentType: 'image/webp' };
+}
+
+// Two-stage real raster image generation & editing (zero Pollinations dependency):
+// 1) Free-tier Gemini art-directs & translates the request (inspecting reference images when editing) into a crisp English prompt + localized title/caption.
+// 2) Cloudflare Workers AI (FLUX.2-dev / FLUX.1-schnell) renders when configured, otherwise the zero-key AI Horde distributed GPU cluster renders directly.
 app.post('/api/generate-image', imageRateLimit, async (req: Request, res: Response) => {
   const uiLang = resolveUiLang(req.body);
+  const requestDeadline = Date.now() + 50_000; // Strictly stay under Vercel's 60s function cap
+  const clientIp = getClientIp(req);
+  const markImageCooldown = () => {
+    const now = Date.now();
+    imageCooldownUntilByIp.set(clientIp, now + IMAGE_COOLDOWN_MS);
+    if (imageCooldownUntilByIp.size > 2000) {
+      for (const [ip, until] of imageCooldownUntilByIp.entries()) {
+        if (until <= now) imageCooldownUntilByIp.delete(ip);
+      }
+    }
+  };
   try {
+    const now = Date.now();
+    const cooldownUntil = imageCooldownUntilByIp.get(clientIp) || 0;
+    if (cooldownUntil > now) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((cooldownUntil - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        error:
+          uiLang === 'en'
+            ? `Please wait ${retryAfterSeconds}s before creating another image.`
+            : `Yeni bir görsel oluşturmak için ${retryAfterSeconds} saniye bekle.`,
+        retryAfterSeconds,
+      });
+    }
+
     const prompt = String(req.body?.prompt || '').trim().slice(0, 2000);
+    const previousPrompt = String(req.body?.previousPrompt || '').trim().slice(0, 600);
+    const referenceImages = parseReferenceImages(req.body?.referenceImages);
+    const isEditMode = referenceImages.length > 0;
     const rawRatio = String(req.body?.aspectRatio || '1:1');
     const aspectRatio: '1:1' | '16:9' | '4:3' | '9:16' =
       rawRatio === '16:9' || rawRatio === '4:3' || rawRatio === '9:16' ? rawRatio : '1:1';
@@ -1910,75 +2586,219 @@ app.post('/api/generate-image', imageRateLimit, async (req: Request, res: Respon
       });
     }
 
+    // Crisp multiples-of-32 dimensions (fast generation, lower daily Neuron cost, safe under 4.5MB serverless payloads)
     const dims =
       aspectRatio === '16:9'
-        ? { w: 1024, h: 576 }
+        ? { w: 896, h: 512 }
         : aspectRatio === '4:3'
-          ? { w: 896, h: 672 }
+          ? { w: 768, h: 576 }
           : aspectRatio === '9:16'
-            ? { w: 576, h: 1024 }
-            : { w: 896, h: 896 };
+            ? { w: 512, h: 896 }
+            : { w: 768, h: 768 };
 
     let title = buildLocalFallbackTitle(
       prompt,
-      uiLang === 'en' ? 'Generated Image' : 'Oluşturulan Görsel'
+      isEditMode
+        ? uiLang === 'en'
+          ? 'Edited Image'
+          : 'Düzenlenen Görsel'
+        : uiLang === 'en'
+          ? 'Generated Image'
+          : 'Oluşturulan Görsel'
     );
-    let caption =
-      uiLang === 'en'
+    let caption = isEditMode
+      ? uiLang === 'en'
+        ? 'Here is the updated image with your requested edits.'
+        : 'İstediğin düzeltmeleri görsele uyguladım.'
+      : uiLang === 'en'
         ? 'Here is the generated image for your request.'
         : 'İstediğin tarife göre görseli oluşturdum.';
-    let enhancedPrompt = prompt;
+    let enhancedPrompt = isEditMode
+      ? `Edit image 0: preserve the exact subject, pose, composition, lighting, colors, and style from image 0, and apply only this requested change: ${prompt}`
+      : prompt;
+    let fallbackScenePrompt = previousPrompt
+      ? `${previousPrompt}. Apply this modification: ${prompt}`
+      : prompt;
 
-    // Stage 1: Ask free-tier Gemini to craft a rich English visual prompt + localized title & caption
+    // Stage 1: Ask free-tier Gemini to craft a rich English visual/edit prompt + localized title & caption
     if (getConfiguredApiKeys().length > 0) {
       try {
-        const promptSystemInstruction = `You are an expert visual art director and diffusion prompt engineer.
-Given a user's image request in any language, output ONLY a JSON object with:
+        if (isEditMode) {
+          const editSystemInstruction = `You are an expert photo retoucher and FLUX.2 image-editing prompt engineer.
+You are given ${referenceImages.length === 1 ? 'a reference image (image 0)' : `${referenceImages.length} reference images (image 0 to image ${referenceImages.length - 1})`} and a user's edit instruction in any language.
+Carefully inspect the actual pixels of the reference image(s) so you know every detail of the current subject, face, clothes, objects, text, lighting, camera angle, and background.
+Output ONLY a JSON object with:
+- "title": a crisp 2-5 word title in ${uiLang === 'en' ? 'English' : 'Turkish'} for the edited image.
+- "caption": 1 short, natural sentence in ${uiLang === 'en' ? 'English' : 'Turkish'} confirming the specific edit made.
+- "enhancedPrompt": a precise English FLUX.2 image-to-image edit prompt (30-60 words, under 360 characters) that explicitly starts with "Edit image 0:" and instructs the model to preserve the exact identity, pose, composition, lighting, and unedited elements of image 0 while cleanly applying ONLY the exact change or fix requested by the user.
+- "fullScenePrompt": a complete, vivid English description (35-65 words, under 360 characters) describing the ENTIRE scene from image 0 with the requested fix already applied (used only if a text-only fallback model runs).`;
+
+          const userParts: Array<any> = referenceImages.map((img) => ({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: img.base64,
+            },
+          }));
+          userParts.push({
+            text: `${previousPrompt ? `Original image prompt context: "${previousPrompt}"\n` : ''}User edit instruction: "${prompt}"\nAspect ratio: ${aspectRatio}`,
+          });
+
+          const geminiRes = await withTimeout(
+            generateContentWithFailover(
+              {
+                model: FALLBACK_UNPAID_MODEL,
+                contents: [{ role: 'user', parts: userParts }],
+                config: {
+                  systemInstruction: editSystemInstruction,
+                  thinkingConfig: {
+                    thinkingLevel: ThinkingLevel.LOW,
+                    includeThoughts: false,
+                  },
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      caption: { type: Type.STRING },
+                      enhancedPrompt: { type: Type.STRING },
+                      fullScenePrompt: { type: Type.STRING },
+                    },
+                    required: ['title', 'caption', 'enhancedPrompt', 'fullScenePrompt'],
+                  },
+                },
+              },
+              10_000,
+              undefined,
+              'image'
+            ),
+            11_000,
+            'Image edit prompt enhancement'
+          );
+
+          const rawText = (geminiRes.text || '').trim();
+          let parsed: {
+            title?: string;
+            caption?: string;
+            enhancedPrompt?: string;
+            fullScenePrompt?: string;
+          } = {};
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            const cleaned = rawText
+              .replace(/^```(?:json)?\s*/i, '')
+              .replace(/```\s*$/i, '')
+              .trim();
+            parsed = JSON.parse(cleaned);
+          }
+
+          if (parsed.title && typeof parsed.title === 'string') {
+            title = parsed.title.trim().slice(0, 60);
+          }
+          if (parsed.caption && typeof parsed.caption === 'string') {
+            caption = parsed.caption.trim().slice(0, 240);
+          }
+          if (parsed.enhancedPrompt && typeof parsed.enhancedPrompt === 'string') {
+            enhancedPrompt = parsed.enhancedPrompt.trim().replace(/\s+/g, ' ').slice(0, 380);
+          }
+          if (parsed.fullScenePrompt && typeof parsed.fullScenePrompt === 'string') {
+            fallbackScenePrompt = parsed.fullScenePrompt.trim().replace(/\s+/g, ' ').slice(0, 380);
+          }
+        } else {
+          const promptSystemInstruction = `You are an expert visual art director and diffusion prompt engineer.
+Given a user's image request in ANY language (such as Turkish, English, etc.), ALWAYS accurately translate the subject into clear English and output ONLY a JSON object with:
 - "title": a crisp 2-5 word title in ${uiLang === 'en' ? 'English' : 'Turkish'}.
 - "caption": 1 short, natural, friendly sentence in ${uiLang === 'en' ? 'English' : 'Turkish'} presenting the image.
-- "enhancedPrompt": a vivid, detailed English image-generation prompt (30-55 words, single paragraph, under 320 characters) faithfully capturing the user's exact subject with rich lighting, composition, textures, lens/art style, and atmosphere. Do not add watermarks, logos, or unwanted text.`;
+- "enhancedPrompt": a vivid, clean English image-generation prompt (25-45 words, single paragraph, under 280 characters) faithfully capturing the user's EXACT translated subject with clean framing, natural lighting, sharp focus, and rich detail. Never leave non-English words untranslated, and never add watermarks, logos, or unrelated people.`;
 
-        const geminiRes = await generateContentWithFailover(
-          {
-            model: FALLBACK_UNPAID_MODEL,
-            contents: `User image request: "${prompt}"\nAspect ratio: ${aspectRatio}`,
-            config: {
-              systemInstruction: promptSystemInstruction,
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  caption: { type: Type.STRING },
-                  enhancedPrompt: { type: Type.STRING },
+          let enhancedSucceeded = false;
+          try {
+            const geminiRes = await withTimeout(
+              generateContentWithFailover(
+                {
+                  model: FAST_LITE_MODEL,
+                  contents: `User image request: "${prompt}"\nAspect ratio: ${aspectRatio}`,
+                  config: {
+                    systemInstruction: promptSystemInstruction,
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        caption: { type: Type.STRING },
+                        enhancedPrompt: { type: Type.STRING },
+                      },
+                      required: ['title', 'caption', 'enhancedPrompt'],
+                    },
+                  },
                 },
-                required: ['title', 'caption', 'enhancedPrompt'],
-              },
-            },
-          },
-          8_000
-        );
+                9_500,
+                undefined,
+                'image'
+              ),
+              10_500,
+              'Image prompt enhancement'
+            );
 
-        const rawText = (geminiRes.text || '').trim();
-        let parsed: { title?: string; caption?: string; enhancedPrompt?: string } = {};
-        try {
-          parsed = JSON.parse(rawText);
-        } catch {
-          const cleaned = rawText
-            .replace(/^```(?:json)?\s*/i, '')
-            .replace(/```\s*$/i, '')
-            .trim();
-          parsed = JSON.parse(cleaned);
-        }
+            const rawText = (geminiRes.text || '').trim();
+            let parsed: { title?: string; caption?: string; enhancedPrompt?: string } = {};
+            try {
+              parsed = JSON.parse(rawText);
+            } catch {
+              const cleaned = rawText
+                .replace(/^```(?:json)?\s*/i, '')
+                .replace(/```\s*$/i, '')
+                .trim();
+              parsed = JSON.parse(cleaned);
+            }
 
-        if (parsed.title && typeof parsed.title === 'string') {
-          title = parsed.title.trim().slice(0, 60);
-        }
-        if (parsed.caption && typeof parsed.caption === 'string') {
-          caption = parsed.caption.trim().slice(0, 240);
-        }
-        if (parsed.enhancedPrompt && typeof parsed.enhancedPrompt === 'string') {
-          enhancedPrompt = parsed.enhancedPrompt.trim().replace(/\s+/g, ' ').slice(0, 340);
+            if (parsed.title && typeof parsed.title === 'string') {
+              title = parsed.title.trim().slice(0, 60);
+            }
+            if (parsed.caption && typeof parsed.caption === 'string') {
+              caption = parsed.caption.trim().slice(0, 240);
+            }
+            if (parsed.enhancedPrompt && typeof parsed.enhancedPrompt === 'string') {
+              const normalized = parsed.enhancedPrompt.trim().replace(/\s+/g, ' ');
+              enhancedPrompt =
+                normalized.length <= 360
+                  ? normalized
+                  : normalized.slice(0, 360).replace(/\s+\S*$/, '').trim();
+              fallbackScenePrompt = enhancedPrompt;
+              enhancedSucceeded = true;
+            }
+          } catch (firstEnhanceErr: any) {
+            console.log(
+              '[Longclaw] Primary image prompt enhancement failed, trying quick English translation:',
+              sanitizeForLog(firstEnhanceErr)
+            );
+          }
+
+          // Guarantee non-English prompts (e.g. Turkish "kedi") are ALWAYS translated to clean English before diffusion
+          if (!enhancedSucceeded) {
+            const quickTranslate = await withTimeout(
+              generateContentWithFailover(
+                {
+                  model: FAST_LITE_MODEL,
+                  contents: `Translate this image request into a clean, vivid English image generation prompt (15-30 words, output ONLY the English prompt, nothing else): "${prompt}"`,
+                  config: {
+                    systemInstruction:
+                      'Output ONLY a concise, accurate English image-generation prompt matching the user subject.',
+                  },
+                },
+                5_500,
+                undefined,
+                'image'
+              ),
+              6_000,
+              'Quick image prompt translation'
+            );
+            const translated = (quickTranslate.text || '').trim().replace(/^["']|["']$/g, '').replace(/\s+/g, ' ');
+            if (translated.length >= 4) {
+              enhancedPrompt = translated.slice(0, 340);
+              fallbackScenePrompt = enhancedPrompt;
+            }
+          }
         }
       } catch (geminiErr: any) {
         console.log(
@@ -1988,86 +2808,122 @@ Given a user's image request in any language, output ONLY a JSON object with:
       }
     }
 
-    // Stage 2A: Try Cloudflare Workers AI first when configured (fast FLUX.1-schnell, 10,000 free Neurons/day)
+    // Stage 2A: Try Cloudflare Workers AI first when configured (FLUX.1-schnell for creation, FLUX.2-dev for editing)
     if (getCloudflareImageConfig()) {
+      const cfStartedAt = Date.now();
       try {
         const cfResult = await generateCloudflareWorkersImage({
           prompt: enhancedPrompt,
+          fallbackTextPrompt: fallbackScenePrompt,
           width: dims.w,
           height: dims.h,
-          timeoutMs: 28_000,
+          deadlineMs: requestDeadline,
+          inputImages: referenceImages,
         });
         if (cfResult) {
+          const estimatedNeurons = cfResult.model.includes('flux-2') ? 450 : 55;
+          markImageCooldown();
+          usageTracker.recordImageUsage({
+            provider: 'cloudflare',
+            modelId: cfResult.model,
+            neuronsUsed: estimatedNeurons,
+            latencyMs: Date.now() - cfStartedAt,
+            ok: true,
+            statusCode: 200,
+          });
           const imageDataUrl = `data:${cfResult.contentType};base64,${cfResult.buffer.toString('base64')}`;
           return res.json({
             title,
             caption,
-            enhancedPrompt,
+            enhancedPrompt: isEditMode ? fallbackScenePrompt : enhancedPrompt,
             imageDataUrl,
             aspectRatio,
+            cooldownSeconds: Math.round(IMAGE_COOLDOWN_MS / 1000),
           });
         }
       } catch (cfErr: any) {
+        const cfStatus = Number(cfErr?.status || 0);
+        const cfMsg = String(cfErr?.message || '').toLowerCase();
+        const isDailyQuotaExhausted =
+          cfStatus === 429 &&
+          (cfMsg.includes('daily') || cfMsg.includes('10,000') || cfMsg.includes('4006') || cfMsg.includes('neurons'));
+        usageTracker.recordImageUsage({
+          provider: 'cloudflare',
+          modelId: isEditMode
+            ? '@cf/black-forest-labs/flux-2-dev'
+            : '@cf/black-forest-labs/flux-1-schnell',
+          latencyMs: Date.now() - cfStartedAt,
+          ok: false,
+          statusCode: cfStatus || 502,
+          dailyExhausted: isDailyQuotaExhausted,
+          note: isDailyQuotaExhausted ? 'Daily 10,000 Neurons reached' : undefined,
+        });
         console.log(
-          '[Longclaw] Cloudflare Workers AI image failed, falling back to Pollinations:',
+          '[Longclaw] Cloudflare Workers AI image failed, switching to AI Horde GPU cluster:',
           sanitizeForLog(cfErr)
         );
       }
     }
 
-    // Stage 2B: Fallback to zero-key Pollinations.ai diffusion engine
-    const buildPollinationsUrl = () => {
-      const seed = Math.floor(Math.random() * 900_000_000) + 100_000;
-      return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=${dims.w}&height=${dims.h}&nologo=true&seed=${seed}`;
-    };
-    let finalUrl = buildPollinationsUrl();
+    // Stage 2B: Direct AI Horde distributed GPU generation (zero Pollinations, zero 45s shared-IP limit)
+    const renderPrompt = isEditMode ? fallbackScenePrompt : enhancedPrompt;
+    let fetched: { buffer: Buffer; contentType: string } | null = null;
+    let lastHordeErr: any = null;
+    const hordeStartedAt = Date.now();
 
-    let fetched: { buffer: Buffer; contentType: string };
-    try {
-      fetched = await fetchPollinationsImage(finalUrl, 28_000);
-    } catch (firstErr: any) {
-      if (firstErr instanceof PollinationsRateLimitError) {
-        // If only a short cooldown remains (<= 14s), wait smoothly and succeed automatically
-        if (firstErr.retryAfterSeconds <= 14) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, (firstErr.retryAfterSeconds + 1) * 1000)
-          );
-          fetched = await fetchPollinationsImage(finalUrl, 28_000);
-        } else {
-          return res.status(429).json({
-            error:
-              uiLang === 'en'
-                ? `Please wait ${firstErr.retryAfterSeconds} seconds before creating another image.`
-                : `Yeni bir görsel oluşturmadan önce lütfen ${firstErr.retryAfterSeconds} saniye bekle.`,
-          });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (requestDeadline - Date.now() < 8_000) break;
+      try {
+        fetched = await generateAiHordeImage({
+          prompt: renderPrompt,
+          aspectRatio,
+          deadlineMs: requestDeadline,
+          ...(isEditMode && referenceImages[0]?.base64
+            ? { sourceImageBase64: referenceImages[0].base64 }
+            : {}),
+        });
+        break;
+      } catch (hordeErr: any) {
+        lastHordeErr = hordeErr;
+        console.log(
+          `[Longclaw] AI Horde attempt #${attempt + 1} failed:`,
+          sanitizeForLog(hordeErr)
+        );
+        if (attempt === 0 && requestDeadline - Date.now() >= 14_000) {
+          await new Promise((r) => setTimeout(r, 1_100));
         }
-      } else {
-        // Retry once with a fresh seed on transient upstream 5xx/network hiccups
-        await new Promise((resolve) => setTimeout(resolve, 1_200));
-        finalUrl = buildPollinationsUrl();
-        fetched = await fetchPollinationsImage(finalUrl, 28_000);
       }
     }
 
-    const imageDataUrl = `data:${fetched.contentType};base64,${fetched.buffer.toString('base64')}`;
+    if (!fetched) {
+      usageTracker.recordImageUsage({
+        provider: 'ai-horde',
+        modelId: 'ai-horde-gpu',
+        latencyMs: Date.now() - hordeStartedAt,
+        ok: false,
+        statusCode: 502,
+      });
+      throw lastHordeErr || new Error('Image generation service is temporarily busy.');
+    }
 
+    markImageCooldown();
+    usageTracker.recordImageUsage({
+      provider: 'ai-horde',
+      modelId: 'ai-horde-gpu',
+      latencyMs: Date.now() - hordeStartedAt,
+      ok: true,
+      statusCode: 200,
+    });
+    const imageDataUrl = `data:${fetched.contentType};base64,${fetched.buffer.toString('base64')}`;
     return res.json({
       title,
       caption,
-      enhancedPrompt,
-      imageUrl: finalUrl,
+      enhancedPrompt: renderPrompt,
       imageDataUrl,
       aspectRatio,
+      cooldownSeconds: Math.round(IMAGE_COOLDOWN_MS / 1000),
     });
   } catch (err: any) {
-    if (err instanceof PollinationsRateLimitError) {
-      return res.status(429).json({
-        error:
-          uiLang === 'en'
-            ? `Please wait ${err.retryAfterSeconds} seconds before creating another image.`
-            : `Yeni bir görsel oluşturmadan önce lütfen ${err.retryAfterSeconds} saniye bekle.`,
-      });
-    }
     console.error('Image generation error:', sanitizeForLog(err));
     return res.status(502).json({
       error:
@@ -2199,7 +3055,9 @@ ${connectorSchemas[connector]}`;
           },
         },
       },
-      14_000
+      14_000,
+      undefined,
+      'workspace'
     );
 
     const rawText = (aiRes.text || '').trim();
@@ -2275,9 +3133,8 @@ async function transcribeAudioWithFailover(
   };
 
   const transcribeModels = [
-    'gemini-3.5-transcribe',
-    'gemini-3.1-flash-lite',
     'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
   ];
 
   let lastError: any = null;
@@ -2297,6 +3154,7 @@ async function transcribeAudioWithFailover(
     for (let i = 0; i < passKeys.length; i++) {
       const apiKey = passKeys[i];
       const client = getGeminiClient(apiKey);
+      const startedAt = Date.now();
       try {
         const response = await withTimeout(
           client.models.generateContent({
@@ -2309,6 +3167,14 @@ async function transcribeAudioWithFailover(
           `Transcribe (${model})`
         );
         markKeySuccess(apiKey, model);
+        usageTracker.recordGeminiUsage({
+          endpoint: 'transcribe',
+          modelId: model,
+          usageMetadata: (response as any)?.usageMetadata,
+          latencyMs: Date.now() - startedAt,
+          ok: true,
+          statusCode: 200,
+        });
         return (response.text || '').trim();
       } catch (err: any) {
         lastError = err;
@@ -2475,7 +3341,7 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
 
     const aiResponse = await generateContentWithFailover(
       {
-        model: FALLBACK_UNPAID_MODEL,
+        model: FAST_LITE_MODEL,
         contents,
         config: {
           systemInstruction: voiceSystemInstruction,
@@ -2491,7 +3357,9 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
           },
         },
       },
-      14_000
+      14_000,
+      undefined,
+      'voice-chat'
     );
 
     const rawText = (aiResponse.text || '').trim();
@@ -2558,6 +3426,7 @@ async function synthesizeSpeechWithFailover(
     for (let i = 0; i < passKeys.length; i++) {
       const apiKey = passKeys[i];
       const client = getGeminiTtsClient(apiKey);
+      const startedAt = Date.now();
       try {
         const part: any = style
           ? { text, speechMetadata: { style } }
@@ -2628,6 +3497,14 @@ async function synthesizeSpeechWithFailover(
         }
 
         markKeySuccess(apiKey, model);
+        usageTracker.recordGeminiUsage({
+          endpoint: 'tts',
+          modelId: model,
+          usageMetadata: (response as any)?.usageMetadata,
+          latencyMs: Date.now() - startedAt,
+          ok: true,
+          statusCode: 200,
+        });
         return {
           audioBase64: finalBase64,
           mimeType: finalMime,
@@ -2684,6 +3561,157 @@ app.post('/api/tts', ttsRateLimit, async (req: Request, res: Response) => {
     console.error('TTS synthesis error:', sanitizeForLog(err));
     const formatted = formatGeminiError(err, uiLang);
     return res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+app.post('/api/os-agent', osAgentRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  const rawTask = typeof req.body?.task === 'string' ? req.body.task.trim() : '';
+
+  if (!rawTask) {
+    return res.status(400).json({
+      error: uiLang === 'en' ? 'Please enter a task for Longclaw Bot.' : 'Lütfen Longclaw Bot için bir görev yaz.',
+    });
+  }
+
+  if (rawTask.length > 1500) {
+    return res.status(400).json({
+      error: uiLang === 'en' ? 'Task description is too long.' : 'Görev açıklaması çok uzun.',
+    });
+  }
+
+  if (getConfiguredApiKeys().length === 0) {
+    return res.status(503).json({
+      error:
+        uiLang === 'en'
+          ? 'Longclaw Bot is currently unavailable.'
+          : 'Longclaw Bot şu anda kullanılamıyor.',
+    });
+  }
+
+  const existingFiles: OSVirtualFile[] = Array.isArray(req.body?.existingFiles)
+    ? req.body.existingFiles
+        .filter(
+          (f: any) =>
+            f &&
+            typeof f.path === 'string' &&
+            typeof f.content === 'string'
+        )
+        .slice(0, 30)
+    : [];
+
+  const history: Array<{ task: string; summary: string }> = Array.isArray(req.body?.history)
+    ? req.body.history
+        .filter(
+          (h: any) =>
+            h &&
+            typeof h.task === 'string' &&
+            typeof h.summary === 'string'
+        )
+        .slice(-4)
+    : [];
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  const abortController = new AbortController();
+  let streamClosed = false;
+  res.on('close', () => {
+    streamClosed = true;
+    abortController.abort();
+  });
+
+  const emit = (event: Record<string, unknown>) => {
+    if (streamClosed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    } catch {
+      streamClosed = true;
+      abortController.abort();
+    }
+  };
+
+  try {
+    await runOSAgentLoop({
+      task: rawTask,
+      lang: uiLang,
+      existingFiles,
+      history,
+      signal: abortController.signal,
+      emit,
+      streamText: async ({ systemInstruction, prompt, onChunk }) => {
+        const botStartedAt = Date.now();
+        const streamRes = await generateStreamWithFailover(
+          {
+            model: FAST_LITE_MODEL,
+            contents: prompt,
+            config: {
+              systemInstruction,
+              maxOutputTokens: 6400,
+            },
+          },
+          {
+            tier: 'instant',
+            primaryModel: FAST_LITE_MODEL,
+            fallbackModels: [DEFAULT_BACKEND_MODEL],
+            includeThoughts: false,
+            routedPublicModel: 'longclaw-clawing-1.1-low',
+            autoSwitched: false,
+            needsWebSearch: false,
+          }
+        );
+
+        let accumulated = '';
+        let botUsage: UsageMetadataLike | null = null;
+        const pushChunk = (chunk: any) => {
+          if (chunk?.usageMetadata) {
+            botUsage = chunk.usageMetadata;
+          }
+          const text = typeof chunk?.text === 'string' ? chunk.text : '';
+          if (text) {
+            accumulated += text;
+            onChunk(text);
+          }
+        };
+
+        for (const initChunk of streamRes.initialChunks) {
+          if (abortController.signal.aborted) break;
+          pushChunk(initChunk);
+        }
+
+        while (!abortController.signal.aborted) {
+          const next = await streamRes.iterator.next();
+          if (next.done) break;
+          if (next.value) pushChunk(next.value);
+        }
+
+        usageTracker.recordGeminiUsage({
+          endpoint: 'os-agent',
+          modelId: streamRes.model,
+          publicModel: 'Longclaw Bot',
+          usageMetadata: botUsage,
+          latencyMs: Date.now() - botStartedAt,
+          ok: true,
+          statusCode: 200,
+        });
+
+        return accumulated;
+      },
+    });
+  } catch (err: any) {
+    console.error('Longclaw OS agent error:', sanitizeForLog(err));
+    const formatted = formatGeminiError(err, uiLang);
+    emit({ type: 'error', message: formatted.message });
+  } finally {
+    if (!res.writableEnded) {
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
   }
 });
 

@@ -18,7 +18,7 @@ import { LandingPage } from './components/LandingPage';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { AuthModal } from './components/AuthModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
-import { FontPreference } from './components/SettingsModal';
+import { FontPreference, VALID_FONT_PREFERENCES } from './components/SettingsModal';
 import { LoginLoadingScreen } from './components/LoginLoadingScreen';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { Language, TRANSLATIONS, getInitialLanguage } from './lib/i18n';
@@ -108,8 +108,8 @@ export default function App() {
   // Font preference state ('auto' applies Plus Jakarta Sans + Source Serif 4 editorial typography)
   const [fontPref, setFontPref] = useState<FontPreference>(() => {
     try {
-      const saved = localStorage.getItem('lc_font');
-      if (saved === 'tr-sans' || saved === 'jakarta' || saved === 'serif' || saved === 'auto') {
+      const saved = localStorage.getItem('lc_font') as FontPreference | null;
+      if (saved && VALID_FONT_PREFERENCES.includes(saved)) {
         return saved;
       }
     } catch {}

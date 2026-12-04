@@ -33,15 +33,22 @@ import {
   Terminal,
   User as UserIcon,
   Mic,
+  Bot,
+  Volume2,
+  VolumeX,
   AudioLines,
   Loader2,
   Download,
   LogIn,
+  Pause,
+  Activity,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { LIQUID_MORPH, LIQUID_SPRING, LIQUID_TAP } from '../lib/motion';
 import {
   AttachedImage,
+  BotActionReceipt,
+  BotDiscussionTurn,
   ChatSession,
   ChatMessage,
   CustomSlashCommand,
@@ -67,7 +74,11 @@ import {
   ReasoningIcon,
 } from './Icons';
 import { CodePreviewPanel } from './CodePreviewPanel';
-import { GeneratedImageCard, cacheGeneratedImageDataUrl } from './GeneratedImageCard';
+import {
+  GeneratedImageCard,
+  cacheGeneratedImageDataUrl,
+  getCachedGeneratedImageDataUrl,
+} from './GeneratedImageCard';
 import {
   ConnectorsModal,
   GmailConfirmActionDialog,
@@ -76,6 +87,9 @@ import {
 import { FontPreference, SettingsModal, SettingsTab } from './SettingsModal';
 import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
+import { BotDiscussionCard } from './BotDiscussionCard';
+import { BotDebateSpeaker } from '../lib/botVoice';
+import { readAloudController, ReadAloudState } from '../lib/readAloud';
 import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
 import {
   extractWidgetBlocks,
@@ -144,6 +158,46 @@ import {
   isValidChatModel,
 } from '../lib/models';
 import { Language, TRANSLATIONS } from '../lib/i18n';
+
+/**
+ * Defensively strips any leaked internal bot protocol tags ([NOVA], [KAEL], [VEX],
+ * [RUN], [FILE:...], [/FILE], [ANSWER], [/ANSWER]) or trailing bot crew sign-offs
+ * from assistant messages (including any older saved messages) while preserving
+ * fenced code blocks intact.
+ */
+function stripBotProtocolArtifacts(raw: string): string {
+  if (!raw) return '';
+  // Split around fenced code blocks so we sanitize prose aggressively and only trim tag leaks at the tail of code blocks
+  const parts = raw.split(/(```[\s\S]*?```)/g);
+  const cleanedParts = parts.map((part, i) => {
+    if (i % 2 === 1) {
+      // Inside fenced code block: only strip leaked [/FILE] or [ANSWER] tags right before closing ```
+      return part
+        .replace(/\r?\n?\[\/?(?:FILE|ANSWER)\]\s*(\r?\n```)$/i, '$1')
+        .replace(/\r?\n\s*\[(NOVA|KAEL|VEX|RUN)\][^\n]*(\r?\n```)$/i, '$2');
+    }
+    return part
+      .replace(/\[FILE:[^\]]+\][\s\S]*?(?:\[\/FILE\]|$)/gi, '')
+      .replace(/\[\/?(?:ANSWER|FILE)\]/gi, '')
+      .replace(/^\s*(?:\*{1,2})?\[(NOVA|KAEL|VEX|RUN)\](?:\*{1,2})?.*$/gim, '')
+      .replace(/\s*\[(NOVA|KAEL|VEX|RUN)\][^\n]*$/gi, '');
+  });
+
+  let joined = cleanedParts.join('').replace(/\n{3,}/g, '\n\n').trim();
+
+  // Strip any trailing bot sign-off line at the very end of the message (outside code blocks)
+  if (!joined.endsWith('```')) {
+    joined = joined
+      .replace(
+        /(?:\r?\n)+\s*(?:[—–\-•*]+\s*)?(?:\*{1,2})?(?:Nova|Kael|Vex)(?:\s*[,&]\s*(?:Nova|Kael|Vex))*(?:\s*(?:and|ve)\s*(?:Nova|Kael|Vex))?(?:\*{1,2})?\s*(?::[^\n]*|[\.\!]*)\s*$/gi,
+        ''
+      )
+      .replace(/\s*\[\/?(?:ANSWER|FILE)\]\s*$/gi, '')
+      .trim();
+  }
+
+  return joined;
+}
 
 interface ChatWorkspaceProps {
   user: User | null;
@@ -307,7 +361,46 @@ export function ChatWorkspace({
       return DEFAULT_CHAT_MODEL;
     }
   });
+  const [streamingModelId, setStreamingModelId] = useState<ChatModelId | null>(null);
+  const [imageCooldownUntil, setImageCooldownUntil] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('lc_image_cooldown_until') || 0);
+      return Number.isFinite(saved) && saved > Date.now() ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [imageCooldownSec, setImageCooldownSec] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('lc_image_cooldown_until') || 0);
+      return saved > Date.now() ? Math.ceil((saved - Date.now()) / 1000) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const startImageCooldown = (seconds: number) => {
+    const safeSec = Math.max(1, Math.min(120, Math.ceil(seconds)));
+    const until = Date.now() + safeSec * 1000;
+    setImageCooldownUntil(until);
+    setImageCooldownSec(safeSec);
+    try {
+      localStorage.setItem('lc_image_cooldown_until', String(until));
+    } catch {}
+  };
+  const isAutoModel = selectedModel === 'longclaw-auto';
   const activeModel = getChatModelOption(selectedModel);
+  const activeModelDisplayName =
+    selectedModel === 'longclaw-auto'
+      ? lang === 'tr'
+        ? 'Otomatik'
+        : 'Auto'
+      : activeModel.name;
+  const activeModelShortName =
+    selectedModel === 'longclaw-auto'
+      ? lang === 'tr'
+        ? 'Otomatik'
+        : 'Auto'
+      : activeModel.shortName;
 
   // UI state
   const [searchQuery, setSearchQuery] = useState('');
@@ -382,7 +475,58 @@ export function ChatWorkspace({
   const [streamingSearches, setStreamingSearches] = useState<string[]>([]);
   const [streamingSources, setStreamingSources] = useState<{ url: string; title: string }[]>([]);
   const [isVoiceChatOpen, setIsVoiceChatOpen] = useState(false);
+  const [botMode, setBotMode] = useState(false);
+  const [botVoiceEnabled, setBotVoiceEnabled] = useState(true);
+  const [botStatusLabel, setBotStatusLabel] = useState<string | null>(null);
+  const [streamingBotTurns, setStreamingBotTurns] = useState<BotDiscussionTurn[]>([]);
+  const [streamingBotActions, setStreamingBotActions] = useState<BotActionReceipt[]>([]);
+  const [speakingBotTurnId, setSpeakingBotTurnId] = useState<string | null>(null);
+  const botVoiceEnabledRef = useRef(true);
+  const botSpeakerRef = useRef<BotDebateSpeaker | null>(null);
+  const hiddenOsFilesRef = useRef<
+    Array<{ path: string; content: string; updatedAt: number; kind: 'note' | 'code' | 'data' }>
+  >([]);
+  const hiddenOsHistoryRef = useRef<Array<{ task: string; summary: string }>>([]);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    botVoiceEnabledRef.current = botVoiceEnabled;
+    if (!botVoiceEnabled) {
+      botSpeakerRef.current?.stop();
+    }
+  }, [botVoiceEnabled]);
+
+  useEffect(() => {
+    const speaker = new BotDebateSpeaker((turnId) => setSpeakingBotTurnId(turnId));
+    botSpeakerRef.current = speaker;
+    return () => {
+      speaker.stop();
+      botSpeakerRef.current = null;
+    };
+  }, []);
+
+  const [readAloudState, setReadAloudState] = useState<ReadAloudState>(() =>
+    readAloudController.getState()
+  );
+
+  useEffect(() => {
+    const unsub = readAloudController.subscribe(setReadAloudState);
+    return () => {
+      unsub();
+      readAloudController.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    botSpeakerRef.current?.stop();
+    readAloudController.stop();
+  }, [currentChatId]);
+
+  useEffect(() => {
+    if (isVoiceChatOpen) {
+      readAloudController.stop();
+    }
+  }, [isVoiceChatOpen]);
   const voiceErrorTimerRef = useRef<number | null>(null);
   const chatsRef = useRef(chats);
   const currentChatIdRef = useRef(currentChatId);
@@ -496,21 +640,146 @@ export function ChatWorkspace({
   const isImageGenerationPrompt = (prompt: string): boolean => {
     const trimmed = prompt.trim();
     if (!trimmed) return false;
-    // Never hijack coding model prompts into image generation unless user toggled imageMode or /image
-    if (selectedModel === 'longclaw-ultracode-1') {
+    // Skip if the user is clearly asking for source code, UI components, diagrams, or interactive inline widgets
+    const asksForCodeOrApp =
+      /\b(html|css|react|tsx|jsx|python|javascript|typescript|svg\s+kodu|kod\s+yaz|kodla|chart|diagram|flowchart|mermaid|component|button|dashboard|navbar|shader|three\.?js|webgl|api|sql|class|function|grafik|diyagram|bileşen|arayüz|web\s+sitesi|uygulama|takvim|calendar|satranç|satranc|chess|pomodoro|timer|sayaç|kronometre|hesap\s+makinesi|calculator|çizim\s+tahtası|whiteboard|sketchpad|2048|xox|tic-?tac-?toe|hafıza\s+oyunu|memory\s+game|flashcards?|çalışma\s+kart|renk\s+paleti|color\s+palette|birim\s+dönüştürücü|unit\s+converter|dünya\s+saat|world\s+clock|görev\s+listesi|todo|checklist)\b/i.test(
+        trimmed
+      );
+    const explicitVisualNoun =
+      /\b(image|picture|photo|photograph|artwork|illustration|painting|portrait|poster|wallpaper|avatar|thumbnail|banner)\b|(resim|resmi|resmini|görsel|görseli|görselini|fotoğraf|fotoğrafı|illüstrasyon|tablo|duvar\s*kağıdı)/i.test(
+        trimmed
+      );
+    if (asksForCodeOrApp && !explicitVisualNoun) {
       return false;
     }
-    // Skip if the user is clearly asking for source code, UI, diagrams, engineering artifacts, or interactive inline apps
+    // Never hijack "write code for an image gallery / upload" prompts
     if (
-      /\b(html|css|react|tsx|jsx|python|javascript|typescript|svg\s+kodu|kod\s+yaz|chart|diagram|flowchart|mermaid|canvas|component|button|page|ui|dashboard|form|card|navbar|game|animation|shader|three|webgl|api|sql|class|function|grafik|diyagram|bileşen|arayüz|oyun|web\s+sitesi|uygulama|takvim|calendar|satranç|satranc|chess|pomodoro|timer|sayaç|kronometre|hesap\s+makinesi|calculator|çizim\s+tahtası|whiteboard|sketchpad|2048|xox|tic-?tac-?toe|hafıza\s+oyunu|memory\s+game|flashcards?|çalışma\s+kart|renk\s+paleti|color\s+palette|birim\s+dönüştürücü|unit\s+converter|dünya\s+saat|world\s+clock|görev\s+listesi|todo|checklist)\b/i.test(
+      /\b(html|css|react|tsx|jsx|python|javascript|typescript|code|kod\s+yaz|component|function|class|api|sql)\b/i.test(
         trimmed
       )
     ) {
       return false;
     }
-    return /(resim\s*(çiz|oluştur|yap|üret|hazırla)|görsel\s*(çiz|oluştur|yap|üret|hazırla)|resmini\s*(çiz|yap|oluştur)|illüstrasyon\s*(çiz|oluştur|yap)|çizim\s*(yap|oluştur)|bana\s+.*\s+(çiz|resmet)|\b(draw|paint|illustrate)\s+(me\s+)?(a|an|the)\b|\b(generate|create|make)\s+(me\s+)?(a|an)\s+(image|picture|artwork|illustration|poster|wallpaper)\b)/i.test(
+    return /(resim\s*(çiz|oluştur|yap|üret|hazırla|tasarla)|resmi(ni)?\s*(çiz|oluştur|yap|üret|hazırla)|görsel(i|ini)?\s*(çiz|oluştur|yap|üret|hazırla|tasarla)|fotoğraf(ı|ını)?\s*(çiz|oluştur|yap|üret|hazırla)|illüstrasyon(u|unu)?\s*(çiz|oluştur|yap|üret)|çizim\s*(yap|oluştur|üret)|duvar\s*kağıdı\s*(yap|oluştur|üret|tasarla)|poster\s*(yap|oluştur|üret|tasarla)|.+\s+(çiz|resmet|görselleştir)\b|\b(draw|paint|sketch|illustrate)\s+(me\s+)?(a|an|the|[a-z]{2,})\b|\b(generate|create|make|render|produce|design)\s+(me\s+)?((a|an|some)\s+)?(image|picture|photo|photograph|artwork|illustration|painting|drawing|portrait|poster|wallpaper|logo|avatar|thumbnail|banner|scene)\b|^\s*(an?\s+)?(image|picture|photo|photograph|illustration|painting|drawing|wallpaper|poster)\s+of\b)/i.test(
       trimmed
     );
+  };
+
+  const isImageEditPrompt = (
+    prompt: string,
+    hasAttachedImages: boolean,
+    hasRecentChatImage: boolean
+  ): boolean => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return false;
+    if (
+      /\b(html|css|react|tsx|jsx|python|javascript|typescript|kod\s+yaz|api|sql|function|class|component|web\s+sitesi|uygulama)\b/i.test(
+        trimmed
+      )
+    ) {
+      return false;
+    }
+    // Never hijack image-reading / OCR / Q&A questions into image editing
+    if (
+      /(ne\s+yazıyor|ne\s+var|bu\s+nedir|bunu\s+oku|metni\s+oku|açıkla|analiz\s+et|özetle|tanımla|soruyu\s+çöz|çöz\s+bunu|hesapla|türkçeye\s+çevir|ingilizceye\s+çevir|\b(what\s+is|what's\s+in|read\s+this|explain|describe|analyze|summarize|solve|transcribe|ocr|translate)\b)/i.test(
+        trimmed
+      )
+    ) {
+      return false;
+    }
+
+    const strongEditPattern =
+      /(düzenle|editle|düzelt|rötuşla|rötuş\s+yap|iyileştir|netleştir|güzelleştir|renklendir|arka\s*planı?\s*(sil|kaldır|değiştir|yap|ekle|bulanıklaştır)|rengini\s*(değiştir|yap)|üzerine\s+.*\s*(ekle|yaz)|yerine\s+.*\s*(koy|ekle|yap)|(gözlük|şapka|yazı|metin|kişi|nesne|logo|filigran|leke|arka\s*plan|el|parmak|yüz|saç|göz|kıyafet|elbise|tişört|ceket|ışık|gölge)[a-zçğıöşü]*\s*(sil|kaldır|düzelt|değiştir|ekle|yap)|(bunu|şunu|onu|resmi|görseli|fotoğrafı|fotoyu)\s+.*(düzelt|düzenle|editle|değiştir|sil|kaldır|ekle|yap|dönüştür)|(anime|karikatür|çizgi\s*film|yağlı\s*boya|suluboya|siyah\s*beyaz|3d|pixel\s*art|sinematik|gerçekçi|realistik)\s*(yap|tarzına\s*çevir|haline\s*getir|dönüştür)|\b(edit|fix|retouch|recolor|upscale|restore|sharpen|photoshop)\b|\b(remove|erase|delete|replace|change|swap|blur)\s+(the\s+)?(background|text|object|person|hat|glasses|logo|watermark|hand|face|hair|color|clothes|sky|lighting|this|it)\b|\b(add|put)\s+.*\b(to|on|in)\s+(the\s+)?(image|photo|picture|this|it)\b|\b(turn|convert|transform)\s+(this|it|me|him|her)\s+into\b|\bmake\s+(this|it|the\s+(image|photo|picture|background|lighting|colors?))\s+)/i;
+
+    if (hasAttachedImages) {
+      return strongEditPattern.test(trimmed);
+    }
+
+    if (hasRecentChatImage) {
+      if (strongEditPattern.test(trimmed)) return true;
+      // Follow-up refinements right after a generated image (e.g. "daha gerçekçi olsun", "gece olsun", "mavi yap")
+      return /(daha\s+(gerçekçi|net|parlak|karanlık|aydınlık|minimal|canlı|doğal|keskin|büyük|küçük|yakın|uzak|detaylı|modern|şık|sıcak|soğuk|renkli|sade)|olsun\b|\b(kaldır|sil|ekle|değiştir|düzelt|tekrar\s+yap|yeniden\s+yap)\b|(kırmızı|mavi|yeşil|sarı|siyah|beyaz|mor|turuncu|pembe|gri|altın|gece|gündüz|gün\s*batımı|yağmurlu|karlı)\s*(yap|olsun)|\b(make\s+it|more\s+(realistic|detailed|bright|dark|colorful|minimal|cinematic|sharp)|change\s+to|try\s+again|redo|tweak|adjust|refine)\b)/i.test(
+        trimmed
+      );
+    }
+
+    return false;
+  };
+
+  const prepareReferenceImageDataUrl = async (source: string): Promise<string | null> => {
+    if (!source) return null;
+    try {
+      let loadableSrc = source;
+      let objectUrlToRevoke: string | null = null;
+      if (!source.startsWith('data:')) {
+        const res = await fetch(source);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        objectUrlToRevoke = URL.createObjectURL(blob);
+        loadableSrc = objectUrlToRevoke;
+      }
+
+      try {
+        return await new Promise<string | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const maxSide = 512; // Recommended FLUX.2-dev input_image_0 size for fast, crisp edits
+              let { width, height } = img;
+              if (width > maxSide || height > maxSide) {
+                const scale = maxSide / Math.max(width, height);
+                width = Math.max(1, Math.round(width * scale));
+                height = Math.max(1, Math.round(height * scale));
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                resolve(source.startsWith('data:') ? source : null);
+                return;
+              }
+              ctx.drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', 0.88));
+            } catch {
+              resolve(source.startsWith('data:') ? source : null);
+            }
+          };
+          img.onerror = () => resolve(source.startsWith('data:') ? source : null);
+          img.src = loadableSrc;
+        });
+      } finally {
+        if (objectUrlToRevoke) {
+          URL.revokeObjectURL(objectUrlToRevoke);
+        }
+      }
+    } catch {
+      return source.startsWith('data:') ? source : null;
+    }
+  };
+
+  const handleEditGeneratedImage = async (image: GeneratedImageData, resolvedSrc: string) => {
+    const prepared = await prepareReferenceImageDataUrl(resolvedSrc);
+    if (!prepared) return;
+    const attachment: AttachedImage = {
+      id: `edit-img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: `${image.title || 'image'}.jpg`,
+      mimeType: 'image/jpeg',
+      dataUrl: prepared,
+    };
+    setAttachedImages([attachment]);
+    setImageMode(true);
+    if (
+      image.aspectRatio === '1:1' ||
+      image.aspectRatio === '16:9' ||
+      image.aspectRatio === '4:3' ||
+      image.aspectRatio === '9:16'
+    ) {
+      setImageAspectRatio(image.aspectRatio);
+    }
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
   };
 
   // Per-message interactive inline widgets (Calendar, Chess, Pomodoro, Calculator, +10 more)
@@ -694,6 +963,29 @@ export function ChatWorkspace({
       localStorage.setItem('lc_selected_model', selectedModel);
     } catch {}
   }, [selectedModel]);
+
+  // Live 1-second countdown for the 30s per-user image cooldown
+  useEffect(() => {
+    if (!imageCooldownUntil || imageCooldownUntil <= Date.now()) {
+      setImageCooldownSec(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.ceil((imageCooldownUntil - Date.now()) / 1000);
+      if (rem <= 0) {
+        setImageCooldownSec(0);
+        setImageCooldownUntil(0);
+        try {
+          localStorage.removeItem('lc_image_cooldown_until');
+        } catch {}
+      } else {
+        setImageCooldownSec(rem);
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    return () => window.clearInterval(timer);
+  }, [imageCooldownUntil]);
 
   // Close model selector when clicking outside
   useEffect(() => {
@@ -1232,6 +1524,10 @@ export function ChatWorkspace({
     setStreamingChatId(null);
     setGeneratingImage(false);
     setCheckingWorkspaceLabel(null);
+    setBotStatusLabel(null);
+    setStreamingBotTurns([]);
+    setStreamingBotActions([]);
+    botSpeakerRef.current?.stop();
     setStreamingText('');
     setStreamingThoughts('');
     setStreamingSearches([]);
@@ -1257,6 +1553,10 @@ export function ChatWorkspace({
     setStreamingChatId(null);
     setGeneratingImage(false);
     setCheckingWorkspaceLabel(null);
+    setBotStatusLabel(null);
+    setStreamingBotTurns([]);
+    setStreamingBotActions([]);
+    botSpeakerRef.current?.stop();
 
     const activeStreamTarget = streamingChatRef.current;
     streamingChatRef.current = null;
@@ -1305,6 +1605,19 @@ export function ChatWorkspace({
       overrideImages !== undefined ? overrideImages : textToSend !== undefined ? [] : attachedImages;
 
     if (!rawText && imagesToSend.length === 0) return;
+
+    // Intercept `/bot [task]` or `/os [task]` to run Longclaw Bot (headless background OS)
+    const isBotSlashCmd = /^\/(?:bot|os)(?:\s+|$)/i.test(rawText);
+    const botSlashTask = isBotSlashCmd ? rawText.replace(/^\/(?:bot|os)\s*/i, '').trim() : '';
+    if (isBotSlashCmd && !botSlashTask) {
+      setInputMessage('');
+      setSlashMenuDismissed(false);
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      setImageMode(false);
+      setBotMode(true);
+      textareaRef.current?.focus();
+      return;
+    }
 
     // Intercept slash commands (/command ...)
     const parsedCmd = rawText ? parseSlashCommandInput(rawText, customCommands, lang) : null;
@@ -1409,11 +1722,85 @@ export function ChatWorkspace({
       }
     }
 
-    // Never auto-route to image generation when running a connector command or analyzing images
+    const liveCurrentChat =
+      options?.targetChatOverride ||
+      (currentChatIdRef.current
+        ? chatsRef.current.find((c) => c.id === currentChatIdRef.current) || currentChat
+        : currentChat);
+
+    // Find the most recent generated or attached image in the active chat for seamless follow-up edits ("şunu düzelt", etc.)
+    const existingMessagesForContext =
+      options?.reuseExistingHistory && options.reuseExistingHistory.length > 1
+        ? options.reuseExistingHistory.slice(0, -1)
+        : liveCurrentChat?.messages || [];
+
+    let recentChatImageRef: {
+      src: string;
+      previousPrompt?: string;
+      aspectRatio?: '1:1' | '16:9' | '4:3' | '9:16';
+      isImmediatelyPrevious: boolean;
+    } | null = null;
+
+    for (let i = existingMessagesForContext.length - 1; i >= 0; i--) {
+      const m = existingMessagesForContext[i];
+      const distanceFromEnd = existingMessagesForContext.length - 1 - i;
+      if (m.generatedImage && (m.generatedImage.dataUrl || m.generatedImage.url)) {
+        const imgSrc =
+          m.generatedImage.dataUrl ||
+          (m.generatedImage.url
+            ? getCachedGeneratedImageDataUrl(m.generatedImage.url) ||
+              (isStaticHostWithoutBackend()
+                ? m.generatedImage.url
+                : apiUrl(`/api/image-proxy?url=${encodeURIComponent(m.generatedImage.url)}`))
+            : '');
+        if (imgSrc) {
+          recentChatImageRef = {
+            src: imgSrc,
+            previousPrompt: m.generatedImage.enhancedPrompt || m.generatedImage.prompt,
+            aspectRatio: m.generatedImage.aspectRatio,
+            isImmediatelyPrevious: distanceFromEnd <= 1,
+          };
+          break;
+        }
+      }
+      if (m.images && m.images.length > 0 && m.images[0]?.dataUrl) {
+        recentChatImageRef = {
+          src: m.images[0].dataUrl,
+          isImmediatelyPrevious: distanceFromEnd <= 2,
+        };
+        break;
+      }
+      if (distanceFromEnd >= 5) break;
+    }
+
+    const wantsAttachedImageEdit =
+      imagesToSend.length > 0 &&
+      (imagePromptOverride !== null ||
+        imageMode ||
+        isImageEditPrompt(promptForApi, true, false));
+
+    const wantsFollowUpImageEdit =
+      imagesToSend.length === 0 &&
+      Boolean(recentChatImageRef) &&
+      (recentChatImageRef!.isImmediatelyPrevious || imageMode || imagePromptOverride !== null) &&
+      isImageEditPrompt(promptForApi, false, true) &&
+      !isImageGenerationPrompt(promptForApi);
+
+    // Route to image generation / editing when requested, while never hijacking connector commands or image-analysis questions
     const wantsImage =
       !connectorCommand &&
+      !isBotSlashCmd &&
+      (wantsAttachedImageEdit ||
+        wantsFollowUpImageEdit ||
+        (imagesToSend.length === 0 &&
+          (imagePromptOverride !== null || imageMode || isImageGenerationPrompt(promptForApi))));
+
+    // Route to Longclaw Bot (powered by the AI's private invisible headless OS) when Bot mode or /bot is active
+    const wantsBot =
+      !connectorCommand &&
+      !wantsImage &&
       imagesToSend.length === 0 &&
-      (imagePromptOverride !== null || imageMode || isImageGenerationPrompt(promptForApi));
+      (botMode || isBotSlashCmd);
 
     setInputMessage('');
     setSlashMenuDismissed(false);
@@ -1424,11 +1811,6 @@ export function ChatWorkspace({
       textareaRef.current.style.height = 'auto';
     }
 
-    const liveCurrentChat =
-      options?.targetChatOverride ||
-      (currentChatIdRef.current
-        ? chatsRef.current.find((c) => c.id === currentChatIdRef.current) || currentChat
-        : currentChat);
     const targetChat = liveCurrentChat || onCreateChat(effectiveDepth);
 
     let updatedWithUser: ChatMessage[];
@@ -1462,11 +1844,296 @@ export function ChatWorkspace({
     setStreamingSearches([]);
     setStreamingSources([]);
     setGeneratingImage(wantsImage);
+    setStreamingBotTurns([]);
+    setStreamingBotActions([]);
+    botSpeakerRef.current?.stop();
+    setBotStatusLabel(
+      wantsBot
+        ? lang === 'tr'
+          ? 'Botlar konuyu inceliyor…'
+          : 'Bots are on it…'
+        : null
+    );
 
     abortControllerRef.current = new AbortController();
     const startTime = Date.now();
 
     try {
+      // Autonomous Longclaw Bot path (3 engineers debating & building inside the AI's private, invisible headless OS)
+      if (wantsBot) {
+        if (isStaticHostWithoutBackend()) {
+          throw new Error(getStaticHostNotice(lang));
+        }
+        const effectiveBotTask = isBotSlashCmd ? botSlashTask : promptForApi;
+
+        const botRes = await fetch(apiUrl('/api/os-agent'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: abortControllerRef.current.signal,
+          body: JSON.stringify({
+            task: effectiveBotTask,
+            lang,
+            existingFiles: hiddenOsFilesRef.current,
+            history: hiddenOsHistoryRef.current,
+          }),
+        });
+
+        if (isStaticHostErrorResponse(botRes)) {
+          throw new Error(getStaticHostNotice(lang));
+        }
+        if (!botRes.ok || !botRes.body) {
+          let errMsg =
+            lang === 'tr' ? 'Longclaw Bot şu anda yanıt veremedi.' : 'Longclaw Bot could not respond right now.';
+          try {
+            const errJson = await botRes.json();
+            if (errJson?.error) errMsg = errJson.error;
+          } catch {}
+          throw new Error(errMsg);
+        }
+
+        const reader = botRes.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let finalSummary = '';
+        let finalKeyPoints: string[] = [];
+        let finalSources: Array<{
+          title: string;
+          url: string;
+          snippet?: string;
+          source?: string;
+          publishedAt?: string;
+        }> = [];
+        const liveTurns: BotDiscussionTurn[] = [];
+        const liveActions: BotActionReceipt[] = [];
+        const createdCodeFiles: Array<{ path: string; content: string }> = [];
+        const createdNoteFiles: Array<{ path: string; content: string }> = [];
+
+        const pushReceipt = (receipt: BotActionReceipt) => {
+          liveActions.push(receipt);
+          setStreamingBotActions([...liveActions]);
+        };
+
+        const handleBotEvent = (ev: Record<string, any>) => {
+          if (ev.type === 'bot_message') {
+            if (liveTurns.length >= 3) return;
+            const botId =
+              ev.bot === 'kael' || ev.bot === 'vex' || ev.bot === 'nova' ? ev.bot : 'nova';
+            const text = String(ev.text || '').trim();
+            if (!text) return;
+            const turn: BotDiscussionTurn = {
+              id: String(ev.id || `bot-turn-${Date.now()}-${liveTurns.length + 1}`),
+              bot: botId,
+              text,
+            };
+            liveTurns.push(turn);
+            setStreamingBotTurns([...liveTurns]);
+            setBotStatusLabel(
+              lang === 'tr' ? 'Botlar planlıyor…' : 'Bots are aligning…'
+            );
+            if (botVoiceEnabledRef.current) {
+              botSpeakerRef.current?.enqueue(turn, lang);
+            }
+          } else if (ev.type === 'thinking') {
+            setBotStatusLabel(
+              String(
+                ev.label ||
+                  (lang === 'tr' ? 'Botlar çalışıyor…' : 'Bots are working…')
+              )
+            );
+          } else if (ev.type === 'step_start') {
+            const action = String(ev.action || '');
+            if (typeof ev.label === 'string' && ev.label.trim()) {
+              setBotStatusLabel(ev.label.trim());
+            } else if (action === 'web_search') {
+              setBotStatusLabel(
+                lang === 'tr' ? 'Nova web’de kaynak arıyor…' : 'Nova is searching the web…'
+              );
+            } else if (action === 'write_file') {
+              setBotStatusLabel(
+                lang === 'tr' ? 'Vex kodu yazıyor…' : 'Vex is writing the code…'
+              );
+            }
+          } else if (ev.type === 'step_result') {
+            if (Array.isArray(ev.fsSnapshot)) {
+              hiddenOsFilesRef.current = ev.fsSnapshot;
+            }
+            const action = String(ev.action || '');
+            if (action === 'web_search' && Array.isArray(ev.payload?.results)) {
+              const count = ev.payload.results.length;
+              pushReceipt({
+                id: `act-${Date.now()}-${liveActions.length + 1}`,
+                kind: 'search',
+                label: lang === 'tr' ? 'Canlı web araması' : 'Live web search',
+                detail: lang === 'tr' ? `${count} kaynak` : `${count} sources`,
+              });
+            } else if (action === 'run_terminal' && ev.payload?.output) {
+              pushReceipt({
+                id: `act-${Date.now()}-${liveActions.length + 1}`,
+                kind: 'terminal',
+                label: String(ev.payload.command || 'calc'),
+                detail: String(ev.payload.output).slice(0, 70),
+              });
+            }
+            const file = ev.payload?.file;
+            if (file && typeof file.path === 'string' && typeof file.content === 'string' && file.content.trim()) {
+              const fileName = file.path.split('/').pop() || 'file';
+              const lineCount = file.content.split('\n').length;
+              if (file.kind === 'code') {
+                createdCodeFiles.push({ path: file.path, content: file.content });
+                pushReceipt({
+                  id: `act-${Date.now()}-${liveActions.length + 1}`,
+                  kind: 'code',
+                  label: fileName,
+                  detail: lang === 'tr' ? `${lineCount} satır kod` : `${lineCount} lines`,
+                });
+              } else if (file.kind === 'note') {
+                createdNoteFiles.push({ path: file.path, content: file.content });
+                pushReceipt({
+                  id: `act-${Date.now()}-${liveActions.length + 1}`,
+                  kind: 'note',
+                  label: fileName,
+                  detail: lang === 'tr' ? `${lineCount} satır` : `${lineCount} lines`,
+                });
+              }
+            }
+          } else if (ev.type === 'complete') {
+            if (Array.isArray(ev.fsSnapshot)) {
+              hiddenOsFilesRef.current = ev.fsSnapshot;
+            }
+            finalSummary = String(ev.summary || '').trim();
+            finalKeyPoints = Array.isArray(ev.keyPoints)
+              ? ev.keyPoints.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+              : [];
+            finalSources = Array.isArray(ev.sources)
+              ? ev.sources
+                  .filter((s: any) => s && typeof s.url === 'string')
+                  .map((s: any) => ({
+                    title: String(s.title || s.source || s.url),
+                    url: String(s.url),
+                    snippet: typeof s.snippet === 'string' ? s.snippet : undefined,
+                    source: typeof s.source === 'string' ? s.source : undefined,
+                    publishedAt: typeof s.publishedAt === 'string' ? s.publishedAt : undefined,
+                  }))
+              : [];
+          } else if (ev.type === 'error') {
+            throw new Error(
+              String(
+                ev.message ||
+                  (lang === 'tr' ? 'Longclaw Bot görev sırasında hata aldı.' : 'Longclaw Bot encountered an error.')
+              )
+            );
+          }
+        };
+
+        let receivedComplete = false;
+        while (!receivedComplete) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() || '';
+          for (const chunk of chunks) {
+            for (const line of chunk.split('\n')) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data: ')) continue;
+              const payloadStr = trimmed.slice(6).trim();
+              if (!payloadStr) continue;
+              if (payloadStr === '[DONE]') {
+                receivedComplete = true;
+                break;
+              }
+              const parsed = JSON.parse(payloadStr);
+              handleBotEvent(parsed);
+              if (parsed?.type === 'complete') {
+                receivedComplete = true;
+                break;
+              }
+            }
+            if (receivedComplete) break;
+          }
+        }
+        void reader.cancel().catch(() => {});
+
+        // Compose a clean, direct user-facing Markdown answer (with runnable code blocks for built files)
+        const cleanSummary = stripBotProtocolArtifacts(finalSummary);
+        const replyParts: string[] = [];
+        if (cleanSummary) {
+          replyParts.push(cleanSummary);
+        }
+
+        if (finalKeyPoints.length > 0) {
+          const alreadyHasBullets = cleanSummary.includes('\n- ') || cleanSummary.includes('\n* ');
+          if (!alreadyHasBullets) {
+            replyParts.push(finalKeyPoints.map((kp) => `- ${kp}`).join('\n'));
+          }
+        }
+
+        const summaryAlreadyHasCodeFence = /```[\s\S]+```/.test(cleanSummary);
+        if (!summaryAlreadyHasCodeFence) {
+          for (const cf of createdCodeFiles) {
+            const cleanCode = cf.content
+              .replace(/\[\/?(?:FILE|ANSWER)\]\s*$/gi, '')
+              .replace(/\r?\n\s*\[(NOVA|KAEL|VEX|RUN)\][^\n]*$/gi, '')
+              .trim();
+            if (!cleanCode) continue;
+            const ext = cf.path.split('.').pop()?.toLowerCase() || 'html';
+            const fenceLang =
+              ext === 'htm' || ext === 'html'
+                ? 'html'
+                : ext === 'ts' || ext === 'tsx'
+                  ? 'tsx'
+                  : ext === 'js' || ext === 'jsx'
+                    ? 'javascript'
+                    : ext === 'py'
+                      ? 'python'
+                      : ext === 'css'
+                        ? 'css'
+                        : ext === 'json'
+                          ? 'json'
+                          : 'text';
+            replyParts.push(`\`\`\`${fenceLang}\n${cleanCode}\n\`\`\``);
+          }
+        }
+
+        const composedContent =
+          stripBotProtocolArtifacts(replyParts.join('\n\n')) ||
+          (lang === 'tr' ? 'Görev tamamlandı.' : 'Task completed.');
+
+        hiddenOsHistoryRef.current = [
+          ...hiddenOsHistoryRef.current.slice(-3),
+          { task: effectiveBotTask, summary: finalSummary || composedContent.slice(0, 260) },
+        ];
+
+        const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+        const newAssistantMsg: ChatMessage = {
+          id: createMessageId(),
+          role: 'assistant',
+          content: composedContent,
+          ...(liveTurns.length > 0 ? { botDiscussion: liveTurns } : {}),
+          ...(liveActions.length > 0 ? { botActions: liveActions } : {}),
+          ...(finalSources.length > 0 ? { sources: finalSources } : {}),
+          dur: finalDuration,
+          modelId: selectedModel,
+          createdAt: Date.now(),
+        };
+
+        const finalMessages = [...updatedWithUser, newAssistantMsg];
+        const quickTitle =
+          isDefaultChatTitle(targetChat.title) && updatedWithUser.length === 1
+            ? effectiveBotTask.slice(0, 48) + (effectiveBotTask.length > 48 ? '…' : '')
+            : undefined;
+        // Immediately tear down the live streaming bot bubble BEFORE committing the final message,
+        // and persist to Firestore in the background so a slow/blocked write can never leave the
+        // live bot window stuck beneath the completed reply.
+        setIsStreaming(false);
+        setStreamingChatId(null);
+        setBotStatusLabel(null);
+        setStreamingBotTurns([]);
+        setStreamingBotActions([]);
+        void onUpdateChatMessages(targetChat.id, finalMessages, quickTitle);
+        return;
+      }
+
       // Direct Google Workspace connector execution path (/gmail, /takvim, /drive, /döküman, /görev)
       if (connectorCommand) {
         const connectorNames: Record<ConnectorId, string> =
@@ -1562,20 +2229,58 @@ export function ChatWorkspace({
         }
       }
 
-      // Background Gemini Image Generation path (free-tier Gemini, no extra/paid image API)
+      // Background Image Generation & Editing path (Cloudflare FLUX.1-schnell / FLUX.2-dev + Gemini art director)
       if (wantsImage) {
         if (isStaticHostWithoutBackend()) {
           throw new Error(getStaticHostNotice(lang));
         }
+        const liveRemainingSec =
+          imageCooldownUntil > Date.now()
+            ? Math.ceil((imageCooldownUntil - Date.now()) / 1000)
+            : 0;
+        if (liveRemainingSec > 0) {
+          throw new Error(
+            lang === 'tr'
+              ? `Yeni bir görsel oluşturmak için ${liveRemainingSec} saniye bekle.`
+              : `Please wait ${liveRemainingSec}s before creating another image.`
+          );
+        }
         const effectiveImagePrompt = imagePromptOverride || promptForApi;
+
+        // Collect & compact reference images (up to 4, max 512px) when editing an attached or previously generated image
+        const rawRefSources: string[] =
+          imagesToSend.length > 0
+            ? imagesToSend.slice(0, 4).map((img) => img.dataUrl)
+            : wantsFollowUpImageEdit && recentChatImageRef
+              ? [recentChatImageRef.src]
+              : [];
+
+        const referenceImages: string[] = [];
+        for (const src of rawRefSources) {
+          const prepared = await prepareReferenceImageDataUrl(src);
+          if (prepared) referenceImages.push(prepared);
+        }
+
+        const effectiveAspectRatio =
+          !imageMode && wantsFollowUpImageEdit && recentChatImageRef?.aspectRatio
+            ? recentChatImageRef.aspectRatio
+            : imageAspectRatio;
+
+        const previousPromptForEdit =
+          wantsFollowUpImageEdit && recentChatImageRef?.previousPrompt
+            ? recentChatImageRef.previousPrompt
+            : undefined;
+
         const imgRes = await fetch(apiUrl('/api/generate-image'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: abortControllerRef.current.signal,
           body: JSON.stringify({
             prompt: effectiveImagePrompt,
-            aspectRatio: imageAspectRatio,
+            aspectRatio: effectiveAspectRatio,
             lang,
+            ...(referenceImages.length > 0 ? { referenceImages } : {}),
+            ...(previousPromptForEdit ? { previousPrompt: previousPromptForEdit } : {}),
           }),
         });
 
@@ -1583,15 +2288,32 @@ export function ChatWorkspace({
           throw new Error(getStaticHostNotice(lang));
         }
 
-        const imgData = await imgRes.json().catch(() => ({}));
-        if (!imgRes.ok || (!imgData?.imageDataUrl && !imgData?.imageUrl && !imgData?.svg)) {
-          throw new Error(
-            imgData?.error ||
-              (lang === 'tr'
-                ? 'Görsel oluşturulamadı, lütfen tekrar dene.'
-                : 'Could not generate the image. Please try again.')
-          );
+        const rawImgText = await imgRes.text().catch(() => '');
+        let imgData: any = {};
+        if (rawImgText) {
+          try {
+            imgData = JSON.parse(rawImgText);
+          } catch {
+            imgData = {};
+          }
         }
+        if (!imgRes.ok || (!imgData?.imageDataUrl && !imgData?.imageUrl && !imgData?.svg)) {
+          if (imgRes.status === 429 && Number(imgData?.retryAfterSeconds) > 0) {
+            startImageCooldown(Number(imgData.retryAfterSeconds));
+          }
+          const statusSuffix = !imgRes.ok ? ` (HTTP ${imgRes.status})` : '';
+          const fallbackMsg =
+            imgRes.status === 504
+              ? lang === 'tr'
+                ? 'Görsel oluşturma zaman aşımına uğradı, birkaç saniye sonra tekrar dene'
+                : 'Image generation timed out, please try again in a few seconds'
+              : lang === 'tr'
+                ? `Görsel oluşturulamadı${statusSuffix}`
+                : `Could not generate the image${statusSuffix}`;
+          throw new Error(imgData?.error || fallbackMsg);
+        }
+
+        startImageCooldown(Number(imgData?.cooldownSeconds) || 30);
 
         if (imgData.imageUrl && imgData.imageDataUrl) {
           cacheGeneratedImageDataUrl(imgData.imageUrl, imgData.imageDataUrl);
@@ -1884,6 +2606,7 @@ export function ChatWorkspace({
           depth: effectiveDepth,
           mode: 'chat',
           model: selectedModel,
+          autoSwitchModel: isAutoModel,
           lang,
           nowIso: new Date().toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -1910,6 +2633,7 @@ export function ChatWorkspace({
       let accumulatedThoughts = '';
       let accumulatedSearches: string[] = [];
       let accumulatedSources: { url: string; title: string }[] = [];
+      let resolvedModelId: ChatModelId = selectedModel;
 
       stopTypewriterPacer();
       streamTargetTextRef.current = '';
@@ -1924,6 +2648,10 @@ export function ChatWorkspace({
         try {
           const event = JSON.parse(line);
           if (event.t === 'hb') {
+            return;
+          } else if (event.t === 'meta' && isValidChatModel(event.model)) {
+            resolvedModelId = event.model;
+            setStreamingModelId(event.model);
             return;
           } else if (event.t === 'ws' && Array.isArray(event.q)) {
             const qs = event.q
@@ -2042,7 +2770,7 @@ export function ChatWorkspace({
         ...(accumulatedSearches.length > 0 ? { searches: accumulatedSearches } : {}),
         ...(accumulatedSources.length > 0 ? { sources: accumulatedSources } : {}),
         dur: finalDuration,
-        modelId: selectedModel,
+        modelId: resolvedModelId,
         createdAt: Date.now(),
       };
 
@@ -2085,7 +2813,12 @@ export function ChatWorkspace({
         content: cText.chatErrorMessage(err.message || cText.connectionError),
         createdAt: Date.now(),
       };
-      await onUpdateChatMessages(targetChat.id, [...updatedWithUser, errorMsg]);
+      setIsStreaming(false);
+      setStreamingChatId(null);
+      setBotStatusLabel(null);
+      setStreamingBotTurns([]);
+      setStreamingBotActions([]);
+      void onUpdateChatMessages(targetChat.id, [...updatedWithUser, errorMsg]);
     } finally {
       stopTypewriterPacer();
       streamTargetTextRef.current = '';
@@ -2096,10 +2829,14 @@ export function ChatWorkspace({
       setStreamingChatId(null);
       setGeneratingImage(false);
       setCheckingWorkspaceLabel(null);
+      setBotStatusLabel(null);
+      setStreamingBotTurns([]);
+      setStreamingBotActions([]);
       setStreamingText('');
       setStreamingThoughts('');
       setStreamingSearches([]);
       setStreamingSources([]);
+      setStreamingModelId(null);
       abortControllerRef.current = null;
       streamingChatRef.current = null;
     }
@@ -2119,7 +2856,7 @@ export function ChatWorkspace({
     }
     const lastUser = msgs[msgs.length - 1];
     if (lastUser && lastUser.role === 'user') {
-      await onUpdateChatMessages(liveChat.id, msgs);
+      void onUpdateChatMessages(liveChat.id, msgs);
       void handleSendMessage(lastUser.content, lastUser.images || [], {
         reuseExistingHistory: msgs,
         targetChatOverride: { ...liveChat, messages: msgs },
@@ -2609,6 +3346,17 @@ export function ChatWorkspace({
 
               <button
                 onClick={() => {
+                  setProfileMenuOpen(false);
+                  openSettings('usage');
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-[var(--surf)] text-[var(--tx)] cursor-pointer"
+              >
+                <Activity className="w-4 h-4" />
+                <span>{lang === 'tr' ? 'API kullanımı ve kota' : 'API usage & quota'}</span>
+              </button>
+
+              <button
+                onClick={() => {
                   onToggleTheme();
                   setProfileMenuOpen(false);
                 }}
@@ -2775,6 +3523,33 @@ export function ChatWorkspace({
                 <Download className="w-4 h-4" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setBotMode((prev) => {
+                  const next = !prev;
+                  if (next) setImageMode(false);
+                  return next;
+                });
+                textareaRef.current?.focus();
+              }}
+              title={
+                lang === 'tr'
+                  ? 'Longclaw Bot — Arka planda otonom araştırma, hesaplama ve kod'
+                  : 'Longclaw Bot — Autonomous background search, compute & code'
+              }
+              aria-label="Longclaw Bot"
+              aria-pressed={botMode}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                botMode
+                  ? 'border-[var(--ac)] bg-[var(--ac)] text-[var(--on)]'
+                  : 'border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)]'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Longclaw Bot</span>
+              <span className="sm:hidden">Bot</span>
+            </button>
             {/* Calm Pill Segmented Reasoning Depth Switch */}
             <div className="segmented-track-3d flex items-center gap-0.5 p-1 rounded-full text-xs">
               {(
@@ -2907,7 +3682,13 @@ export function ChatWorkspace({
                       </h3>
                       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--mut)]">
                         <ModelLogo modelId={selectedModel} className="w-[17px] h-[17px] shrink-0" />
-                        <span className="font-medium text-[var(--tx)]">{activeModel.name}</span>
+                        <span className="font-medium text-[var(--tx)]">
+                          {selectedModel === 'longclaw-auto'
+                            ? lang === 'tr'
+                              ? 'Longclaw Otomatik'
+                              : 'Longclaw Auto'
+                            : activeModel.name}
+                        </span>
                         <span aria-hidden="true" className="text-[var(--editorial-accent)]">·</span>
                         <span>{t.models[selectedModel].tagline}</span>
                       </div>
@@ -3044,6 +3825,20 @@ export function ChatWorkspace({
                         </div>
                       )}
 
+                      {/* Multi-bot live/saved discussion transcript with work receipts & audio replay */}
+                      {((msg.botDiscussion && msg.botDiscussion.length > 0) ||
+                        (msg.botActions && msg.botActions.length > 0)) && (
+                        <BotDiscussionCard
+                          turns={msg.botDiscussion || []}
+                          actions={msg.botActions || []}
+                          lang={lang}
+                          defaultOpen={false}
+                          speakingTurnId={speakingBotTurnId}
+                          onPlayDebate={(turns) => botSpeakerRef.current?.playAll(turns, lang)}
+                          onStopDebate={() => botSpeakerRef.current?.stop()}
+                        />
+                      )}
+
                       {/* Content */}
                       {(() => {
                         const draftProposals = extractGmailDraftBlocks(msg.content);
@@ -3055,7 +3850,9 @@ export function ChatWorkspace({
                           draftProposals.length > 0
                             ? stripGmailDraftBlocks(msg.content)
                             : msg.content;
-                        const displayMarkdown = stripWidgetBlocks(withoutDrafts);
+                        const displayMarkdown = stripBotProtocolArtifacts(
+                          stripWidgetBlocks(withoutDrafts)
+                        );
                         return (
                           <>
                             {displayMarkdown && (
@@ -3138,7 +3935,11 @@ export function ChatWorkspace({
                             ))}
 
                             {msg.generatedImage && (
-                              <GeneratedImageCard image={msg.generatedImage} lang={lang} />
+                              <GeneratedImageCard
+                                image={msg.generatedImage}
+                                lang={lang}
+                                onEditImage={handleEditGeneratedImage}
+                              />
                             )}
 
                             {msg.sources && msg.sources.length > 0 && (
@@ -3205,12 +4006,20 @@ export function ChatWorkspace({
                             ['html', 'jsx', 'tsx', 'react', 'svg', 'mermaid'].includes(b.language)
                           ) || previewableBlocks[0];
 
+                        const cleanSpeechText = stripBotProtocolArtifacts(
+                          stripWidgetBlocks(msg.content)
+                        ).trim();
+                        const isReadingThis =
+                          readAloudState.messageId === msg.id &&
+                          readAloudState.status !== 'idle';
+                        const isReadingPaused =
+                          isReadingThis && readAloudState.status === 'paused';
+
                         return (
                           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--mut)]">
                             <button
-                              onClick={() =>
-                                handleCopyMessage(msg.id, stripWidgetBlocks(msg.content))
-                              }
+                              type="button"
+                              onClick={() => handleCopyMessage(msg.id, cleanSpeechText)}
                               className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                             >
                               {copiedMessageId === msg.id ? (
@@ -3225,6 +4034,55 @@ export function ChatWorkspace({
                                 </>
                               )}
                             </button>
+
+                            {readAloudState.supported && cleanSpeechText && (
+                              isReadingThis ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => readAloudController.togglePause()}
+                                    className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg bg-[var(--surf)] text-[var(--tx)] font-medium hover:opacity-90 transition-colors cursor-pointer whitespace-nowrap"
+                                    aria-label={
+                                      isReadingPaused ? cText.resumeReading : cText.pauseReading
+                                    }
+                                  >
+                                    {isReadingPaused ? (
+                                      <>
+                                        <Play className="w-3 h-3 fill-current" />
+                                        <span>{cText.resumeReading}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Pause className="w-3 h-3" />
+                                        <span>{cText.pauseReading}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => readAloudController.stop()}
+                                    className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                                    aria-label={cText.stopReading}
+                                  >
+                                    <Square className="w-2.5 h-2.5 fill-current" />
+                                    <span>{cText.stopReading}</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    botSpeakerRef.current?.stop();
+                                    readAloudController.play(msg.id, cleanSpeechText, lang);
+                                  }}
+                                  className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                                  aria-label={cText.readAloud}
+                                >
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>{cText.readAloud}</span>
+                                </button>
+                              )
+                            )}
 
                             <QuickAddWidgetPill
                               lang={lang}
@@ -3287,6 +4145,13 @@ export function ChatWorkspace({
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-2.5">
+                  {streamingModelId && (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--mut)] select-none">
+                      <ModelLogo modelId={streamingModelId} className="w-3.5 h-3.5 shrink-0" />
+                      <span>{getChatModelOption(streamingModelId).shortName}</span>
+                    </div>
+                  )}
+
                   {streamingThoughts && (
                     <div className="text-xs text-[var(--mut)] space-y-1.5">
                       <div className="flex items-center gap-1.5 font-medium py-0.5">
@@ -3322,6 +4187,17 @@ export function ChatWorkspace({
                         <ImageIcon className="w-8 h-8 text-[var(--mut)]/40" />
                       </div>
                     </div>
+                  ) : botStatusLabel || streamingBotTurns.length > 0 || streamingBotActions.length > 0 ? (
+                    <BotDiscussionCard
+                      turns={streamingBotTurns}
+                      actions={streamingBotActions}
+                      lang={lang}
+                      isLive
+                      statusLabel={botStatusLabel}
+                      speakingTurnId={speakingBotTurnId}
+                      onPlayDebate={(turns) => botSpeakerRef.current?.playAll(turns, lang)}
+                      onStopDebate={() => botSpeakerRef.current?.stop()}
+                    />
                   ) : checkingWorkspaceLabel ? (
                     <div className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]">
                       <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
@@ -3563,7 +4439,20 @@ export function ChatWorkspace({
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs">
                   <div className="flex items-center gap-2 text-[var(--tx)] font-medium">
                     <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{lang === 'tr' ? 'Görsel oluşturma modu' : 'Image creation mode'}</span>
+                    <span>
+                      {attachedImages.length > 0
+                        ? lang === 'tr'
+                          ? 'Görsel düzenleme modu'
+                          : 'Image edit mode'
+                        : lang === 'tr'
+                          ? 'Görsel oluşturma modu'
+                          : 'Image creation mode'}
+                    </span>
+                    {imageCooldownSec > 0 && (
+                      <span className="text-[11px] font-mono font-normal text-[var(--mut)] tabular-nums">
+                        · {lang === 'tr' ? `${imageCooldownSec} sn` : `${imageCooldownSec}s`}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {(['1:1', '16:9', '4:3', '9:16'] as const).map((ratio) => (
@@ -3585,6 +4474,77 @@ export function ChatWorkspace({
                       onClick={() => setImageMode(false)}
                       className="p-1 ml-1 rounded-full text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                       aria-label={lang === 'tr' ? 'Görsel modunu kapat' : 'Exit image mode'}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {botMode && !imageMode && (
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs">
+                  <div className="flex items-center gap-2 text-[var(--tx)] font-medium min-w-0">
+                    <Bot className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {lang === 'tr'
+                        ? 'Longclaw Botlar · Nova, Kael ve Vex canlı tartışır'
+                        : 'Longclaw Bots · Nova, Kael & Vex debate live'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {speakingBotTurnId && (
+                      <button
+                        type="button"
+                        onClick={() => botSpeakerRef.current?.stop()}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-[var(--ac)] text-[var(--on)] hover:opacity-90 transition-opacity cursor-pointer"
+                        title={lang === 'tr' ? 'Botların sesini hemen durdur' : 'Stop bot voices immediately'}
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        <span>{lang === 'tr' ? 'Sesi durdur' : 'Stop voice'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setBotVoiceEnabled((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        botVoiceEnabled
+                          ? 'bg-[var(--surf)] text-[var(--tx)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                      }`}
+                      title={
+                        botVoiceEnabled
+                          ? lang === 'tr'
+                            ? 'Bot sesini kapat'
+                            : 'Mute bot voices'
+                          : lang === 'tr'
+                            ? 'Bot sesini aç'
+                            : 'Unmute bot voices'
+                      }
+                      aria-pressed={botVoiceEnabled}
+                    >
+                      {botVoiceEnabled ? (
+                        <Volume2 className="w-3 h-3" />
+                      ) : (
+                        <VolumeX className="w-3 h-3" />
+                      )}
+                      <span>
+                        {botVoiceEnabled
+                          ? lang === 'tr'
+                            ? 'Ses açık'
+                            : 'Voice on'
+                          : lang === 'tr'
+                            ? 'Sessiz'
+                            : 'Muted'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        botSpeakerRef.current?.stop();
+                        setBotMode(false);
+                      }}
+                      className="p-1 rounded-full text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                      aria-label={lang === 'tr' ? 'Bot modunu kapat' : 'Exit bot mode'}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -3747,11 +4707,15 @@ export function ChatWorkspace({
                     ? lang === 'tr'
                       ? 'Nasıl bir görsel çizmemi istersin? (örn. gün batımında İstanbul Boğazı)'
                       : 'Describe the picture you have in mind...'
-                    : attachedImages.length > 0
+                    : botMode
                       ? lang === 'tr'
-                        ? 'Eklediğin görsel hakkında ne soracaksın?'
-                        : 'What should we look at in this image?'
-                      : cText.inputPlaceholder
+                        ? 'Longclaw Bot’a görev ver (araştır, hesapla, kod yaz…)'
+                        : 'Give Longclaw Bot a task (search, compute, build code…)'
+                      : attachedImages.length > 0
+                        ? lang === 'tr'
+                          ? 'Eklediğin görsel hakkında ne soracaksın?'
+                          : 'What should we look at in this image?'
+                        : cText.inputPlaceholder
                 }
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
@@ -3787,19 +4751,65 @@ export function ChatWorkspace({
                   <button
                     type="button"
                     onClick={() => {
-                      setImageMode((prev) => !prev);
+                      setImageMode((prev) => {
+                        const next = !prev;
+                        if (next) setBotMode(false);
+                        return next;
+                      });
                       textareaRef.current?.focus();
                     }}
-                    className={`w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
+                    className={`relative h-8 sm:h-8.5 ${
+                      imageCooldownSec > 0 ? 'px-2 gap-1' : 'w-8 sm:w-8.5'
+                    } flex items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
                       imageMode
                         ? 'bg-[var(--ac)] text-[var(--on)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                     }`}
-                    title={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
+                    title={
+                      imageCooldownSec > 0
+                        ? lang === 'tr'
+                          ? `Yeni görsel için ${imageCooldownSec} sn`
+                          : `Next image in ${imageCooldownSec}s`
+                        : lang === 'tr'
+                          ? 'Görsel oluştur'
+                          : 'Create image'
+                    }
                     aria-label={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
                     aria-pressed={imageMode}
                   >
-                    <ImageIcon className="w-4 h-4" />
+                    <ImageIcon className="w-4 h-4 shrink-0" />
+                    {imageCooldownSec > 0 && (
+                      <span className="text-[10px] font-mono tabular-nums font-medium">
+                        {imageCooldownSec}s
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Longclaw Bot Mode Toggle Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBotMode((prev) => {
+                        const next = !prev;
+                        if (next) setImageMode(false);
+                        return next;
+                      });
+                      textareaRef.current?.focus();
+                    }}
+                    className={`w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
+                      botMode
+                        ? 'bg-[var(--ac)] text-[var(--on)]'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                    }`}
+                    title={
+                      lang === 'tr'
+                        ? 'Longclaw Bot modu (arka planda otonom araştırma, hesaplama ve kod)'
+                        : 'Longclaw Bot mode (autonomous background search, compute & code)'
+                    }
+                    aria-label="Longclaw Bot"
+                    aria-pressed={botMode}
+                  >
+                    <Bot className="w-4 h-4" />
                   </button>
 
                   {/* Model Selector inside Typing Bar */}
@@ -3813,8 +4823,8 @@ export function ChatWorkspace({
                       title={cText.selectModelTitle}
                     >
                       <ModelLogo modelId={selectedModel} className="w-[18px] h-[18px] sm:w-[19px] sm:h-[19px] shrink-0" />
-                      <span className="hidden sm:inline truncate">{activeModel.name}</span>
-                      <span className="sm:hidden truncate max-w-[104px]">{activeModel.shortName}</span>
+                      <span className="hidden sm:inline truncate">{activeModelDisplayName}</span>
+                      <span className="sm:hidden truncate max-w-[104px]">{activeModelShortName}</span>
                       <ChevronUp
                         className={`w-3.5 h-3.5 text-[var(--mut)] shrink-0 transition-transform duration-200 ${
                           modelMenuOpen ? 'rotate-180' : ''
@@ -3839,6 +4849,12 @@ export function ChatWorkspace({
                           {FAMILY_MODELS.map((m) => {
                             const isSelected = m.id === selectedModel;
                             const localizedModel = t.models[m.id];
+                            const optionLabel =
+                              m.id === 'longclaw-auto'
+                                ? lang === 'tr'
+                                  ? 'Otomatik'
+                                  : 'Auto'
+                                : m.shortName;
                             return (
                               <button
                                 key={m.id}
@@ -3858,7 +4874,7 @@ export function ChatWorkspace({
                                 <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
                                 <div className="flex-1 min-w-0">
                                   <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
-                                    <span>{m.shortName}</span>
+                                    <span>{optionLabel}</span>
                                     <span className="text-[11px] font-normal text-[var(--mut)]">
                                       · {localizedModel.tagline}
                                     </span>

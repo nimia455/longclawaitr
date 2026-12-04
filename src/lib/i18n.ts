@@ -289,6 +289,10 @@ export interface Translations {
     secondsShort: string;
     copied: string;
     copy: string;
+    readAloud: string;
+    pauseReading: string;
+    resumeReading: string;
+    stopReading: string;
     regenerate: string;
     thinking: string;
     searchingWeb: string;
@@ -431,6 +435,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       emailVerifyErrorBanner: 'E-posta doğrulama bağlantısı geçersiz veya süresi dolmuş.',
     },
     models: {
+      'longclaw-auto': {
+        tagline: 'Akıllı Seçim',
+        description:
+          'İsteğini okuyup basit sorulara anında, kodlama ve derin analizlere en güçlü modelle yanıt verir.',
+      },
       'longclaw-ultracode-1': {
         tagline: 'Saf Kodlama',
         description:
@@ -997,6 +1006,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       secondsShort: 'sn',
       copied: 'Kopyalandı',
       copy: 'Kopyala',
+      readAloud: 'Sesli oku',
+      pauseReading: 'Duraklat',
+      resumeReading: 'Devam et',
+      stopReading: 'Durdur',
       regenerate: 'Tekrar dene',
       thinking: 'Üzerine düşünüyor…',
       searchingWeb: 'Web’de aranıyor…',
@@ -1017,7 +1030,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       readBodyError: 'Response body okunamadı.',
       streamError: 'Yanıt üretilirken bir hata oluştu.',
       noResponseFallback: 'Yanıt alınamadı.',
-      chatErrorMessage: (msg) => `Şu an yanıt veremedim: ${msg}. Lütfen tekrar deneyin.`,
+      chatErrorMessage: (msg) =>
+        `Şu an yanıt veremedim: ${msg.replace(/\.+$/, '')}. Lütfen tekrar deneyin.`,
       connectionError: 'Bağlantı hatası',
       fileLabel: 'Dosya',
       exportUserLabel: 'Sen',
@@ -1142,6 +1156,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       emailVerifyErrorBanner: 'The email verification link is invalid or has expired.',
     },
     models: {
+      'longclaw-auto': {
+        tagline: 'Smart Routing',
+        description:
+          'Reads each prompt and automatically picks the fastest or strongest model for the task.',
+      },
       'longclaw-ultracode-1': {
         tagline: 'Built for Coding',
         description:
@@ -1704,6 +1723,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       secondsShort: 's',
       copied: 'Copied',
       copy: 'Copy',
+      readAloud: 'Read aloud',
+      pauseReading: 'Pause',
+      resumeReading: 'Resume',
+      stopReading: 'Stop',
       regenerate: 'Try again',
       thinking: 'Thinking it through…',
       searchingWeb: 'Searching the web…',
@@ -1724,7 +1747,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       readBodyError: 'Unable to read response stream.',
       streamError: 'An error occurred while generating a response.',
       noResponseFallback: 'No response received.',
-      chatErrorMessage: (msg) => `I couldn't respond right now: ${msg}. Please try again.`,
+      chatErrorMessage: (msg) =>
+        `I couldn't respond right now: ${msg.replace(/\.+$/, '')}. Please try again.`,
       connectionError: 'Connection error',
       fileLabel: 'File',
       exportUserLabel: 'You',

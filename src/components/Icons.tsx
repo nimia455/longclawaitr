@@ -431,6 +431,21 @@ export function UltraCode1Logo({ className = 'w-[19px] h-[19px]' }: { className?
   );
 }
 
+export function AutoModelLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.65" opacity="0.28" />
+      <path
+        d="M12 4.2L14.05 9.95L19.8 12L14.05 14.05L12 19.8L9.95 14.05L4.2 12L9.95 9.95L12 4.2Z"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="1.75" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function ModelLogo({
   modelId,
   className = 'w-[19px] h-[19px]',
@@ -438,6 +453,9 @@ export function ModelLogo({
   modelId: ChatModelId;
   className?: string;
 }) {
+  if (modelId === 'longclaw-auto') {
+    return <AutoModelLogo className={className} />;
+  }
   if (modelId === 'longclaw-ultracode-1') {
     return <UltraCode1Logo className={className} />;
   }
