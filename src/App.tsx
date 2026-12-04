@@ -13,6 +13,8 @@ import {
   deleteUserProfileAndCommands,
   applyActionCode,
   syncUserProfile,
+  saveChatsToLocalCache,
+  loadChatsFromLocalCache,
 } from './lib/firebase';
 import { LandingPage } from './components/LandingPage';
 import { ChatWorkspace } from './components/ChatWorkspace';
@@ -351,66 +353,30 @@ export default function App() {
       pendingLocalChatsRef.current.clear();
       deletedChatIdsRef.current.clear();
       unpersistedChatIdsRef.current.clear();
-      // Guest mode: load from localStorage if exists (keep composer ready on fresh welcome screen)
-      try {
-        const local = localStorage.getItem('lc_guest_chats');
-        if (local) {
-          const parsed: ChatSession[] = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            chatsRef.current = parsed;
-            setChats(parsed);
-            setCurrentChatId((prev) =>
-              prev && parsed.some((c) => c.id === prev) ? prev : null
-            );
-          }
-        }
-      } catch {}
+      // Guest mode: always reset to guest chats (clears any previous signed-in account's chats)
+      const guestChats = loadChatsFromLocalCache('lc_guest_chats');
+      chatsRef.current = guestChats;
+      setChats(guestChats);
+      setCurrentChatId((prev) =>
+        prev && guestChats.some((c) => c.id === prev) ? prev : null
+      );
       return;
+    }
+
+    const userCacheKey = `lc_user_chats_${user.uid}`;
+    let guestMigrationTriggered = false;
+
+    // Immediately hydrate cached chats for this account so re-entering the app shows chats right away
+    const cachedUserChats = loadChatsFromLocalCache(userCacheKey);
+    if (cachedUserChats.length > 0) {
+      chatsRef.current = cachedUserChats;
+      setChats(cachedUserChats);
     }
 
     // Subscribe to Firestore /users/{uid}/chats
     const unsubscribe = subscribeToUserChats(
       user.uid,
       (fetchedChats) => {
-        if (fetchedChats.length === 0) {
-          // If user has no chats yet, migrate any guest chats seamlessly without stalling state
-          const local = localStorage.getItem('lc_guest_chats');
-          if (local) {
-            try {
-              const parsed: ChatSession[] = JSON.parse(local);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                const migrated: ChatSession[] = parsed.map((c, idx) => {
-                  const safeId =
-                    typeof c.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(c.id)
-                      ? c.id
-                      : `chat-${Date.now()}-${idx}`;
-                  return {
-                    ...c,
-                    id: safeId,
-                    userId: user.uid,
-                    mode: c.mode === 'sum' || c.mode === 'write' ? c.mode : 'chat',
-                    depth: c.depth === 'fast' || c.depth === 'deep' ? c.depth : 'mid',
-                    messages: Array.isArray(c.messages) ? c.messages : [],
-                  };
-                });
-                const nowTs = Date.now();
-                migrated.forEach((c) => {
-                  pendingLocalChatsRef.current.set(c.id, {
-                    chat: c,
-                    updatedAt: nowTs,
-                    signature: getChatSyncSignature(c),
-                  });
-                  void saveChatSession(user.uid, c, true).catch(() => {});
-                });
-                localStorage.removeItem('lc_guest_chats');
-                chatsRef.current = migrated;
-                setChats(migrated);
-                return;
-              }
-            } catch {}
-          }
-        }
-
         // Filter out chats explicitly deleted locally until Firestore confirms deletion
         const remoteIdSet = new Set(fetchedChats.map((c) => c.id));
         for (const deletedId of Array.from(deletedChatIdsRef.current)) {
@@ -421,6 +387,48 @@ export default function App() {
         const activeFetchedChats = fetchedChats.filter(
           (c) => !deletedChatIdsRef.current.has(c.id)
         );
+
+        // Migrate any non-empty guest chats into the signed-in account (even if cloud chats already exist)
+        // and only clear lc_guest_chats AFTER Firestore confirms the migration writes.
+        if (!guestMigrationTriggered) {
+          guestMigrationTriggered = true;
+          const guestChats = loadChatsFromLocalCache('lc_guest_chats').filter(
+            (c) => Array.isArray(c.messages) && c.messages.length > 0 && !remoteIdSet.has(c.id)
+          );
+          if (guestChats.length > 0) {
+            const nowTs = Date.now();
+            const migrated: ChatSession[] = guestChats.map((c, idx) => {
+              const safeId =
+                typeof c.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(c.id)
+                  ? c.id
+                  : `chat-${nowTs}-${idx}`;
+              return {
+                ...c,
+                id: safeId,
+                userId: user.uid,
+                mode: c.mode === 'sum' || c.mode === 'write' ? c.mode : 'chat',
+                depth: c.depth === 'fast' || c.depth === 'deep' ? c.depth : 'mid',
+                messages: c.messages,
+              };
+            });
+            migrated.forEach((c) => {
+              pendingLocalChatsRef.current.set(c.id, {
+                chat: c,
+                updatedAt: nowTs,
+                signature: getChatSyncSignature(c),
+              });
+            });
+            void Promise.all(migrated.map((c) => saveChatSession(user.uid, c, true)))
+              .then(() => {
+                try {
+                  localStorage.removeItem('lc_guest_chats');
+                } catch {}
+              })
+              .catch((err) => {
+                console.warn('Guest chat migration will retry on next sign-in:', err);
+              });
+          }
+        }
 
         // Preserve any locally created/updated chats (including renames, pins, regenerations)
         // until Firestore echoes back the matching state or the local grace window expires.
@@ -438,7 +446,7 @@ export default function App() {
             merged.push(pending.chat);
           } else {
             const remoteSig = getChatSyncSignature(remote);
-            const expired = now - pending.updatedAt > 12_000;
+            const expired = now - pending.updatedAt > 15_000;
             if (remoteSig === pending.signature || expired) {
               pendingLocalChatsRef.current.delete(pendingId);
             } else {
@@ -456,6 +464,7 @@ export default function App() {
 
         chatsRef.current = merged;
         setChats(merged);
+        saveChatsToLocalCache(userCacheKey, merged);
         setCurrentChatId((prev) =>
           prev && merged.some((c) => c.id === prev) ? prev : null
         );
@@ -494,10 +503,9 @@ export default function App() {
         signature: getChatSyncSignature(newChat),
       });
       unpersistedChatIdsRef.current.add(newChat.id);
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, updated);
     } else {
-      try {
-        localStorage.setItem('lc_guest_chats', JSON.stringify(updated));
-      } catch {}
+      saveChatsToLocalCache('lc_guest_chats', updated);
     }
 
     return newChat;
@@ -523,15 +531,14 @@ export default function App() {
     }
 
     if (user) {
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, remaining);
       try {
         await deleteChatSession(user.uid, id);
       } catch (err) {
         console.warn('Could not delete chat from Firestore:', err);
       }
     } else {
-      try {
-        localStorage.setItem('lc_guest_chats', JSON.stringify(remaining));
-      } catch {}
+      saveChatsToLocalCache('lc_guest_chats', remaining);
     }
   };
 
@@ -546,6 +553,7 @@ export default function App() {
     setChats(updated);
 
     if (user) {
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, updated);
       pendingLocalChatsRef.current.set(id, {
         chat: updatedChat,
         updatedAt: Date.now(),
@@ -557,9 +565,7 @@ export default function App() {
         console.warn('Could not update pin state:', err);
       }
     } else {
-      try {
-        localStorage.setItem('lc_guest_chats', JSON.stringify(updated));
-      } catch {}
+      saveChatsToLocalCache('lc_guest_chats', updated);
     }
   };
 
@@ -574,6 +580,7 @@ export default function App() {
     setChats(updated);
 
     if (user) {
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, updated);
       pendingLocalChatsRef.current.set(id, {
         chat: updatedChat,
         updatedAt: Date.now(),
@@ -585,9 +592,7 @@ export default function App() {
         console.warn('Could not persist chat rename:', err);
       }
     } else {
-      try {
-        localStorage.setItem('lc_guest_chats', JSON.stringify(updated));
-      } catch {}
+      saveChatsToLocalCache('lc_guest_chats', updated);
     }
   };
 
@@ -624,12 +629,11 @@ export default function App() {
     setChats(next);
 
     if (!user) {
-      try {
-        localStorage.setItem('lc_guest_chats', JSON.stringify(next));
-      } catch {}
+      saveChatsToLocalCache('lc_guest_chats', next);
       return;
     }
 
+    saveChatsToLocalCache(`lc_user_chats_${user.uid}`, next);
     pendingLocalChatsRef.current.set(chatId, {
       chat: updatedChat,
       updatedAt: Date.now(),
@@ -638,6 +642,9 @@ export default function App() {
     try {
       await saveChatSession(user.uid, updatedChat, isNewRecord);
     } catch (err) {
+      if (isNewRecord) {
+        unpersistedChatIdsRef.current.add(chatId);
+      }
       console.warn('Could not persist chat update:', err);
     }
   };

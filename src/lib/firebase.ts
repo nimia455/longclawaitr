@@ -19,6 +19,8 @@ import {
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   Firestore,
   doc,
   getDoc,
@@ -42,21 +44,31 @@ const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string })
   .firestoreDatabaseId;
 
 function createFirestoreInstance(): Firestore {
-  try {
+  const tryInit = (withPersistentCache: boolean): Firestore => {
+    const settings = {
+      experimentalAutoDetectLongPolling: true,
+      ...(withPersistentCache
+        ? {
+            localCache: persistentLocalCache({
+              tabManager: persistentMultipleTabManager(),
+            }),
+          }
+        : {}),
+    };
     return firestoreDatabaseId
-      ? initializeFirestore(
-          app,
-          {
-            experimentalAutoDetectLongPolling: true,
-          },
-          firestoreDatabaseId
-        )
-      : initializeFirestore(app, {
-          experimentalAutoDetectLongPolling: true,
-        });
+      ? initializeFirestore(app, settings, firestoreDatabaseId)
+      : initializeFirestore(app, settings);
+  };
+
+  try {
+    return tryInit(true);
   } catch {
-    // Already initialized (e.g., module hot reload) — reuse existing instance
-    return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+    try {
+      return tryInit(false);
+    } catch {
+      // Already initialized (e.g., module hot reload) — reuse existing instance
+      return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+    }
   }
 }
 
@@ -222,6 +234,34 @@ export interface CustomSlashCommand {
   updatedAt?: any;
 }
 
+// Tracks chats confirmed to exist in Firestore and serializes per-chat writes so
+// rapid create -> stream finish -> auto-rename calls never race or overwrite each other.
+const persistedChatKeys = new Set<string>();
+const chatMutationQueues = new Map<string, Promise<void>>();
+
+function chatQueueKey(userId: string, chatId: string): string {
+  return `${userId}::${chatId}`;
+}
+
+function enqueueChatMutation(key: string, task: () => Promise<void>): Promise<void> {
+  const prev = chatMutationQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  const tracked = next.finally(() => {
+    if (chatMutationQueues.get(key) === tracked) {
+      chatMutationQueues.delete(key);
+    }
+  });
+  chatMutationQueues.set(key, tracked);
+  return next;
+}
+
+function utf8ByteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).length;
+  }
+  return str.length * 2;
+}
+
 // Firestore Real-time Chat Operations
 export function subscribeToUserChats(
   userId: string,
@@ -236,6 +276,7 @@ export function subscribeToUserChats(
       (snapshot) => {
         const list: ChatSession[] = [];
         snapshot.forEach((docSnap) => {
+          persistedChatKeys.add(chatQueueKey(userId, docSnap.id));
           list.push({ id: docSnap.id, ...(docSnap.data() as any) });
         });
         onUpdate(list);
@@ -270,104 +311,207 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
-function prepareMessagesForFirestore(rawMessages: ChatMessage[]): ChatMessage[] {
+function prepareMessagesForLimit(rawMessages: ChatMessage[], maxBytes: number): ChatMessage[] {
   const sliced = (rawMessages || []).slice(-1000).map((m) => stripUndefinedDeep(m));
-  const MAX_BYTES = 700_000;
 
-  let jsonSize = 0;
+  let byteSize = 0;
   try {
-    jsonSize = JSON.stringify(sliced).length;
+    byteSize = utf8ByteLength(JSON.stringify(sliced));
   } catch {
     return sliced;
   }
-  if (jsonSize <= MAX_BYTES) return sliced;
+  if (byteSize <= maxBytes) return sliced;
 
-  // Progressively trim oldest bulky inline image blobs so Firestore never fails the 1MB doc limit
+  // Progressively trim oldest bulky inline image blobs so storage limits are never breached
   const cloned = sliced.map((m) => ({
     ...m,
     ...(m.images ? { images: m.images.map((img) => ({ ...img })) } : {}),
     ...(m.generatedImage ? { generatedImage: { ...m.generatedImage } } : {}),
   }));
 
-  for (let i = 0; i < cloned.length && jsonSize > MAX_BYTES; i++) {
+  for (let i = 0; i < cloned.length && byteSize > maxBytes; i++) {
     const msg = cloned[i];
     if (msg.generatedImage?.dataUrl && msg.generatedImage?.url) {
       delete msg.generatedImage.dataUrl;
-      jsonSize = JSON.stringify(cloned).length;
+      byteSize = utf8ByteLength(JSON.stringify(cloned));
     }
-    if (jsonSize > MAX_BYTES && msg.images && msg.images.length > 0 && i < cloned.length - 1) {
+    if (byteSize > maxBytes && msg.images && msg.images.length > 0 && i < cloned.length - 1) {
       delete msg.images;
-      jsonSize = JSON.stringify(cloned).length;
+      byteSize = utf8ByteLength(JSON.stringify(cloned));
     }
   }
 
-  // Secondary trim: if oldest direct-dataUrl generated images (e.g. Cloudflare Workers AI) still push over 700KB,
-  // trim oldest ones first while keeping the newest message's image intact.
-  for (let i = 0; i < cloned.length - 1 && jsonSize > MAX_BYTES; i++) {
+  // Secondary trim: drop oldest inline generatedImage dataUrls while keeping newest intact
+  for (let i = 0; i < cloned.length - 1 && byteSize > maxBytes; i++) {
     const msg = cloned[i];
     if (msg.generatedImage?.dataUrl) {
       delete msg.generatedImage.dataUrl;
-      jsonSize = JSON.stringify(cloned).length;
+      byteSize = utf8ByteLength(JSON.stringify(cloned));
+    }
+  }
+
+  // Final guard: if even the newest message's inline dataUrl exceeds the limit, drop it
+  if (byteSize > maxBytes && cloned.length > 0) {
+    const last = cloned[cloned.length - 1];
+    if (last.generatedImage?.dataUrl) {
+      delete last.generatedImage.dataUrl;
+      byteSize = utf8ByteLength(JSON.stringify(cloned));
+    }
+    if (byteSize > maxBytes && last.images) {
+      delete last.images;
     }
   }
 
   return cloned;
 }
 
-export async function saveChatSession(userId: string, chat: ChatSession, isNew = false) {
-  const path = `users/${userId}/chats/${chat.id}`;
+function prepareMessagesForFirestore(rawMessages: ChatMessage[]): ChatMessage[] {
+  return prepareMessagesForLimit(rawMessages, 650_000);
+}
+
+/**
+ * Safely writes a chat list to localStorage without ever failing on QuotaExceededError
+ * caused by large inline image data URLs.
+ */
+export function saveChatsToLocalCache(storageKey: string, chats: ChatSession[]) {
+  if (typeof window === 'undefined') return;
+  const serializedChats = (chats || []).slice(0, 60).map((c) => ({
+    id: c.id,
+    userId: c.userId,
+    title: c.title,
+    mode: c.mode || 'chat',
+    depth: c.depth || 'mid',
+    pin: !!c.pin,
+    messages: prepareMessagesForLimit(c.messages || [], 250_000),
+    updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
+  }));
+
   try {
-    const docRef = doc(db, 'users', userId, 'chats', chat.id);
-    const safeMessages = prepareMessagesForFirestore(chat.messages || []);
-    const baseFields = {
-      title: (chat.title || 'Yeni sohbet').slice(0, 200),
-      mode: chat.mode || 'chat',
-      depth: chat.depth || 'mid',
-      pin: !!chat.pin,
-      messages: safeMessages,
-      updatedAt: serverTimestamp(),
-    };
+    localStorage.setItem(storageKey, JSON.stringify(serializedChats));
+    return;
+  } catch {
+    // Strip heavy inline dataUrls and retry so text conversations are ALWAYS preserved
+  }
 
-    if (isNew) {
-      await setDoc(docRef, {
-        id: chat.id,
-        userId,
-        ...baseFields,
-        createdAt: serverTimestamp(),
-      });
-      return;
-    }
+  try {
+    const compact = serializedChats.map((c) => ({
+      ...c,
+      messages: c.messages.map((m) => {
+        const next: ChatMessage = { ...m };
+        if (next.images) delete next.images;
+        if (next.generatedImage?.dataUrl) {
+          next.generatedImage = { ...next.generatedImage };
+          delete next.generatedImage.dataUrl;
+        }
+        return next;
+      }),
+    }));
+    localStorage.setItem(storageKey, JSON.stringify(compact));
+  } catch {
+    // Ignore if storage is disabled entirely
+  }
+}
 
+export function loadChatsFromLocalCache(storageKey: string): ChatSession[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveChatSession(userId: string, chat: ChatSession, isNew = false) {
+  const safeChatId = String(chat.id || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (!safeChatId) {
+    throw new Error('Invalid chat id.');
+  }
+
+  const key = chatQueueKey(userId, safeChatId);
+  const path = `users/${userId}/chats/${safeChatId}`;
+
+  return enqueueChatMutation(key, async () => {
     try {
-      await updateDoc(docRef, baseFields);
-    } catch (updateErr: any) {
-      if (updateErr?.code === 'not-found' || updateErr?.code === 'permission-denied') {
-        const snap = await getDoc(docRef).catch(() => null);
-        if (!snap || !snap.exists()) {
+      const docRef = doc(db, 'users', userId, 'chats', safeChatId);
+      const safeMessages = prepareMessagesForFirestore(chat.messages || []);
+      const safeMode: 'chat' | 'sum' | 'write' =
+        chat.mode === 'sum' || chat.mode === 'write' ? chat.mode : 'chat';
+      const safeDepth: 'fast' | 'mid' | 'deep' =
+        chat.depth === 'fast' || chat.depth === 'deep' ? chat.depth : 'mid';
+      const baseFields = {
+        title: (chat.title || 'Yeni sohbet').slice(0, 200),
+        mode: safeMode,
+        depth: safeDepth,
+        pin: !!chat.pin,
+        messages: safeMessages,
+        updatedAt: serverTimestamp(),
+      };
+
+      const shouldCreate = isNew && !persistedChatKeys.has(key);
+
+      if (shouldCreate) {
+        try {
           await setDoc(docRef, {
-            id: chat.id,
+            id: safeChatId,
             userId,
             ...baseFields,
             createdAt: serverTimestamp(),
           });
+          persistedChatKeys.add(key);
           return;
+        } catch (createErr: any) {
+          // If the doc already existed (e.g. another tab or earlier retry created it), fall back to updateDoc
+          if (createErr?.code === 'permission-denied') {
+            await updateDoc(docRef, baseFields);
+            persistedChatKeys.add(key);
+            return;
+          }
+          throw createErr;
         }
       }
-      throw updateErr;
+
+      try {
+        await updateDoc(docRef, baseFields);
+        persistedChatKeys.add(key);
+      } catch (updateErr: any) {
+        if (updateErr?.code === 'not-found' || updateErr?.code === 'permission-denied') {
+          const snap = await getDoc(docRef).catch(() => null);
+          if (!snap || !snap.exists()) {
+            await setDoc(docRef, {
+              id: safeChatId,
+              userId,
+              ...baseFields,
+              createdAt: serverTimestamp(),
+            });
+            persistedChatKeys.add(key);
+            return;
+          }
+        }
+        throw updateErr;
+      }
+    } catch (error) {
+      handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
     }
-  } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
-  }
+  });
 }
 
 export async function deleteChatSession(userId: string, chatId: string) {
+  const key = chatQueueKey(userId, chatId);
   const path = `users/${userId}/chats/${chatId}`;
-  try {
-    const docRef = doc(db, 'users', userId, 'chats', chatId);
-    await deleteDoc(docRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  return enqueueChatMutation(key, async () => {
+    try {
+      const docRef = doc(db, 'users', userId, 'chats', chatId);
+      await deleteDoc(docRef);
+      persistedChatKeys.delete(key);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  });
 }
 
 // Firestore Real-time Custom Slash Command Operations
