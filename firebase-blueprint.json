@@ -49,6 +49,18 @@
           "type": "string",
           "maxLength": 500
         },
+        "activeChatId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activeChatTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

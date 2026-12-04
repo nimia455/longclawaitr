@@ -19,6 +19,7 @@ import {
   deleteUserProfileAndCommands,
   applyActionCode,
   syncUserProfile,
+  updateUserActiveChatPresence,
   saveChatsToLocalCache,
   loadChatsFromLocalCache,
 } from './lib/firebase';
@@ -397,6 +398,44 @@ export default function App() {
     };
   }, [user?.uid, user?.email, user?.emailVerified]);
 
+  // Sync currently open chat & live presence heartbeat so admins can inspect active conversations
+  const activePresenceChat = currentChatId ? chats.find((c) => c.id === currentChatId) || null : null;
+  const activePresenceChatId = view === 'chat' ? currentChatId : null;
+  const activePresenceChatTitle = view === 'chat' ? activePresenceChat?.title || '' : '';
+  const activePresenceMsgCount = view === 'chat' ? activePresenceChat?.messages?.length || 0 : 0;
+  const hasOwnProfileDoc = !!user && ownProfile?.id === user.uid;
+
+  useEffect(() => {
+    if (!user || !hasOwnProfileDoc) return;
+
+    const uid = user.uid;
+    const syncPresence = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void updateUserActiveChatPresence(uid, activePresenceChatId, activePresenceChatTitle);
+    };
+
+    const debounceTimer = window.setTimeout(syncPresence, 400);
+    const heartbeatTimer = window.setInterval(syncPresence, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncPresence();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearTimeout(debounceTimer);
+      window.clearInterval(heartbeatTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [
+    user?.uid,
+    hasOwnProfileDoc,
+    activePresenceChatId,
+    activePresenceChatTitle,
+    activePresenceMsgCount,
+  ]);
+
   // Real-time Firestore sync when user is authenticated
   useEffect(() => {
     if (!user) {
@@ -703,6 +742,12 @@ export default function App() {
   const handleSignOut = async () => {
     try {
       setControlPanelOpen(false);
+      if (user) {
+        await Promise.race([
+          updateUserActiveChatPresence(user.uid, null, ''),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
+        ]);
+      }
       await signOut(auth);
       setView('landing');
     } catch (err) {

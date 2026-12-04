@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { User } from 'firebase/auth';
 import {
+  Activity,
   ArrowLeft,
+  ArrowUpRight,
   Award,
   Ban,
   Check,
@@ -32,13 +34,14 @@ import {
   checkIsCurrentUserAdmin,
   deleteUserChatAsAdmin,
   fetchCoAdmins,
-  fetchUserChatsAsAdmin,
   grantCoAdmin,
   purgeAccountDataAsAdmin,
   revokeCoAdmin,
   savePlatformConfig,
   setAccountTermination,
   subscribeToAllUserAccounts,
+  subscribeToSingleUserChatAsAdmin,
+  subscribeToUserChatsAsAdmin,
   updateAccountAdminNote,
   updateAccountMedals,
 } from '../lib/firebase';
@@ -54,16 +57,28 @@ interface ControlPanelProps {
   onOpenAuth: (tab: 'in' | 'up') => void;
 }
 
-type PanelSection = 'accounts' | 'medals' | 'settings';
+type PanelSection = 'accounts' | 'live_chats' | 'medals' | 'settings';
 type AccountFilter = 'all' | 'active' | 'terminated' | 'with_medals' | 'maxed';
+type LiveChatFilter = 'all' | 'active_now' | 'open_chat';
 type InspectorTab = 'medals' | 'chats' | 'moderation';
 
+const ACTIVE_PRESENCE_WINDOW_MS = 150_000;
+
+function toMillis(ts: any): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts?.toMillis === 'function') return ts.toMillis();
+  if (typeof ts?.seconds === 'number') return ts.seconds * 1000;
+  return 0;
+}
+
+function isAccountActiveNow(acc: UserAccountRecord, nowMs: number): boolean {
+  const lastMs = toMillis(acc.lastActiveAt);
+  return lastMs > 0 && nowMs - lastMs <= ACTIVE_PRESENCE_WINDOW_MS;
+}
+
 function formatDateShort(ts: any, lang: Language): string {
-  if (!ts) return '—';
-  let ms = 0;
-  if (typeof ts === 'number') ms = ts;
-  else if (typeof ts?.toMillis === 'function') ms = ts.toMillis();
-  else if (typeof ts?.seconds === 'number') ms = ts.seconds * 1000;
+  const ms = toMillis(ts);
   if (!ms) return '—';
   try {
     return new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-US', {
@@ -76,6 +91,18 @@ function formatDateShort(ts: any, lang: Language): string {
   } catch {
     return '—';
   }
+}
+
+function formatRelativeTime(ts: any, nowMs: number, lang: Language): string {
+  const ms = toMillis(ts);
+  if (!ms) return lang === 'tr' ? 'Çevrimdışı' : 'Offline';
+  const diffSec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (diffSec < 45) return lang === 'tr' ? 'Şimdi' : 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return lang === 'tr' ? `${diffMin} dk önce` : `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return lang === 'tr' ? `${diffHr} sa önce` : `${diffHr}h ago`;
+  return formatDateShort(ts, lang);
 }
 
 export function ControlPanel({
@@ -109,7 +136,25 @@ export function ControlPanel({
   // Co-admin list (primary admin only)
   const [coAdmins, setCoAdmins] = useState<AdminRecord[]>([]);
 
-  // Older chats viewer
+  // Live presence clock (ticks every 15s for accurate "Active now" indicators)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Current Chats live monitor state
+  const [liveSearch, setLiveSearch] = useState('');
+  const [liveFilter, setLiveFilter] = useState<LiveChatFilter>('all');
+  const [selectedLiveAccountId, setSelectedLiveAccountId] = useState<string | null>(null);
+  const [liveChat, setLiveChat] = useState<ChatSession | null>(null);
+  const [liveChatMode, setLiveChatMode] = useState<'current' | 'recent' | 'none'>('none');
+  const [liveChatLoading, setLiveChatLoading] = useState(false);
+  const [liveChatError, setLiveChatError] = useState<string | null>(null);
+  const liveTranscriptEndRef = useRef<HTMLDivElement | null>(null);
+  const prevLiveMsgCountRef = useRef<number>(0);
+
+  // Older & live chats viewer (Accounts -> Chats tab)
   const [selectedChats, setSelectedChats] = useState<ChatSession[]>([]);
   const [chatsLoading, setChatsLoading] = useState(false);
   const [chatsError, setChatsError] = useState<string | null>(null);
@@ -235,26 +280,145 @@ export function ControlPanel({
     setChatSearch('');
   }, [selectedAccount?.id]);
 
-  // Load older chats whenever inspecting an account's Chats tab
-  const loadAccountChats = useCallback(async (uid: string) => {
+  // Subscribe to all chats in real time whenever inspecting an account's Chats tab
+  useEffect(() => {
+    if (!adminStatus.isAdmin || !selectedAccount || section !== 'accounts' || inspectorTab !== 'chats') {
+      return;
+    }
     setChatsLoading(true);
     setChatsError(null);
-    try {
-      const list = await fetchUserChatsAsAdmin(uid);
-      setSelectedChats(list);
-      setActiveChatId((prev) => (prev && list.some((c) => c.id === prev) ? prev : list[0]?.id || null));
-    } catch (err: any) {
-      setChatsError(err?.message || 'Failed to load chats.');
-      setSelectedChats([]);
-    } finally {
-      setChatsLoading(false);
-    }
-  }, []);
+    const unsub = subscribeToUserChatsAsAdmin(
+      selectedAccount.id,
+      (list) => {
+        setSelectedChats(list);
+        setChatsLoading(false);
+        setActiveChatId((prev) => {
+          if (prev && list.some((c) => c.id === prev)) return prev;
+          if (selectedAccount.activeChatId && list.some((c) => c.id === selectedAccount.activeChatId)) {
+            return selectedAccount.activeChatId;
+          }
+          return list[0]?.id || null;
+        });
+      },
+      (err) => {
+        setChatsLoading(false);
+        setChatsError(err?.message || 'Failed to load chats.');
+        setSelectedChats([]);
+      }
+    );
+    return () => unsub();
+  }, [adminStatus.isAdmin, selectedAccount?.id, section, inspectorTab]);
 
+  // Sorted accounts for Current Chats live monitor (most recently active first)
+  const liveAccountsSorted = useMemo(() => {
+    const q = liveSearch.trim().toLowerCase();
+    return [...accounts]
+      .sort((a, b) => {
+        const aLive = isAccountActiveNow(a, nowMs) ? 1 : 0;
+        const bLive = isAccountActiveNow(b, nowMs) ? 1 : 0;
+        if (aLive !== bLive) return bLive - aLive;
+        const aHasChat = a.activeChatId ? 1 : 0;
+        const bHasChat = b.activeChatId ? 1 : 0;
+        if (aHasChat !== bHasChat) return bHasChat - aHasChat;
+        const aMs = Math.max(toMillis(a.lastActiveAt), toMillis(a.updatedAt));
+        const bMs = Math.max(toMillis(b.lastActiveAt), toMillis(b.updatedAt));
+        return bMs - aMs;
+      })
+      .filter((acc) => {
+        if (liveFilter === 'active_now' && !isAccountActiveNow(acc, nowMs)) return false;
+        if (liveFilter === 'open_chat' && !acc.activeChatId) return false;
+        if (!q) return true;
+        return (
+          (acc.displayName || '').toLowerCase().includes(q) ||
+          (acc.email || '').toLowerCase().includes(q) ||
+          (acc.activeChatTitle || '').toLowerCase().includes(q) ||
+          acc.id.toLowerCase().includes(q)
+        );
+      });
+  }, [accounts, liveSearch, liveFilter, nowMs]);
+
+  // Keep a valid default selection in the Current Chats monitor
   useEffect(() => {
-    if (!adminStatus.isAdmin || !selectedAccount || inspectorTab !== 'chats') return;
-    void loadAccountChats(selectedAccount.id);
-  }, [adminStatus.isAdmin, selectedAccount?.id, inspectorTab, loadAccountChats]);
+    if (liveAccountsSorted.length === 0) {
+      setSelectedLiveAccountId(null);
+      return;
+    }
+    setSelectedLiveAccountId((prev) => {
+      if (prev && liveAccountsSorted.some((a) => a.id === prev)) return prev;
+      return liveAccountsSorted[0].id;
+    });
+  }, [liveAccountsSorted]);
+
+  const selectedLiveAccount = useMemo(
+    () => accounts.find((a) => a.id === selectedLiveAccountId) || null,
+    [accounts, selectedLiveAccountId]
+  );
+
+  // Real-time stream of the selected user's currently open chat (or fallback to most recent chat)
+  useEffect(() => {
+    if (!adminStatus.isAdmin || section !== 'live_chats' || !selectedLiveAccount) {
+      setLiveChat(null);
+      setLiveChatMode('none');
+      setLiveChatLoading(false);
+      setLiveChatError(null);
+      return;
+    }
+
+    setLiveChatLoading(true);
+    setLiveChatError(null);
+    prevLiveMsgCountRef.current = 0;
+
+    if (selectedLiveAccount.activeChatId) {
+      const unsub = subscribeToSingleUserChatAsAdmin(
+        selectedLiveAccount.id,
+        selectedLiveAccount.activeChatId,
+        (chat) => {
+          setLiveChatLoading(false);
+          setLiveChat(chat);
+          setLiveChatMode(chat ? 'current' : 'none');
+        },
+        (err) => {
+          setLiveChatLoading(false);
+          setLiveChatError(err.message);
+          setLiveChat(null);
+          setLiveChatMode('none');
+        }
+      );
+      return () => unsub();
+    }
+
+    // No active chat open right now — stream their most recent chat as fallback context
+    const unsub = subscribeToUserChatsAsAdmin(
+      selectedLiveAccount.id,
+      (list) => {
+        setLiveChatLoading(false);
+        if (list.length > 0) {
+          setLiveChat(list[0]);
+          setLiveChatMode('recent');
+        } else {
+          setLiveChat(null);
+          setLiveChatMode('none');
+        }
+      },
+      (err) => {
+        setLiveChatLoading(false);
+        setLiveChatError(err.message);
+        setLiveChat(null);
+        setLiveChatMode('none');
+      }
+    );
+    return () => unsub();
+  }, [adminStatus.isAdmin, section, selectedLiveAccount?.id, selectedLiveAccount?.activeChatId]);
+
+  // Auto-scroll live transcript when new messages arrive
+  const liveMessageCount = Array.isArray(liveChat?.messages) ? liveChat.messages.length : 0;
+  useEffect(() => {
+    if (section !== 'live_chats') return;
+    if (liveMessageCount > prevLiveMsgCountRef.current) {
+      liveTranscriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+    prevLiveMsgCountRef.current = liveMessageCount;
+  }, [section, liveChat?.id, liveMessageCount]);
 
   // Filtered account list
   const filteredAccounts = useMemo(() => {
@@ -293,8 +457,10 @@ export function ControlPanel({
     const terminated = accounts.filter((a) => a.terminated).length;
     const totalMedals = accounts.reduce((sum, a) => sum + a.medals.length, 0);
     const maxedAccounts = accounts.filter((a) => a.medals.length === 10).length;
-    return { total, terminated, totalMedals, maxedAccounts };
-  }, [accounts]);
+    const activeNow = accounts.filter((a) => isAccountActiveNow(a, nowMs)).length;
+    const withOpenChat = accounts.filter((a) => !!a.activeChatId).length;
+    return { total, terminated, totalMedals, maxedAccounts, activeNow, withOpenChat };
+  }, [accounts, nowMs]);
 
   // Handlers
   const handleToggleMedal = async (account: UserAccountRecord, medalId: MedalId) => {
@@ -417,13 +583,15 @@ export function ControlPanel({
     }
   };
 
-  const handleDeleteSingleChat = async (chatId: string) => {
-    if (!selectedAccount) return;
+  const handleDeleteSingleChat = async (chatId: string, targetUid?: string) => {
+    const uid = targetUid || selectedAccount?.id;
+    if (!uid) return;
     setDeletingChatId(chatId);
     try {
-      await deleteUserChatAsAdmin(selectedAccount.id, chatId);
+      await deleteUserChatAsAdmin(uid, chatId);
       setSelectedChats((prev) => prev.filter((c) => c.id !== chatId));
       if (activeChatId === chatId) setActiveChatId(null);
+      if (liveChat?.id === chatId) setLiveChat(null);
       showToast(tr ? 'Sohbet kaydı silindi.' : 'Chat record deleted.');
     } catch {
       showToast(tr ? 'Sohbet silinemedi.' : 'Could not delete chat.', 'danger');
@@ -582,10 +750,14 @@ export function ControlPanel({
             /
           </span>
           <span className="text-sm text-[var(--mut)] truncate">
-            {section === 'accounts'
+            {section === 'live_chats'
+              ? tr
+                ? 'Anlık Sohbetler'
+                : 'Current Chats'
+              : section === 'accounts'
               ? tr
                 ? 'Hesaplar & Sohbetler'
-                : 'Accounts & Older Chats'
+                : 'Accounts & Chats'
               : section === 'medals'
               ? tr
                 ? '10 Madalya Kataloğu'
@@ -618,6 +790,30 @@ export function ControlPanel({
           <nav className="flex md:flex-col gap-1 min-w-max md:min-w-0 flex-1">
             <button
               type="button"
+              onClick={() => setSection('live_chats')}
+              className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                section === 'live_chats'
+                  ? 'bg-[var(--card)] text-[var(--tx)] border border-[var(--bd)]'
+                  : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]/60 border border-transparent'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Activity className="w-4 h-4 shrink-0" />
+                <span>{tr ? 'Anlık Sohbetler' : 'Current Chats'}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--mut)]">
+                {stats.activeNow > 0 && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{stats.withOpenChat}</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSection('accounts')}
               className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                 section === 'accounts'
@@ -629,7 +825,7 @@ export function ControlPanel({
                 <Users className="w-4 h-4 shrink-0" />
                 <span>{tr ? 'Hesaplar' : 'Accounts'}</span>
               </span>
-              <span className="font-mono text-xs tabular-nums text-[var(--mut)]">{stats.total}</span>
+              <span className="text-xs tabular-nums text-[var(--mut)]">{stats.total}</span>
             </button>
 
             <button
@@ -645,7 +841,7 @@ export function ControlPanel({
                 <Award className="w-4 h-4 shrink-0" />
                 <span>{tr ? 'Madalyalar' : 'Medals'}</span>
               </span>
-              <span className="font-mono text-xs tabular-nums text-[var(--mut)]">10</span>
+              <span className="text-xs tabular-nums text-[var(--mut)]">10</span>
             </button>
 
             <button
@@ -661,27 +857,36 @@ export function ControlPanel({
                 <SlidersHorizontal className="w-4 h-4 shrink-0" />
                 <span>{tr ? 'Platform Ayarları' : 'Platform Settings'}</span>
               </span>
-              <span className="font-mono text-xs tabular-nums text-[var(--mut)]">5</span>
+              <span className="text-xs tabular-nums text-[var(--mut)]">5</span>
             </button>
           </nav>
 
           {/* Compact Desktop Summary Ledger */}
           <div className="hidden md:block pt-4 mt-auto border-t border-[var(--bd)] space-y-2.5 text-xs">
             <div className="flex items-center justify-between text-[var(--mut)]">
+              <span>{tr ? 'Şu An Aktif' : 'Active Now'}</span>
+              <span className="inline-flex items-center gap-1.5 tabular-nums text-emerald-600 dark:text-emerald-400 font-medium">
+                {stats.activeNow > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                )}
+                <span>{stats.activeNow}</span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Toplam Hesap' : 'Total Accounts'}</span>
-              <span className="font-mono tabular-nums text-[var(--tx)] font-medium">{stats.total}</span>
+              <span className="tabular-nums text-[var(--tx)] font-medium">{stats.total}</span>
             </div>
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Verilen Madalya' : 'Medals Awarded'}</span>
-              <span className="font-mono tabular-nums text-[var(--tx)] font-medium">{stats.totalMedals}</span>
+              <span className="tabular-nums text-[var(--tx)] font-medium">{stats.totalMedals}</span>
             </div>
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? '10/10 Madalyalı' : '10/10 Full Medal'}</span>
-              <span className="font-mono tabular-nums text-[var(--tx)] font-medium">{stats.maxedAccounts}</span>
+              <span className="tabular-nums text-[var(--tx)] font-medium">{stats.maxedAccounts}</span>
             </div>
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Sonlandırılan' : 'Terminated'}</span>
-              <span className="font-mono tabular-nums text-red-600 dark:text-red-400 font-medium">
+              <span className="tabular-nums text-red-600 dark:text-red-400 font-medium">
                 {stats.terminated}
               </span>
             </div>
@@ -838,15 +1043,24 @@ export function ControlPanel({
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--mut)]">
                             <span>{selectedAccount.email || '—'}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">{selectedAccount.id}</span>
+                            <span className="tabular-nums">{selectedAccount.id}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
+                            <span className="tabular-nums">
                               {selectedAccount.medals.length}/10 {tr ? 'madalya' : 'medals'}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>
                               {tr ? 'Son güncelleme:' : 'Updated:'} {formatDateShort(selectedAccount.updatedAt, lang)}
                             </span>
+                            {selectedAccount.activeChatId && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                  {tr ? 'Açık sohbet:' : 'Open chat:'}{' '}
+                                  {selectedAccount.activeChatTitle || selectedAccount.activeChatId}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -877,7 +1091,10 @@ export function ControlPanel({
                           }`}
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
-                          <span>{tr ? 'Eski Sohbetler' : 'Older Chats'}</span>
+                          <span>{tr ? 'Sohbetler' : 'Chats'}</span>
+                          {selectedAccount.activeChatId && isAccountActiveNow(selectedAccount, nowMs) && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                          )}
                         </button>
                         <button
                           type="button"
@@ -988,7 +1205,7 @@ export function ControlPanel({
                         </div>
                       )}
 
-                      {/* TAB 2: OLDER CHATS VIEWER */}
+                      {/* TAB 2: LIVE & OLDER CHATS VIEWER */}
                       {inspectorTab === 'chats' && (
                         <div className="h-full min-h-[420px] flex flex-col gap-4">
                           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -998,23 +1215,32 @@ export function ControlPanel({
                                 type="text"
                                 value={chatSearch}
                                 onChange={(e) => setChatSearch(e.target.value)}
-                                placeholder={tr ? 'Sohbetlerde ara…' : 'Search older chats…'}
+                                placeholder={tr ? 'Sohbetlerde ara…' : 'Search chats…'}
                                 className="well-3d w-full pl-9 pr-3 py-2 rounded-xl text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
                               />
                             </div>
                             <div className="flex items-center gap-3 text-xs text-[var(--mut)]">
-                              <span className="font-mono tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                                <span>{tr ? 'Canlı' : 'Live'}</span>
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">
                                 {selectedChats.length} {tr ? 'sohbet' : 'chats'}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => loadAccountChats(selectedAccount.id)}
-                                disabled={chatsLoading}
-                                className="btn-3d-soft inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
-                              >
-                                <RefreshCw className={`w-3.5 h-3.5 ${chatsLoading ? 'animate-spin' : ''}`} />
-                                <span>{tr ? 'Yenile' : 'Refresh'}</span>
-                              </button>
+                              {selectedAccount.activeChatId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedLiveAccountId(selectedAccount.id);
+                                    setSection('live_chats');
+                                  }}
+                                  className="btn-3d-soft inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
+                                >
+                                  <Activity className="w-3.5 h-3.5" />
+                                  <span>{tr ? 'Anlık Sohbeti İzle' : 'Watch Current Chat'}</span>
+                                </button>
+                              )}
                             </div>
                           </div>
 
@@ -1031,8 +1257,8 @@ export function ControlPanel({
                           ) : filteredChats.length === 0 ? (
                             <div className="p-10 text-center rounded-xl border border-[var(--bd)] text-sm text-[var(--mut)]">
                               {tr
-                                ? 'Bu hesap için kayıtlı eski sohbet bulunamadı.'
-                                : 'No older chats found for this account.'}
+                                ? 'Bu hesap için kayıtlı sohbet bulunamadı.'
+                                : 'No chats found for this account.'}
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1 min-h-0">
@@ -1040,6 +1266,7 @@ export function ControlPanel({
                               <div className="xl:col-span-5 border border-[var(--bd)] rounded-xl bg-[var(--card)] overflow-y-auto max-h-[520px] divide-y divide-[var(--bd)]">
                                 {filteredChats.map((chat) => {
                                   const selected = chat.id === activeChat?.id;
+                                  const isCurrentOpen = selectedAccount.activeChatId === chat.id;
                                   const msgCount = Array.isArray(chat.messages) ? chat.messages.length : 0;
                                   return (
                                     <div
@@ -1053,11 +1280,27 @@ export function ControlPanel({
                                         onClick={() => setActiveChatId(chat.id)}
                                         className="flex-1 min-w-0 text-left"
                                       >
-                                        <p className="text-sm font-medium text-[var(--tx)] truncate">
-                                          {chat.title || (tr ? 'Adsız Sohbet' : 'Untitled Chat')}
-                                        </p>
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          {isCurrentOpen && (
+                                            <span
+                                              className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 animate-pulse"
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                          <p className="text-sm font-medium text-[var(--tx)] truncate">
+                                            {chat.title || (tr ? 'Adsız Sohbet' : 'Untitled Chat')}
+                                          </p>
+                                        </div>
                                         <div className="flex items-center gap-1.5 text-xs text-[var(--mut)] mt-1">
-                                          <span className="font-mono tabular-nums">
+                                          {isCurrentOpen && (
+                                            <>
+                                              <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
+                                                {tr ? 'Şu an açık' : 'Current'}
+                                              </span>
+                                              <span aria-hidden="true">·</span>
+                                            </>
+                                          )}
+                                          <span className="tabular-nums">
                                             {msgCount} {tr ? 'mesaj' : 'msgs'}
                                           </span>
                                           <span aria-hidden="true">·</span>
@@ -1090,10 +1333,18 @@ export function ControlPanel({
                                   <>
                                     <div className="px-4 py-3 border-b border-[var(--bd)] flex items-center justify-between gap-3 shrink-0">
                                       <div className="min-w-0">
-                                        <h3 className="text-sm font-semibold text-[var(--tx)] truncate">
-                                          {activeChat.title}
-                                        </h3>
-                                        <p className="text-xs text-[var(--mut)] font-mono tabular-nums mt-0.5">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <h3 className="text-sm font-semibold text-[var(--tx)] truncate">
+                                            {activeChat.title}
+                                          </h3>
+                                          {selectedAccount.activeChatId === activeChat.id && (
+                                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                                              <span>{tr ? 'Şu an açık' : 'Current'}</span>
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-xs text-[var(--mut)] tabular-nums mt-0.5">
                                           {activeChat.id} · {(activeChat.messages || []).length}{' '}
                                           {tr ? 'mesaj' : 'messages'}
                                         </p>
@@ -1367,6 +1618,324 @@ export function ControlPanel({
                               </div>
                             )}
                           </section>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 1B: CURRENT CHATS LIVE MONITOR */}
+          {section === 'live_chats' && (
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+              {/* Left Column: Live User Roster */}
+              <div className="lg:w-[370px] xl:w-[400px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--bd)] flex flex-col min-h-[240px] max-h-[42vh] lg:max-h-none">
+                <div className="p-4 border-b border-[var(--bd)] space-y-3">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[var(--mut)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={liveSearch}
+                      onChange={(e) => setLiveSearch(e.target.value)}
+                      placeholder={tr ? 'Kullanıcı veya sohbet başlığı ara…' : 'Search user or open chat title…'}
+                      className="well-3d w-full pl-9 pr-3 py-2 rounded-xl text-sm text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surf)] border border-[var(--bd)] overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'all', label: tr ? 'Tümü' : 'All' },
+                        { id: 'active_now', label: tr ? 'Şu An Aktif' : 'Active Now' },
+                        { id: 'open_chat', label: tr ? 'Açık Sohbeti Olan' : 'Open Chat' },
+                      ] as { id: LiveChatFilter; label: string }[]
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setLiveFilter(f.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          liveFilter === f.id
+                            ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
+                            : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto divide-y divide-[var(--bd)]">
+                  {accountsLoading ? (
+                    <div className="p-4 space-y-3">
+                      {[1, 2, 3, 4].map((n) => (
+                        <div key={n} className="h-16 rounded-xl bg-[var(--surf)] animate-pulse" />
+                      ))}
+                    </div>
+                  ) : liveAccountsSorted.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-[var(--mut)]">
+                      {tr
+                        ? 'Bu filtrede kullanıcı bulunamadı.'
+                        : 'No users match the current filter.'}
+                    </div>
+                  ) : (
+                    liveAccountsSorted.map((acc) => {
+                      const isSelected = acc.id === selectedLiveAccount?.id;
+                      const isOnline = isAccountActiveNow(acc, nowMs);
+                      const initial = (acc.displayName || acc.email || 'U')[0].toUpperCase();
+                      const chatLabel = acc.activeChatId
+                        ? acc.activeChatTitle || (tr ? 'Yeni sohbet' : 'New chat')
+                        : tr
+                        ? 'Ana ekran / Boşta'
+                        : 'Home / Idle';
+
+                      return (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          onClick={() => setSelectedLiveAccountId(acc.id)}
+                          className={`w-full text-left px-4 py-3.5 flex items-center gap-3 transition-colors ${
+                            isSelected ? 'bg-[var(--surf)]' : 'hover:bg-[var(--surf)]/50'
+                          }`}
+                        >
+                          <div className="relative shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-[var(--card)] border border-[var(--bd)] flex items-center justify-center text-xs font-semibold text-[var(--tx)] overflow-hidden">
+                              {acc.photoURL ? (
+                                <img
+                                  src={acc.photoURL}
+                                  alt={acc.displayName || acc.email}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                initial
+                              )}
+                            </div>
+                            {isOnline && (
+                              <span
+                                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg)]"
+                                aria-label={tr ? 'Şu an aktif' : 'Active now'}
+                              />
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-sm font-medium text-[var(--tx)] truncate">
+                                  {acc.displayName || acc.email || acc.id}
+                                </span>
+                                <MedalIconsRow medals={acc.medals} lang={lang} size="xs" maxVisible={3} />
+                              </div>
+                              <span
+                                className={`text-xs tabular-nums shrink-0 ${
+                                  isOnline
+                                    ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                    : 'text-[var(--mut)]'
+                                }`}
+                              >
+                                {isOnline
+                                  ? tr
+                                    ? 'Aktif'
+                                    : 'Live'
+                                  : formatRelativeTime(acc.lastActiveAt || acc.updatedAt, nowMs, lang)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-[var(--mut)] mt-0.5 truncate">
+                              <MessageSquare className="w-3 h-3 shrink-0" />
+                              <span
+                                className={`truncate ${
+                                  acc.activeChatId ? 'text-[var(--tx)]' : 'text-[var(--mut)]'
+                                }`}
+                              >
+                                {chatLabel}
+                              </span>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[var(--mut)] shrink-0" />
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Real-Time Current Chat Stream */}
+              <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[var(--bg)]">
+                {!selectedLiveAccount ? (
+                  <div className="flex-1 flex items-center justify-center p-8 text-sm text-[var(--mut)]">
+                    {tr
+                      ? 'Anlık sohbetini izlemek için soldan bir kullanıcı seç.'
+                      : 'Select a user from the left to view their current chat in real time.'}
+                  </div>
+                ) : (
+                  <>
+                    {/* Header */}
+                    <div className="px-5 sm:px-7 py-4 border-b border-[var(--bd)] bg-[var(--card)] flex flex-wrap items-center justify-between gap-4 shrink-0">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h1 className="text-base font-semibold tracking-tight text-[var(--tx)] truncate">
+                            {selectedLiveAccount.displayName || selectedLiveAccount.email || selectedLiveAccount.id}
+                          </h1>
+                          <MedalIconsRow medals={selectedLiveAccount.medals} lang={lang} size="sm" />
+                          {isAccountActiveNow(selectedLiveAccount, nowMs) ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+                              <span>{tr ? 'Şu an aktif' : 'Active now'}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-[var(--mut)]">
+                              · {tr ? 'Son görülme:' : 'Last seen:'}{' '}
+                              {formatRelativeTime(
+                                selectedLiveAccount.lastActiveAt || selectedLiveAccount.updatedAt,
+                                nowMs,
+                                lang
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--mut)]">
+                          <span className="text-[var(--tx)] font-medium truncate max-w-[320px]">
+                            {liveChat?.title ||
+                              selectedLiveAccount.activeChatTitle ||
+                              (tr ? 'Açık sohbet yok' : 'No open chat')}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {liveChatMode === 'current'
+                              ? tr
+                                ? 'Şu anki canlı sohbet'
+                                : 'Current live chat'
+                              : liveChatMode === 'recent'
+                              ? tr
+                                ? 'Ana ekranda · Son sohbeti gösteriliyor'
+                                : 'Idle on home · Showing most recent chat'
+                              : selectedLiveAccount.activeChatId
+                              ? tr
+                                ? 'Yeni taslak sohbet (henüz mesaj yok)'
+                                : 'Draft chat opened (awaiting first message)'
+                              : tr
+                              ? 'Henüz sohbet yok'
+                              : 'No chat history'}
+                          </span>
+                          {liveChat && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">
+                                {(liveChat.messages || []).length} {tr ? 'mesaj' : 'messages'}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{liveChat.depth || 'mid'}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAccountId(selectedLiveAccount.id);
+                            setInspectorTab('chats');
+                            setSection('accounts');
+                          }}
+                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0"
+                        >
+                          <span>{tr ? 'Hesabı Aç' : 'Open Account'}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                        {liveChat && (
+                          <button
+                            type="button"
+                            disabled={deletingChatId === liveChat.id}
+                            onClick={() => handleDeleteSingleChat(liveChat.id, selectedLiveAccount.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors whitespace-nowrap shrink-0"
+                            title={tr ? 'Sohbeti sil' : 'Delete chat'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{tr ? 'Sohbeti Sil' : 'Delete'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Live Transcript Body */}
+                    <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7">
+                      {liveChatLoading ? (
+                        <div className="max-w-3xl mx-auto space-y-4">
+                          {[1, 2, 3].map((n) => (
+                            <div key={n} className="h-20 rounded-xl bg-[var(--surf)] animate-pulse" />
+                          ))}
+                        </div>
+                      ) : liveChatError ? (
+                        <div className="max-w-3xl mx-auto p-4 rounded-xl border border-red-500/30 text-sm text-red-600 dark:text-red-400">
+                          {liveChatError}
+                        </div>
+                      ) : !liveChat ? (
+                        <div className="max-w-xl mx-auto my-12 p-8 rounded-2xl border border-[var(--bd)] bg-[var(--card)] text-center space-y-2">
+                          <MessageSquare className="w-6 h-6 text-[var(--mut)] mx-auto" />
+                          <p className="text-sm font-medium text-[var(--tx)]">
+                            {selectedLiveAccount.activeChatId
+                              ? tr
+                                ? 'Kullanıcı yeni bir sohbet açtı — ilk mesaj bekleniyor'
+                                : 'User opened a new chat — awaiting first message'
+                              : tr
+                              ? 'Bu kullanıcı için aktif veya kayıtlı sohbet yok'
+                              : 'No active or saved chat for this user yet'}
+                          </p>
+                          <p className="text-xs text-[var(--mut)] leading-relaxed">
+                            {tr
+                              ? 'Kullanıcı mesaj gönderdiğinde konuşma burada anlık olarak otomatik akacaktır.'
+                              : 'As soon as the user sends a message, the conversation will stream here automatically.'}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="max-w-3xl mx-auto space-y-4">
+                          {(liveChat.messages || []).length === 0 ? (
+                            <p className="text-xs text-[var(--mut)] text-center py-8">
+                              {tr ? 'Bu sohbette henüz mesaj yok.' : 'No messages in this conversation yet.'}
+                            </p>
+                          ) : (
+                            (liveChat.messages || []).map((msg, idx) => (
+                              <div
+                                key={msg.id || idx}
+                                className={`p-4 rounded-2xl border space-y-2 ${
+                                  msg.role === 'user'
+                                    ? 'bg-[var(--surf)] border-[var(--bd)]'
+                                    : 'bg-[var(--card)] border-[var(--bd)]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs text-[var(--mut)]">
+                                  <span className="font-semibold text-[var(--tx)]">
+                                    {msg.role === 'user'
+                                      ? selectedLiveAccount.displayName || (tr ? 'Kullanıcı' : 'User')
+                                      : 'Longclaw'}
+                                  </span>
+                                  <span className="tabular-nums">
+                                    {msg.modelId ? `${msg.modelId} · ` : ''}
+                                    {msg.createdAt ? formatDateShort(msg.createdAt, lang) : `#${idx + 1}`}
+                                  </span>
+                                </div>
+                                <div className="text-sm text-[var(--tx)] whitespace-pre-wrap break-words leading-relaxed">
+                                  {msg.content || (tr ? '(Boş içerik)' : '(Empty content)')}
+                                </div>
+                                {msg.generatedImage?.prompt && (
+                                  <p className="text-xs text-[var(--mut)] italic">
+                                    [{tr ? 'Üretilen görsel' : 'Generated image'}: {msg.generatedImage.prompt}]
+                                  </p>
+                                )}
+                                {Array.isArray(msg.images) && msg.images.length > 0 && (
+                                  <p className="text-xs text-[var(--mut)]">
+                                    [{msg.images.length} {tr ? 'ekli görsel' : 'attached image(s)'}]
+                                  </p>
+                                )}
+                              </div>
+                            ))
+                          )}
+                          <div ref={liveTranscriptEndRef} />
                         </div>
                       )}
                     </div>

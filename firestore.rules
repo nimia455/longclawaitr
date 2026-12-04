@@ -71,6 +71,9 @@ service cloud.firestore {
           'terminatedReason',
           'terminatedAt',
           'adminNote',
+          'activeChatId',
+          'activeChatTitle',
+          'lastActiveAt',
           'createdAt',
           'updatedAt'
         ])
@@ -85,6 +88,9 @@ service cloud.firestore {
         && (!('terminatedReason' in data) || (data.terminatedReason is string && data.terminatedReason.size() <= 300))
         && (!('terminatedAt' in data) || data.terminatedAt == null || data.terminatedAt is timestamp)
         && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
+        && (!('activeChatId' in data) || (data.activeChatId is string && (data.activeChatId == '' || isValidId(data.activeChatId))))
+        && (!('activeChatTitle' in data) || (data.activeChatTitle is string && data.activeChatTitle.size() <= 200))
+        && (!('lastActiveAt' in data) || data.lastActiveAt == null || data.lastActiveAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -194,6 +200,9 @@ service cloud.firestore {
         && (
           // Action: Owner profile sync
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'phoneNumber', 'emailVerified', 'updatedAt']))
+          ||
+          // Action: Owner active-chat presence heartbeat
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['activeChatId', 'activeChatTitle', 'lastActiveAt', 'updatedAt']) && incoming().lastActiveAt == request.time)
           ||
           // Action: Verified admin moderation (medals, termination, notes)
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['medals', 'terminated', 'terminatedReason', 'terminatedAt', 'adminNote', 'updatedAt']))

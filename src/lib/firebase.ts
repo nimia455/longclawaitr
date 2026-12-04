@@ -733,6 +733,9 @@ export interface UserAccountRecord {
   terminatedReason?: string;
   terminatedAt?: any;
   adminNote?: string;
+  activeChatId?: string;
+  activeChatTitle?: string;
+  lastActiveAt?: any;
   createdAt?: any;
   updatedAt?: any;
 }
@@ -782,6 +785,9 @@ function normalizeUserAccountRecord(id: string, raw: Record<string, any>): UserA
     terminatedReason: typeof raw.terminatedReason === 'string' ? raw.terminatedReason : '',
     terminatedAt: raw.terminatedAt ?? null,
     adminNote: typeof raw.adminNote === 'string' ? raw.adminNote : '',
+    activeChatId: typeof raw.activeChatId === 'string' ? raw.activeChatId : '',
+    activeChatTitle: typeof raw.activeChatTitle === 'string' ? raw.activeChatTitle : '',
+    lastActiveAt: raw.lastActiveAt ?? null,
     createdAt: raw.createdAt ?? null,
     updatedAt: raw.updatedAt ?? null,
   };
@@ -932,6 +938,32 @@ export function subscribeToAllUserAccounts(
   }
 }
 
+export async function updateUserActiveChatPresence(
+  userId: string,
+  activeChatId: string | null,
+  activeChatTitle = ''
+) {
+  if (!userId) return;
+  const rawId = typeof activeChatId === 'string' ? activeChatId.trim() : '';
+  const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawId) ? rawId : '';
+  const safeTitle = safeId ? (activeChatTitle || '').trim().slice(0, 200) : '';
+
+  try {
+    const pendingSync = pendingProfileSyncs.get(userId);
+    if (pendingSync) {
+      await pendingSync.catch(() => {});
+    }
+    await updateDoc(doc(db, 'users', userId), {
+      activeChatId: safeId,
+      activeChatTitle: safeTitle,
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-critical presence heartbeat: never interrupt user chatting when offline or signing out
+  }
+}
+
 export async function fetchUserChatsAsAdmin(targetUserId: string): Promise<ChatSession[]> {
   const path = `users/${targetUserId}/chats`;
   try {
@@ -941,6 +973,70 @@ export async function fetchUserChatsAsAdmin(targetUserId: string): Promise<ChatS
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
     return [];
+  }
+}
+
+export function subscribeToUserChatsAsAdmin(
+  targetUserId: string,
+  onUpdate: (chats: ChatSession[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${targetUserId}/chats`;
+  try {
+    const q = query(collection(db, 'users', targetUserId, 'chats'), orderBy('updatedAt', 'desc'));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list: ChatSession[] = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export function subscribeToSingleUserChatAsAdmin(
+  targetUserId: string,
+  chatId: string,
+  onUpdate: (chat: ChatSession | null) => void,
+  onError?: (err: Error) => void
+) {
+  const safeChatId = typeof chatId === 'string' ? chatId.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(safeChatId)) {
+    onUpdate(null);
+    return () => {};
+  }
+  const path = `users/${targetUserId}/chats/${safeChatId}`;
+  try {
+    return onSnapshot(
+      doc(db, 'users', targetUserId, 'chats', safeChatId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        onUpdate({ id: snap.id, ...(snap.data() as any) });
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return () => {};
   }
 }
 
