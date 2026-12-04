@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User profile document containing account metadata",
+      "description": "User profile document containing account metadata, awarded medals, and moderation status",
       "type": "object",
       "properties": {
         "id": {
@@ -28,6 +28,26 @@
         },
         "emailVerified": {
           "type": "boolean"
+        },
+        "medals": {
+          "type": "array",
+          "description": "Up to 10 allowlisted medal identifiers awarded by an administrator"
+        },
+        "terminated": {
+          "type": "boolean",
+          "description": "Whether the account has been terminated by an administrator"
+        },
+        "terminatedReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "terminatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
         },
         "createdAt": {
           "type": "string",
@@ -125,6 +145,82 @@
       },
       "required": ["id", "userId", "name", "prompt", "createdAt", "updatedAt"]
     },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global platform configuration controlled exclusively by verified administrators",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "allowGuestAccess": {
+          "type": "boolean"
+        },
+        "imageGenEnabled": {
+          "type": "boolean"
+        },
+        "imageCooldownSeconds": {
+          "type": "number"
+        },
+        "defaultDepth": {
+          "type": "string",
+          "enum": ["fast", "mid", "deep"]
+        },
+        "maxMessageChars": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "maintenanceMode",
+        "announcementEnabled",
+        "allowGuestAccess",
+        "imageGenEnabled",
+        "imageCooldownSeconds",
+        "defaultDepth",
+        "maxMessageChars",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized co-administrator registry document keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
     "TestConnection": {
       "title": "TestConnection",
       "description": "Smoke test connection health verification document",
@@ -139,15 +235,23 @@
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "Stores user profiles with owner-only access"
+      "description": "Stores user profiles with owner and verified administrator access"
     },
     "/users/{userId}/chats/{chatId}": {
       "schema": "ChatSession",
-      "description": "Stores conversation sessions for a specific user"
+      "description": "Stores conversation sessions for a specific user (readable/deletable by verified administrators)"
     },
     "/users/{userId}/commands/{commandId}": {
       "schema": "SlashCommand",
       "description": "Stores custom slash commands created by a specific user"
+    },
+    "/platform/{configId}": {
+      "schema": "PlatformConfig",
+      "description": "Stores non-PII global platform settings at /platform/config (public get, admin-only write)"
+    },
+    "/admins/{adminId}": {
+      "schema": "AdminRecord",
+      "description": "Stores delegated administrator UIDs managed strictly by the primary verified administrator"
     },
     "/test/{docId}": {
       "schema": "TestConnection",

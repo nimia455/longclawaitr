@@ -7,7 +7,13 @@ import {
   auth,
   ChatSession,
   ChatMessage,
+  DEFAULT_PLATFORM_CONFIG,
+  PlatformConfig,
+  UserAccountRecord,
   subscribeToUserChats,
+  subscribeToOwnUserProfile,
+  subscribeToPlatformConfig,
+  checkIsCurrentUserAdmin,
   saveChatSession,
   deleteChatSession,
   deleteUserProfileAndCommands,
@@ -20,6 +26,7 @@ import { LandingPage } from './components/LandingPage';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { AuthModal } from './components/AuthModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
+import { ControlPanel } from './components/ControlPanel';
 import { FontPreference, VALID_FONT_PREFERENCES } from './components/SettingsModal';
 import { LoginLoadingScreen } from './components/LoginLoadingScreen';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -88,6 +95,10 @@ export default function App() {
   const [initialResetCode, setInitialResetCode] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [legalModalType, setLegalModalType] = useState<LegalDocType>(initialRoute.legalDoc);
+  const [controlPanelOpen, setControlPanelOpen] = useState(false);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
+  const [ownProfile, setOwnProfile] = useState<UserAccountRecord | null>(null);
+  const [isAdminUser, setIsAdminUser] = useState(false);
   const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'
   );
@@ -346,6 +357,41 @@ export default function App() {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
+
+  // Subscribe to global platform settings (live across all sessions)
+  useEffect(() => {
+    const unsub = subscribeToPlatformConfig(
+      (cfg) => setPlatformConfig(cfg),
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
+  // Subscribe to own user profile (for live termination enforcement) & check admin status
+  useEffect(() => {
+    if (!user) {
+      setOwnProfile(null);
+      setIsAdminUser(false);
+      return;
+    }
+    let active = true;
+    void checkIsCurrentUserAdmin(user)
+      .then((res) => {
+        if (active) setIsAdminUser(res.isAdmin);
+      })
+      .catch(() => {
+        if (active) setIsAdminUser(false);
+      });
+    const unsub = subscribeToOwnUserProfile(
+      user.uid,
+      (profile) => setOwnProfile(profile),
+      () => {}
+    );
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [user?.uid, user?.email, user?.emailVerified]);
 
   // Real-time Firestore sync when user is authenticated
   useEffect(() => {
@@ -686,7 +732,7 @@ export default function App() {
   };
 
   const showLoginLoadingScreen = authLoading;
-  const anyModalOpen = authModalOpen || legalModalType !== null || showLoginLoadingScreen;
+  const anyModalOpen = authModalOpen || legalModalType !== null || showLoginLoadingScreen || controlPanelOpen;
 
   useKeyboardShortcuts([
     {
@@ -841,9 +887,57 @@ export default function App() {
             onSetMobileMenuOpen={setMobileMenuOpen}
             composerFocusTick={composerFocusTick}
             modalsOpen={anyModalOpen}
+            platformConfig={platformConfig}
+            isAdminUser={isAdminUser}
+            userMedals={ownProfile?.medals || []}
+            onOpenControlPanel={() => setControlPanelOpen(true)}
           />
         </div>
       ) : null}
+
+      {/* Account Terminated Lockout Overlay */}
+      {user && ownProfile?.terminated && !isAdminUser && (
+        <div className="fixed inset-0 z-[92] bg-[var(--bg)] text-[var(--tx)] flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-[var(--card)] border border-[var(--bd)] rounded-2xl p-6 sm:p-8 space-y-5">
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold tracking-tight text-red-600 dark:text-red-400">
+                {lang === 'tr' ? 'Hesabın Sonlandırıldı' : 'Account Terminated'}
+              </h2>
+              <p className="text-sm text-[var(--mut)] leading-relaxed">
+                {lang === 'tr'
+                  ? 'Bu hesap bir yönetici tarafından sonlandırıldığı için Longclaw çalışma alanına erişemezsin.'
+                  : 'This account has been terminated by an administrator and can no longer access the Longclaw workspace.'}
+              </p>
+              {ownProfile.terminatedReason && (
+                <div className="p-3.5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-xs text-[var(--tx)]">
+                  <span className="text-[var(--mut)]">
+                    {lang === 'tr' ? 'Sebep: ' : 'Reason: '}
+                  </span>
+                  {ownProfile.terminatedReason}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="btn-3d-primary w-full py-2.5 px-4 rounded-xl text-sm font-medium"
+            >
+              {lang === 'tr' ? 'Çıkış Yap' : 'Sign Out'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Control Panel — reachable exclusively via secret chat phrase */}
+      {controlPanelOpen && (
+        <ControlPanel
+          user={user}
+          lang={lang}
+          platformConfig={platformConfig}
+          onClose={() => setControlPanelOpen(false)}
+          onOpenAuth={handleOpenAuth}
+        />
+      )}
 
       {/* Authentication Modal */}
       <AuthModal

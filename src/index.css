@@ -25,11 +25,12 @@
   --ease-glide: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-liquid: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Typography Tokens — Source Serif 4 Display + Plus Jakarta Sans UI + JetBrains Mono */
+  /* Typography Tokens — Source Serif 4 Display + Plus Jakarta Sans UI + DM Sans Numerals + IBM Plex Mono Code */
   --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-editorial: 'Source Serif 4', Georgia, serif;
   --font-brand: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-code: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-num: 'DM Sans', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-code: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   color-scheme: light;
 }
@@ -163,6 +164,14 @@ body {
   overflow-x: clip;
   overscroll-behavior-y: none;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Smooth, crisp non-pixelated geometric numerals across UI stats, counters, dates, and numeric inputs */
+.tabular-nums:not(pre):not(code),
+input[type="number"] {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
 /* ==========================================================================

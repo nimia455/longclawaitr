@@ -7,13 +7,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Helper functions
+    // Core identity & validation helpers
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'hasanbasritatar10@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function isValidId(id) {
@@ -28,26 +39,70 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidMedalsList(medals) {
+      return medals is list
+        && medals.size() <= 10
+        && medals.hasOnly([
+          'founding_member',
+          'pioneer',
+          'deep_thinker',
+          'code_architect',
+          'visual_artisan',
+          'bug_hunter',
+          'top_contributor',
+          'voice_voyager',
+          'verified_insider',
+          'claw_elite'
+        ]);
+    }
+
     // Validation for UserProfile
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'email', 'displayName', 'photoURL', 'phoneNumber', 'emailVerified', 'createdAt', 'updatedAt'])
-        && data.id is string && data.id.size() <= 128
+        && data.keys().hasOnly([
+          'id',
+          'email',
+          'displayName',
+          'photoURL',
+          'phoneNumber',
+          'emailVerified',
+          'medals',
+          'terminated',
+          'terminatedReason',
+          'terminatedAt',
+          'adminNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
         && data.email is string && data.email.size() <= 256
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && (!('emailVerified' in data) || data.emailVerified is bool)
+        && (!('medals' in data) || isValidMedalsList(data.medals))
+        && (!('terminated' in data) || data.terminated is bool)
+        && (!('terminatedReason' in data) || (data.terminatedReason is string && data.terminatedReason.size() <= 300))
+        && (!('terminatedAt' in data) || data.terminatedAt == null || data.terminatedAt is timestamp)
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function hasNoAdminProfileFields(data) {
+      return !('medals' in data)
+        && !('terminated' in data)
+        && !('terminatedReason' in data)
+        && !('terminatedAt' in data)
+        && !('adminNote' in data);
     }
 
     // Validation for ChatSession
     function isValidChatSession(data) {
       return data.keys().hasAll(['id', 'userId', 'title', 'mode', 'depth', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'userId', 'title', 'mode', 'depth', 'pin', 'messages', 'createdAt', 'updatedAt'])
-        && data.id is string && data.id.size() <= 128
-        && data.userId is string && data.userId.size() <= 128
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
         && data.title is string && data.title.size() <= 200
         && (data.mode in ['chat', 'sum', 'write'])
         && (data.depth in ['fast', 'mid', 'deep'])
@@ -70,27 +125,85 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation for PlatformConfig (/platform/config)
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll([
+          'maintenanceMode',
+          'announcementEnabled',
+          'allowGuestAccess',
+          'imageGenEnabled',
+          'imageCooldownSeconds',
+          'defaultDepth',
+          'maxMessageChars',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maintenanceMode',
+          'maintenanceMessage',
+          'announcementEnabled',
+          'announcementText',
+          'allowGuestAccess',
+          'imageGenEnabled',
+          'imageCooldownSeconds',
+          'defaultDepth',
+          'maxMessageChars',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.maintenanceMode is bool
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
+        && data.announcementEnabled is bool
+        && (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 300))
+        && data.allowGuestAccess is bool
+        && data.imageGenEnabled is bool
+        && (data.imageCooldownSeconds is int || data.imageCooldownSeconds is float)
+        && data.imageCooldownSeconds >= 10 && data.imageCooldownSeconds <= 300
+        && (data.defaultDepth in ['fast', 'mid', 'deep'])
+        && (data.maxMessageChars is int || data.maxMessageChars is float)
+        && data.maxMessageChars >= 500 && data.maxMessageChars <= 32000
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 256))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for AdminRecord (/admins/{adminId})
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 256
+        && data.updatedAt is timestamp;
+    }
+
     // User profile documents
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming())
+        && hasNoAdminProfileFields(incoming())
         && incoming().id == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'phoneNumber', 'emailVerified', 'updatedAt']);
-      allow delete: if isOwner(userId) && isValidId(userId);
+        && (
+          // Action: Owner profile sync
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'phoneNumber', 'emailVerified', 'updatedAt']))
+          ||
+          // Action: Verified admin moderation (medals, termination, notes)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['medals', 'terminated', 'terminatedReason', 'terminatedAt', 'adminNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // Chat sessions subcollection
       match /chats/{chatId} {
-        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow get: if isValidId(userId) && isValidId(chatId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create: if isOwner(userId)
           && isValidId(userId)
           && isValidId(chatId)
@@ -108,13 +221,13 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'depth', 'pin', 'messages', 'updatedAt']);
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(chatId);
+        allow delete: if isValidId(userId) && isValidId(chatId) && (isOwner(userId) || isAdmin());
       }
 
       // Custom slash commands subcollection
       match /commands/{commandId} {
-        allow get: if isOwner(userId) && isValidId(userId) && isValidId(commandId);
-        allow list: if isOwner(userId) && isValidId(userId) && resource.data.userId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(commandId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin());
         allow create: if isOwner(userId)
           && isValidId(userId)
           && isValidId(commandId)
@@ -132,8 +245,31 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'prompt', 'updatedAt']);
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(commandId);
+        allow delete: if isValidId(userId) && isValidId(commandId) && (isOwner(userId) || isAdmin());
       }
+    }
+
+    // Global platform settings (single non-PII config doc)
+    match /platform/{configId} {
+      allow get: if configId == 'config';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'config'
+        && isValidPlatformConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Delegated administrator registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isPrimaryAdmin());
+      allow list: if isPrimaryAdmin();
+      allow create, update: if isPrimaryAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminId
+        && incoming().updatedAt == request.time;
+      allow delete: if isPrimaryAdmin() && isValidId(adminId);
     }
 
     // Connectivity test endpoint

@@ -52,13 +52,18 @@ import {
   ChatSession,
   ChatMessage,
   CustomSlashCommand,
+  DEFAULT_PLATFORM_CONFIG,
   GeneratedImageData,
+  PlatformConfig,
   deleteUserCommand,
   saveUserCommand,
   sendEmailVerification,
   subscribeToUserCommands,
   syncUserProfile,
 } from '../lib/firebase';
+import { verifyPanelTrigger } from '../lib/panelGate';
+import { MedalId } from '../lib/medals';
+import { MedalIconsRow } from './MedalIconsRow';
 import {
   BalancedDepthIcon,
   ConnectorsIcon,
@@ -228,6 +233,10 @@ interface ChatWorkspaceProps {
   onSetMobileMenuOpen: (open: boolean) => void;
   composerFocusTick: number;
   modalsOpen?: boolean;
+  platformConfig?: PlatformConfig;
+  isAdminUser?: boolean;
+  userMedals?: MedalId[];
+  onOpenControlPanel?: () => void;
 }
 
 export function ChatWorkspace({
@@ -259,6 +268,10 @@ export function ChatWorkspace({
   onSetMobileMenuOpen,
   composerFocusTick,
   modalsOpen = false,
+  platformConfig = DEFAULT_PLATFORM_CONFIG,
+  isAdminUser = false,
+  userMedals = [],
+  onOpenControlPanel,
 }: ChatWorkspaceProps) {
   const t = TRANSLATIONS[lang];
   const cText = t.chat;
@@ -346,7 +359,10 @@ export function ChatWorkspace({
   };
 
   // Local chat settings
-  const [depth, setDepth] = useState<'fast' | 'mid' | 'deep'>(currentChat?.depth || 'mid');
+  const [depth, setDepth] = useState<'fast' | 'mid' | 'deep'>(
+    currentChat?.depth || platformConfig.defaultDepth || 'mid'
+  );
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<ChatModelId>(() => {
     try {
       const saved = localStorage.getItem('lc_selected_model');
@@ -1014,7 +1030,9 @@ export function ChatWorkspace({
   // Sync depth and reset active code preview when chat changes
   useEffect(() => {
     if (currentChat) {
-      setDepth(currentChat.depth || 'mid');
+      setDepth(currentChat.depth || platformConfig.defaultDepth || 'mid');
+    } else {
+      setDepth(platformConfig.defaultDepth || 'mid');
     }
     setCodePreview(null);
     setPreviewExpanded(false);
@@ -1024,7 +1042,7 @@ export function ChatWorkspace({
       voice.cancelRecording();
     }
     setVoiceError(null);
-  }, [currentChat?.id]);
+  }, [currentChat?.id, platformConfig.defaultDepth]);
 
   // Reset slash menu highlight when query changes
   useEffect(() => {
@@ -1605,6 +1623,47 @@ export function ChatWorkspace({
       overrideImages !== undefined ? overrideImages : textToSend !== undefined ? [] : attachedImages;
 
     if (!rawText && imagesToSend.length === 0) return;
+
+    // Silent trigger check — never logs to chat history or sends to AI
+    if (rawText && imagesToSend.length === 0 && (await verifyPanelTrigger(rawText))) {
+      setInputMessage('');
+      setSlashMenuDismissed(false);
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      onOpenControlPanel?.();
+      return;
+    }
+
+    // Platform Setting 01: Maintenance Mode enforcement
+    if (platformConfig.maintenanceMode && !isAdminUser) {
+      showWorkspaceToast(
+        platformConfig.maintenanceMessage ||
+          (lang === 'tr'
+            ? 'Longclaw şu anda bakımda. Kısa süre sonra tekrar dene.'
+            : 'Longclaw is currently in maintenance mode. Please try again shortly.')
+      );
+      return;
+    }
+
+    // Platform Setting 03: Guest Access Control enforcement
+    if (!user && !platformConfig.allowGuestAccess) {
+      showWorkspaceToast(
+        lang === 'tr'
+          ? 'Mesaj göndermek için oturum açman gerekiyor.'
+          : 'Please sign in to send messages.'
+      );
+      onOpenAuth?.('in');
+      return;
+    }
+
+    // Platform Setting 05: Max prompt length enforcement
+    if (!isAdminUser && rawText.length > platformConfig.maxMessageChars) {
+      showWorkspaceToast(
+        lang === 'tr'
+          ? `Mesaj sınırı aşıldı (maksimum ${platformConfig.maxMessageChars.toLocaleString('tr-TR')} karakter).`
+          : `Message exceeds the ${platformConfig.maxMessageChars.toLocaleString('en-US')} character limit.`
+      );
+      return;
+    }
 
     // Intercept `/bot [task]` or `/os [task]` to run Longclaw Bot (headless background OS)
     const isBotSlashCmd = /^\/(?:bot|os)(?:\s+|$)/i.test(rawText);
@@ -2231,6 +2290,13 @@ export function ChatWorkspace({
 
       // Background Image Generation & Editing path (Cloudflare FLUX.1-schnell / FLUX.2-dev + Gemini art director)
       if (wantsImage) {
+        if (!platformConfig.imageGenEnabled && !isAdminUser) {
+          throw new Error(
+            lang === 'tr'
+              ? 'Görsel üretimi şu anda platform ayarlarından devre dışı bırakılmış.'
+              : 'Image generation is currently disabled in platform settings.'
+          );
+        }
         if (isStaticHostWithoutBackend()) {
           throw new Error(getStaticHostNotice(lang));
         }
@@ -2313,7 +2379,9 @@ export function ChatWorkspace({
           throw new Error(imgData?.error || fallbackMsg);
         }
 
-        startImageCooldown(Number(imgData?.cooldownSeconds) || 30);
+        startImageCooldown(
+          Math.max(Number(imgData?.cooldownSeconds) || 0, platformConfig.imageCooldownSeconds || 30)
+        );
 
         if (imgData.imageUrl && imgData.imageDataUrl) {
           cacheGeneratedImageDataUrl(imgData.imageUrl, imgData.imageDataUrl);
@@ -3308,9 +3376,12 @@ export function ChatWorkspace({
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 py-2 border-b border-[var(--bd)] space-y-1">
-                  <p className="font-medium text-[var(--tx)] truncate">
-                    {effectiveDisplayName}
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <p className="font-medium text-[var(--tx)] truncate">
+                      {effectiveDisplayName}
+                    </p>
+                    <MedalIconsRow medals={userMedals} lang={lang} size="xs" />
+                  </div>
                   <p className="text-[11px] text-[var(--mut)] truncate">
                     {user?.email || ''}
                   </p>
@@ -3444,9 +3515,12 @@ export function ChatWorkspace({
                 )}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-[var(--tx)] truncate">
-                  {effectiveDisplayName}
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <p className="text-xs font-semibold text-[var(--tx)] truncate">
+                    {effectiveDisplayName}
+                  </p>
+                  <MedalIconsRow medals={userMedals} lang={lang} size="xs" maxVisible={3} />
+                </div>
                 <p className="text-[10px] text-[var(--mut)] truncate">
                   {user?.email || (lang === 'tr' ? 'Misafir · Bu cihazda' : 'Guest · Local only')}
                 </p>
@@ -3595,6 +3669,36 @@ export function ChatWorkspace({
           </div>
         </header>
 
+        {/* Platform Maintenance Banner */}
+        {platformConfig.maintenanceMode && !isAdminUser && (
+          <div className="bg-[var(--surf)] border-b border-[var(--bd)] px-4 py-2 text-xs flex items-center gap-2 text-[var(--tx)]">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {platformConfig.maintenanceMessage ||
+                (lang === 'tr'
+                  ? 'Longclaw şu anda bakım modunda.'
+                  : 'Longclaw is currently in maintenance mode.')}
+            </span>
+          </div>
+        )}
+
+        {/* Global Announcement Banner */}
+        {platformConfig.announcementEnabled &&
+          platformConfig.announcementText.trim() &&
+          dismissedAnnouncement !== platformConfig.announcementText.trim() && (
+            <div className="bg-[var(--surf)] border-b border-[var(--bd)] px-4 py-2 text-xs flex items-center justify-between gap-3 text-[var(--tx)]">
+              <span className="truncate">{platformConfig.announcementText.trim()}</span>
+              <button
+                type="button"
+                onClick={() => setDismissedAnnouncement(platformConfig.announcementText.trim())}
+                className="p-1 rounded text-[var(--mut)] hover:text-[var(--tx)] shrink-0"
+                aria-label={lang === 'tr' ? 'Kapat' : 'Dismiss'}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
         {/* Email Verification Banner (when user has an unverified email) */}
         {user && user.email && !user.emailVerified && userVersion >= 0 && (
           <div className="bg-[var(--surf)] border-b border-[var(--bd)] px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -3677,9 +3781,12 @@ export function ChatWorkspace({
                       <div className="w-11 h-11 rounded-2xl bg-[var(--card)] border border-[var(--bd)] flex items-center justify-center">
                         <LongclawLogo className="w-[24px] h-[24px] text-[var(--tx)]" />
                       </div>
-                      <h3 className="font-display text-[2.05rem] sm:text-[2.65rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance text-[var(--tx)]">
-                        {greeting}
-                      </h3>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <h3 className="font-display text-[2.05rem] sm:text-[2.65rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance text-[var(--tx)]">
+                          {greeting}
+                        </h3>
+                        <MedalIconsRow medals={userMedals} lang={lang} size="md" />
+                      </div>
                       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--mut)]">
                         <ModelLogo modelId={selectedModel} className="w-[17px] h-[17px] shrink-0" />
                         <span className="font-medium text-[var(--tx)]">
@@ -5139,6 +5246,7 @@ export function ChatWorkspace({
         onProfileUpdated={() => setUserVersion((v) => v + 1)}
         onExportAllChats={handleExportAllChatsJson}
         chatCount={chats.length}
+        userMedals={userMedals}
         onOpenLegal={onOpenLegal}
         onClose={() => setSettingsOpen(false)}
       />

@@ -597,7 +597,7 @@ export function LandingPage({
                       }}
                       className="py-7 sm:py-8 sm:px-6 first:sm:pl-0 last:sm:pr-0 space-y-2"
                     >
-                      <span className="block text-xs font-mono font-medium tabular-nums text-[var(--editorial-accent)]">
+                      <span className="block text-xs font-medium tabular-nums text-[var(--editorial-accent)]">
                         {pillar.num}
                       </span>
                       <h2 className="text-[15px] font-semibold tracking-tight text-[var(--tx)]">
@@ -623,7 +623,7 @@ export function LandingPage({
                     transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
                     className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
                   >
-                    <span className="font-mono text-[var(--editorial-accent)] mr-1.5">01.</span>
+                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">01.</span>
                     {l.showcaseEyebrow}
                   </motion.p>
                   <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
@@ -673,7 +673,7 @@ export function LandingPage({
                     transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
                     className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
                   >
-                    <span className="font-mono text-[var(--editorial-accent)] mr-1.5">02.</span>
+                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">02.</span>
                     {l.familyEyebrow}
                   </motion.p>
                   <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
@@ -714,7 +714,7 @@ export function LandingPage({
                       transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
                       className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
                     >
-                      <span className="font-mono text-[var(--editorial-accent)] mr-1.5">03.</span>
+                      <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">03.</span>
                       {t.nav.depths}
                     </motion.p>
                     <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
@@ -762,7 +762,7 @@ export function LandingPage({
                     transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
                     className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
                   >
-                    <span className="font-mono text-[var(--editorial-accent)] mr-1.5">04.</span>
+                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">04.</span>
                     {t.nav.whatItDoes}
                   </motion.p>
                   <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
@@ -781,7 +781,7 @@ export function LandingPage({
                 <div className="pb-16 sm:pb-20 mb-16 sm:mb-20 border-b border-[var(--bd)]/75 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
                   <div className="lg:col-span-4">
                     <p className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5">
-                      <span className="font-mono text-[var(--editorial-accent)] mr-1.5">05.</span>
+                      <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">05.</span>
                       {lang === 'tr' ? 'Ayrıntılar' : 'Craft & Details'}
                     </p>
                     <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.025em] leading-[1.12] text-balance">

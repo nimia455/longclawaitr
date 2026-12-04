@@ -34,6 +34,8 @@ import {
 import { Language } from '../lib/i18n';
 import { LegalDocType } from './LegalModal';
 import { ApiUsageSection } from './ApiUsageSection';
+import { MedalId } from '../lib/medals';
+import { MedalIconsRow } from './MedalIconsRow';
 
 export type FontPreference =
   | 'auto'
@@ -87,6 +89,7 @@ interface SettingsModalProps {
   onProfileUpdated?: () => void;
   onExportAllChats?: () => void;
   chatCount?: number;
+  userMedals?: MedalId[];
   onOpenLegal?: (type: LegalDocType) => void;
   onClose: () => void;
 }
@@ -110,6 +113,7 @@ export function SettingsModal({
   onProfileUpdated,
   onExportAllChats,
   chatCount = 0,
+  userMedals = [],
   onOpenLegal,
   onClose,
 }: SettingsModalProps) {
@@ -456,9 +460,14 @@ export function SettingsModal({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <h3 className="text-sm font-semibold truncate">
-                            {isTr ? 'Profil bilgileri' : 'Your profile'}
-                          </h3>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm font-semibold truncate">
+                              {profileName.trim() ||
+                                user?.displayName ||
+                                (isTr ? 'Profil bilgileri' : 'Your profile')}
+                            </h3>
+                            <MedalIconsRow medals={userMedals} lang={lang} size="sm" />
+                          </div>
                           <p className="text-xs text-[var(--mut)] truncate mt-0.5">
                             {user?.email ||
                               (isTr
@@ -1076,10 +1085,13 @@ export function SettingsModal({
                           <p className="text-sm font-medium">
                             {isTr ? 'Hesap' : 'Account'}
                           </p>
-                          <p className="text-xs text-[var(--mut)] mt-0.5 truncate">
-                            {user.displayName ? `${user.displayName} · ` : ''}
-                            {user.email || ''}
-                          </p>
+                          <div className="flex items-center gap-1.5 mt-0.5 min-w-0 flex-wrap">
+                            <p className="text-xs text-[var(--mut)] truncate">
+                              {user.displayName ? `${user.displayName} · ` : ''}
+                              {user.email || ''}
+                            </p>
+                            <MedalIconsRow medals={userMedals} lang={lang} size="xs" />
+                          </div>
                         </div>
                         <button
                           type="button"

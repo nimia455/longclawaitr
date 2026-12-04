@@ -37,6 +37,7 @@ import {
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { MedalId, sanitizeMedalsList } from './medals';
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 
@@ -715,6 +716,345 @@ export async function deleteUserProfileAndCommands(userId: string) {
     await deleteDoc(doc(db, 'users', userId));
   } catch {
     // Best-effort cleanup
+  }
+}
+
+export const PRIMARY_ADMIN_EMAIL = 'hasanbasritatar10@gmail.com';
+
+export interface UserAccountRecord {
+  id: string;
+  email: string;
+  displayName?: string;
+  photoURL?: string;
+  phoneNumber?: string;
+  emailVerified?: boolean;
+  medals: MedalId[];
+  terminated: boolean;
+  terminatedReason?: string;
+  terminatedAt?: any;
+  adminNote?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface PlatformConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  allowGuestAccess: boolean;
+  imageGenEnabled: boolean;
+  imageCooldownSeconds: number;
+  defaultDepth: 'fast' | 'mid' | 'deep';
+  maxMessageChars: number;
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
+export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  announcementEnabled: false,
+  announcementText: '',
+  allowGuestAccess: true,
+  imageGenEnabled: true,
+  imageCooldownSeconds: 30,
+  defaultDepth: 'mid',
+  maxMessageChars: 16000,
+};
+
+export interface AdminRecord {
+  uid: string;
+  email: string;
+  updatedAt?: any;
+}
+
+function normalizeUserAccountRecord(id: string, raw: Record<string, any>): UserAccountRecord {
+  return {
+    id,
+    email: typeof raw.email === 'string' ? raw.email : '',
+    displayName: typeof raw.displayName === 'string' ? raw.displayName : undefined,
+    photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
+    phoneNumber: typeof raw.phoneNumber === 'string' ? raw.phoneNumber : undefined,
+    emailVerified: !!raw.emailVerified,
+    medals: sanitizeMedalsList(raw.medals),
+    terminated: !!raw.terminated,
+    terminatedReason: typeof raw.terminatedReason === 'string' ? raw.terminatedReason : '',
+    terminatedAt: raw.terminatedAt ?? null,
+    adminNote: typeof raw.adminNote === 'string' ? raw.adminNote : '',
+    createdAt: raw.createdAt ?? null,
+    updatedAt: raw.updatedAt ?? null,
+  };
+}
+
+function normalizePlatformConfig(raw: Record<string, any> | undefined): PlatformConfig {
+  if (!raw) return { ...DEFAULT_PLATFORM_CONFIG };
+  const depth = raw.defaultDepth === 'fast' || raw.defaultDepth === 'deep' ? raw.defaultDepth : 'mid';
+  const cooldown = Number(raw.imageCooldownSeconds);
+  const maxChars = Number(raw.maxMessageChars);
+  return {
+    maintenanceMode: !!raw.maintenanceMode,
+    maintenanceMessage: typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
+    announcementEnabled: !!raw.announcementEnabled,
+    announcementText: typeof raw.announcementText === 'string' ? raw.announcementText.slice(0, 300) : '',
+    allowGuestAccess: raw.allowGuestAccess !== false,
+    imageGenEnabled: raw.imageGenEnabled !== false,
+    imageCooldownSeconds: Number.isFinite(cooldown) ? Math.min(300, Math.max(10, Math.round(cooldown))) : 30,
+    defaultDepth: depth,
+    maxMessageChars: Number.isFinite(maxChars) ? Math.min(32000, Math.max(500, Math.round(maxChars))) : 16000,
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+    updatedAt: raw.updatedAt ?? null,
+  };
+}
+
+export async function checkIsCurrentUserAdmin(
+  user: User | null
+): Promise<{ isAdmin: boolean; isPrimaryAdmin: boolean }> {
+  if (!user) return { isAdmin: false, isPrimaryAdmin: false };
+  if (user.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL && user.emailVerified) {
+    return { isAdmin: true, isPrimaryAdmin: true };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    return { isAdmin: snap.exists(), isPrimaryAdmin: false };
+  } catch {
+    return { isAdmin: false, isPrimaryAdmin: false };
+  }
+}
+
+export function subscribeToOwnUserProfile(
+  userId: string,
+  onUpdate: (profile: UserAccountRecord | null) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}`;
+  try {
+    return onSnapshot(
+      doc(db, 'users', userId),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        onUpdate(normalizeUserAccountRecord(snap.id, snap.data() as Record<string, any>));
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return () => {};
+  }
+}
+
+export function subscribeToPlatformConfig(
+  onUpdate: (config: PlatformConfig) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'platform/config';
+  try {
+    return onSnapshot(
+      doc(db, 'platform', 'config'),
+      (snap) => {
+        onUpdate(normalizePlatformConfig(snap.exists() ? (snap.data() as Record<string, any>) : undefined));
+      },
+      (error) => {
+        onUpdate({ ...DEFAULT_PLATFORM_CONFIG });
+        if (onError && error instanceof Error) onError(error);
+      }
+    );
+  } catch {
+    onUpdate({ ...DEFAULT_PLATFORM_CONFIG });
+    return () => {};
+  }
+}
+
+export async function savePlatformConfig(config: PlatformConfig, updatedBy: string) {
+  const path = 'platform/config';
+  try {
+    const safeDepth: 'fast' | 'mid' | 'deep' =
+      config.defaultDepth === 'fast' || config.defaultDepth === 'deep' ? config.defaultDepth : 'mid';
+    const payload = {
+      maintenanceMode: !!config.maintenanceMode,
+      maintenanceMessage: (config.maintenanceMessage || '').trim().slice(0, 300),
+      announcementEnabled: !!config.announcementEnabled,
+      announcementText: (config.announcementText || '').trim().slice(0, 300),
+      allowGuestAccess: !!config.allowGuestAccess,
+      imageGenEnabled: !!config.imageGenEnabled,
+      imageCooldownSeconds: Math.min(300, Math.max(10, Math.round(Number(config.imageCooldownSeconds) || 30))),
+      defaultDepth: safeDepth,
+      maxMessageChars: Math.min(32000, Math.max(500, Math.round(Number(config.maxMessageChars) || 16000))),
+      updatedBy: (updatedBy || '').slice(0, 256),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'platform', 'config'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToAllUserAccounts(
+  onUpdate: (accounts: UserAccountRecord[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'users';
+  try {
+    return onSnapshot(
+      collection(db, 'users'),
+      (snapshot) => {
+        const list: UserAccountRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          list.push(normalizeUserAccountRecord(docSnap.id, docSnap.data() as Record<string, any>));
+        });
+        list.sort((a, b) => {
+          const aMs = a.updatedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0;
+          const bMs = b.updatedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0;
+          return bMs - aMs;
+        });
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function fetchUserChatsAsAdmin(targetUserId: string): Promise<ChatSession[]> {
+  const path = `users/${targetUserId}/chats`;
+  try {
+    const q = query(collection(db, 'users', targetUserId, 'chats'), orderBy('updatedAt', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return [];
+  }
+}
+
+export async function deleteUserChatAsAdmin(targetUserId: string, chatId: string) {
+  const path = `users/${targetUserId}/chats/${chatId}`;
+  try {
+    await deleteDoc(doc(db, 'users', targetUserId, 'chats', chatId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function updateAccountMedals(targetUserId: string, medals: MedalId[]) {
+  const path = `users/${targetUserId}`;
+  try {
+    const safeMedals = sanitizeMedalsList(medals);
+    await updateDoc(doc(db, 'users', targetUserId), {
+      medals: safeMedals,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setAccountTermination(
+  targetUserId: string,
+  terminated: boolean,
+  reason = '',
+  wipeChats = false
+) {
+  const path = `users/${targetUserId}`;
+  try {
+    await updateDoc(doc(db, 'users', targetUserId), {
+      terminated: !!terminated,
+      terminatedReason: terminated ? reason.trim().slice(0, 300) : '',
+      terminatedAt: terminated ? serverTimestamp() : null,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (terminated && wipeChats) {
+      const chatsSnap = await getDocs(collection(db, 'users', targetUserId, 'chats'));
+      await Promise.all(
+        chatsSnap.docs.map((d) => deleteDoc(doc(db, 'users', targetUserId, 'chats', d.id)).catch(() => {}))
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateAccountAdminNote(targetUserId: string, note: string) {
+  const path = `users/${targetUserId}`;
+  try {
+    await updateDoc(doc(db, 'users', targetUserId), {
+      adminNote: (note || '').trim().slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function purgeAccountDataAsAdmin(targetUserId: string) {
+  const path = `users/${targetUserId}`;
+  try {
+    const chatsSnap = await getDocs(collection(db, 'users', targetUserId, 'chats'));
+    await Promise.all(
+      chatsSnap.docs.map((d) => deleteDoc(doc(db, 'users', targetUserId, 'chats', d.id)).catch(() => {}))
+    );
+    const cmdsSnap = await getDocs(collection(db, 'users', targetUserId, 'commands'));
+    await Promise.all(
+      cmdsSnap.docs.map((d) => deleteDoc(doc(db, 'users', targetUserId, 'commands', d.id)).catch(() => {}))
+    );
+    await deleteDoc(doc(db, 'users', targetUserId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchCoAdmins(): Promise<AdminRecord[]> {
+  const path = 'admins';
+  try {
+    const snap = await getDocs(collection(db, 'admins'));
+    return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as any) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return [];
+  }
+}
+
+export async function grantCoAdmin(uid: string, email: string) {
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeUid) throw new Error('Invalid UID');
+  const path = `admins/${safeUid}`;
+  try {
+    await setDoc(doc(db, 'admins', safeUid), {
+      uid: safeUid,
+      email: email.slice(0, 256),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function revokeCoAdmin(uid: string) {
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeUid) throw new Error('Invalid UID');
+  const path = `admins/${safeUid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', safeUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
