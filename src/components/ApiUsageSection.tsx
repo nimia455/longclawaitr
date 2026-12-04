@@ -291,13 +291,21 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
     setResetting(true);
     try {
       const res = await fetch(apiUrl('/api/usage/reset'), { method: 'POST' });
-      if (res.ok) {
-        const data = (await res.json()) as UsageSnapshot;
-        setSnapshot(data);
-        setError(null);
+      if (!res.ok) {
+        throw new Error(
+          isTr
+            ? `Sayaçlar sıfırlanamadı (HTTP ${res.status}).`
+            : `Could not reset counters (HTTP ${res.status}).`
+        );
       }
-    } catch {
-      // handled silently; user can retry
+      const data = (await res.json()) as UsageSnapshot;
+      setSnapshot(data);
+      setError(null);
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          (isTr ? 'Sayaçlar şu anda sıfırlanamadı.' : 'Could not reset usage counters right now.')
+      );
     } finally {
       setResetting(false);
     }

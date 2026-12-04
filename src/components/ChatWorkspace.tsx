@@ -1044,6 +1044,12 @@ export function ChatWorkspace({
     setVoiceError(null);
   }, [currentChat?.id, platformConfig.defaultDepth]);
 
+  useEffect(() => {
+    if (!platformConfig.imageGenEnabled && !isAdminUser && imageMode) {
+      setImageMode(false);
+    }
+  }, [platformConfig.imageGenEnabled, isAdminUser, imageMode]);
+
   // Reset slash menu highlight when query changes
   useEffect(() => {
     setSlashSelectedIndex(0);
@@ -4858,6 +4864,14 @@ export function ChatWorkspace({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!platformConfig.imageGenEnabled && !isAdminUser) {
+                        showWorkspaceToast(
+                          lang === 'tr'
+                            ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
+                            : 'Image generation is currently disabled in platform settings.'
+                        );
+                        return;
+                      }
                       setImageMode((prev) => {
                         const next = !prev;
                         if (next) setBotMode(false);

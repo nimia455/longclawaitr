@@ -132,6 +132,8 @@ export function ControlPanel({
 
   // 5 Platform settings draft
   const [settingsDraft, setSettingsDraft] = useState<PlatformConfig>(platformConfig);
+  const [cooldownInput, setCooldownInput] = useState<string>(String(platformConfig.imageCooldownSeconds));
+  const [maxCharsInput, setMaxCharsInput] = useState<string>(String(platformConfig.maxMessageChars));
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Toast feedback
@@ -147,6 +149,8 @@ export function ControlPanel({
   // Keep platform settings draft in sync when Firestore updates
   useEffect(() => {
     setSettingsDraft(platformConfig);
+    setCooldownInput(String(platformConfig.imageCooldownSeconds));
+    setMaxCharsInput(String(platformConfig.maxMessageChars));
   }, [platformConfig]);
 
   // Escape key closes panel
@@ -1693,14 +1697,27 @@ export function ControlPanel({
                         type="number"
                         min={10}
                         max={300}
-                        value={settingsDraft.imageCooldownSeconds}
-                        onChange={(e) =>
-                          setSettingsDraft((s) => ({
-                            ...s,
-                            imageCooldownSeconds: Math.min(300, Math.max(10, Number(e.target.value) || 30)),
-                          }))
-                        }
-                        className="well-3d w-24 px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums text-[var(--tx)] outline-none"
+                        value={cooldownInput}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setCooldownInput(raw);
+                          const parsed = Number(raw);
+                          if (raw !== '' && Number.isFinite(parsed)) {
+                            setSettingsDraft((s) => ({
+                              ...s,
+                              imageCooldownSeconds: Math.min(300, Math.max(10, Math.round(parsed))),
+                            }));
+                          }
+                        }}
+                        onBlur={() => {
+                          const clamped = Math.min(
+                            300,
+                            Math.max(10, Math.round(Number(cooldownInput) || 30))
+                          );
+                          setCooldownInput(String(clamped));
+                          setSettingsDraft((s) => ({ ...s, imageCooldownSeconds: clamped }));
+                        }}
+                        className="well-3d w-24 px-3 py-1.5 rounded-lg text-xs tabular-nums text-[var(--tx)] outline-none"
                       />
                     </div>
                   </div>
@@ -1750,14 +1767,27 @@ export function ControlPanel({
                           min={500}
                           max={32000}
                           step={500}
-                          value={settingsDraft.maxMessageChars}
-                          onChange={(e) =>
-                            setSettingsDraft((s) => ({
-                              ...s,
-                              maxMessageChars: Math.min(32000, Math.max(500, Number(e.target.value) || 16000)),
-                            }))
-                          }
-                          className="well-3d w-28 px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums text-[var(--tx)] outline-none"
+                          value={maxCharsInput}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setMaxCharsInput(raw);
+                            const parsed = Number(raw);
+                            if (raw !== '' && Number.isFinite(parsed)) {
+                              setSettingsDraft((s) => ({
+                                ...s,
+                                maxMessageChars: Math.min(32000, Math.max(500, Math.round(parsed))),
+                              }));
+                            }
+                          }}
+                          onBlur={() => {
+                            const clamped = Math.min(
+                              32000,
+                              Math.max(500, Math.round(Number(maxCharsInput) || 16000))
+                            );
+                            setMaxCharsInput(String(clamped));
+                            setSettingsDraft((s) => ({ ...s, maxMessageChars: clamped }));
+                          }}
+                          className="well-3d w-28 px-3 py-1.5 rounded-lg text-xs tabular-nums text-[var(--tx)] outline-none"
                         />
                       </div>
                     </div>

@@ -141,12 +141,16 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [composerFocusTick, setComposerFocusTick] = useState(0);
 
-  // Sync theme with DOM
+  // Sync theme with DOM & browser theme-color bar
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem('lc_theme', theme);
     } catch {}
+    const color = theme === 'dark' ? '#000000' : '#FFFFFF';
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', color);
+    });
   }, [theme]);
 
   // Sync language, localized page title, description, canonical URL, and og:url
@@ -412,12 +416,13 @@ export default function App() {
     const userCacheKey = `lc_user_chats_${user.uid}`;
     let guestMigrationTriggered = false;
 
-    // Immediately hydrate cached chats for this account so re-entering the app shows chats right away
+    // Immediately hydrate cached chats for this account (also clears any prior guest chats right away)
     const cachedUserChats = loadChatsFromLocalCache(userCacheKey);
-    if (cachedUserChats.length > 0) {
-      chatsRef.current = cachedUserChats;
-      setChats(cachedUserChats);
-    }
+    chatsRef.current = cachedUserChats;
+    setChats(cachedUserChats);
+    setCurrentChatId((prev) =>
+      prev && cachedUserChats.some((c) => c.id === prev) ? prev : null
+    );
 
     // Subscribe to Firestore /users/{uid}/chats
     const unsubscribe = subscribeToUserChats(
@@ -697,6 +702,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
+      setControlPanelOpen(false);
       await signOut(auth);
       setView('landing');
     } catch (err) {
@@ -706,12 +712,17 @@ export default function App() {
 
   const handleDeleteAccount = async () => {
     if (!user) return;
+    const uidToClean = user.uid;
     try {
+      setControlPanelOpen(false);
       // Delete all user's chats, custom commands, and profile document from Firestore
       for (const chat of chatsRef.current) {
-        await deleteChatSession(user.uid, chat.id);
+        await deleteChatSession(uidToClean, chat.id);
       }
-      await deleteUserProfileAndCommands(user.uid);
+      await deleteUserProfileAndCommands(uidToClean);
+      try {
+        localStorage.removeItem(`lc_user_chats_${uidToClean}`);
+      } catch {}
       // Delete user account
       await user.delete();
       setView('landing');

@@ -195,6 +195,7 @@ const transcribeRateLimit = createRateLimiter('transcribe', 20, 60_000);
 const voiceChatRateLimit = createRateLimiter('voice-chat', 30, 60_000);
 const ttsRateLimit = createRateLimiter('tts', 30, 60_000);
 const osAgentRateLimit = createRateLimiter('os-agent', 20, 60_000);
+const usageResetRateLimit = createRateLimiter('usage-reset', 10, 60_000);
 
 // Multi-key unpaid Gemini client pool (supports up to 3 fallback keys: GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3)
 const clientPool = new Map<string, GoogleGenAI>();
@@ -1194,6 +1195,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     appName: 'Longclaw',
+    version: '1.2.0',
     uptimeSeconds: Math.floor((Date.now() - serverStartedAt) / 1000),
   });
 });
@@ -1241,6 +1243,7 @@ app.get('/api/usage/stream', (req: Request, res: Response) => {
   res.flushHeaders?.();
 
   let closed = false;
+  res.write('retry: 3000\n\n');
   const sendSnapshot = () => {
     if (closed || res.writableEnded) return;
     try {
@@ -1254,11 +1257,16 @@ app.get('/api/usage/stream', (req: Request, res: Response) => {
   const unsubscribe = usageTracker.subscribe(sendSnapshot);
   // Periodic 2s tick keeps live cooldown countdowns & 1-minute RPM windows accurate
   const ticker = setInterval(sendSnapshot, 2_000);
+  // On Vercel serverless (maxDuration 60s), close cleanly at 48s so EventSource reconnects without a 504
+  const maxStreamTimer = process.env.VERCEL
+    ? setTimeout(() => cleanup(), 48_000)
+    : null;
 
   const cleanup = () => {
     if (closed) return;
     closed = true;
     clearInterval(ticker);
+    if (maxStreamTimer) clearTimeout(maxStreamTimer);
     unsubscribe();
     if (!res.writableEnded) {
       res.end();
@@ -1270,7 +1278,7 @@ app.get('/api/usage/stream', (req: Request, res: Response) => {
 });
 
 // Reset local session usage counters (preserves live upstream cooldown/exhaustion state)
-app.post('/api/usage/reset', (req: Request, res: Response) => {
+app.post('/api/usage/reset', usageResetRateLimit, (req: Request, res: Response) => {
   usageTracker.resetSessionCounters();
   res.json(buildUsageSnapshotForRequest(req));
 });
