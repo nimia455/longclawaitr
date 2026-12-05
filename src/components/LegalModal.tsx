@@ -38,7 +38,7 @@ export function LegalModal({ type, lang, onClose }: LegalModalProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, transition: MODAL_BACKDROP_ENTER }}
           exit={{ opacity: 0, transition: MODAL_BACKDROP_EXIT }}
-          className="fixed inset-0 z-[65] flex items-center justify-center p-3 sm:p-4 bg-black/52 dark:bg-black/68"
+          className="fixed inset-0 z-[96] flex items-center justify-center p-3 sm:p-4 bg-black/52 dark:bg-black/68"
           onClick={onClose}
         >
           <motion.div
@@ -48,19 +48,19 @@ export function LegalModal({ type, lang, onClose }: LegalModalProps) {
             initial={{ opacity: 0, scale: 0.985, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0, transition: MODAL_SHEET_ENTER }}
             exit={{ opacity: 0, scale: 0.985, y: 8, transition: MODAL_SHEET_EXIT }}
-            className="surface-3d-elevated w-full max-w-xl max-h-[88dvh] overflow-y-auto text-[var(--tx)] rounded-3xl p-6 sm:p-7 relative"
+            className="surface-3d-elevated w-full max-w-xl max-h-[88dvh] overflow-y-auto text-[var(--tx)] rounded-2xl p-6 sm:p-7 relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={onClose}
-              className="absolute top-4 right-4 w-9 h-9 flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+              className="absolute top-4 right-4 w-8.5 h-8.5 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
               aria-label={t.close}
             >
-              <X className="w-4.5 h-4.5" />
+              <X className="w-4 h-4" />
             </button>
 
-            <h3 className="font-display text-xl sm:text-2xl font-medium tracking-tight mb-4 sm:mb-5 pr-10">
+            <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.02em] mb-4 sm:mb-5 pr-10">
               {doc.title}
             </h3>
 
@@ -75,7 +75,7 @@ export function LegalModal({ type, lang, onClose }: LegalModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="btn-3d-soft w-full mt-7 py-2.5 rounded-full font-medium text-sm cursor-pointer"
+              className="btn-3d-soft w-full mt-7 py-2.5 rounded-lg font-medium text-sm cursor-pointer"
             >
               {t.close}
             </button>

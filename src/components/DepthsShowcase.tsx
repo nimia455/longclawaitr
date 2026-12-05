@@ -208,21 +208,20 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
   const activeStepLabels = copy.phaseSteps[currentIdx] ?? copy.phaseSteps[0];
   const arrived = prefersReducedMotion || phase >= 4;
   const animKey = `${currentIdx}-${replayNonce}`;
-  const dwellSeconds = currentIdx === 0 ? 4.4 : currentIdx === 1 ? 5.4 : 6.6;
 
   return (
     <div
       ref={containerRef}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="rounded-[28px] bg-[var(--card)] border border-[var(--bd)] overflow-hidden shadow-[0_12px_36px_-24px_rgba(23,22,20,0.12)] dark:shadow-[0_18px_48px_-28px_rgba(0,0,0,0.48)]"
+      className="rounded-2xl bg-[var(--card)] border border-[var(--bd)] overflow-hidden"
     >
       {/* Interactive Depth Selector Bar */}
       <div
         role="tablist"
         aria-label={lang === 'tr' ? 'Düşünme derinliği' : 'Reasoning depth'}
         onKeyDown={handleKeyDown}
-        className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--bd)]/80 bg-[var(--surf)]/45 p-2 gap-1.5"
+        className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--bd)] bg-[var(--surf)]/55 p-1.5 gap-1.5"
       >
         {answers.map((d, i) => {
           const active = currentIdx === i;
@@ -237,7 +236,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
               whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
               transition={LIQUID_TAP}
               onClick={() => handleSelectDepth(i)}
-              className={`relative px-4 py-3.5 rounded-[18px] text-left transition-colors cursor-pointer ${
+              className={`relative px-4 py-3 rounded-xl text-left transition-colors cursor-pointer ${
                 active ? 'text-[var(--tx)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
@@ -245,7 +244,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
                 <motion.span
                   layoutId="depths-active-tab-surface"
                   transition={LIQUID_MORPH}
-                  className="absolute inset-0 rounded-[18px] bg-[var(--card)] border border-[var(--bd)] shadow-[0_4px_14px_-8px_rgba(23,22,20,0.12)] dark:shadow-[0_6px_18px_-10px_rgba(0,0,0,0.45)]"
+                  className="absolute inset-0 rounded-xl bg-[var(--card)] border border-[var(--bd)]"
                   aria-hidden="true"
                 />
               )}
@@ -327,7 +326,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
             onClick={() => setReplayNonce((n) => n + 1)}
             aria-label={copy.replayLabel}
             title={copy.replayLabel}
-            className="w-7 h-7 rounded-full border border-[var(--bd)] bg-[var(--card)]/80 text-[var(--mut)] hover:text-[var(--tx)] hover:border-[var(--tx)]/30 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 rounded-lg border border-[var(--bd)] bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] hover:border-[var(--tx)]/25 flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -972,32 +971,6 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
             </motion.div>
           </AnimatePresence>
         </div>
-      </div>
-
-      {/* Subtle Bottom Hairline Auto-Cycle Progress Indicator */}
-      <div className="h-[2px] w-full bg-[var(--bd)]/35 overflow-hidden" aria-hidden="true">
-        {!prefersReducedMotion && (
-          <motion.div
-            key={`depth-dwell-${animKey}-${arrived ? 'dwell' : 'trace'}-${isPaused ? 'p' : 'r'}-${isInView ? 'v' : 'h'}`}
-            className="h-full w-full bg-[var(--editorial-accent)]/80 origin-left"
-            initial={{ scaleX: arrived ? 0.24 : 0 }}
-            animate={{
-              scaleX: !arrived ? 0.24 : isPaused || !isInView ? 0.24 : 1,
-            }}
-            transition={{
-              duration: !arrived
-                ? currentIdx === 0
-                  ? 0.34
-                  : currentIdx === 1
-                    ? 0.68
-                    : 1.0
-                : isPaused || !isInView
-                  ? 0.2
-                  : dwellSeconds,
-              ease: 'linear',
-            }}
-          />
-        )}
       </div>
     </div>
   );

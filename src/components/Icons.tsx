@@ -387,6 +387,53 @@ export function Clawing11Logo({ className = 'w-[19px] h-[19px]' }: { className?:
 }
 
 /**
+ * LongClaw UltraCode 1.1: Next-generation flagship coding emblem — interlocking rings in deep
+ * emerald-cyan-cobalt-violet prism gradient with a precision </> code glyph at center.
+ */
+export function UltraCode11Logo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `uc11-r1-${id}`;
+  const ring2 = `uc11-r2-${id}`;
+  const glyph = `uc11-g-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="2" y1="3" x2="30" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#10B981" />
+          <stop offset="45%" stopColor="#06B6D4" />
+          <stop offset="82%" stopColor="#6366F1" />
+          <stop offset="100%" stopColor="#8B5CF6" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="30" y1="4" x2="3" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2DD4BF" />
+          <stop offset="50%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#7C3AED" />
+        </linearGradient>
+        <linearGradient id={glyph} x1="10" y1="11.5" x2="22" y2="20.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#10B981" />
+          <stop offset="55%" stopColor="#0EA5E9" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.45}
+        highlightOpacity={0.46}
+      />
+      <path
+        d="M13.2 13.4L10.7 16L13.2 18.6M18.8 13.4L21.3 16L18.8 18.6M16.9 12.6L15.1 19.4"
+        stroke={`url(#${glyph})`}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
  * LongClaw UltraCode 1: Dedicated coding-engine emblem — interlocking rings in electric cyan-emerald
  * terminal gradient with a crisp centered code chevron motif.
  */
@@ -455,6 +502,9 @@ export function ModelLogo({
 }) {
   if (modelId === 'longclaw-auto') {
     return <AutoModelLogo className={className} />;
+  }
+  if (modelId === 'longclaw-ultracode-1.1') {
+    return <UltraCode11Logo className={className} />;
   }
   if (modelId === 'longclaw-ultracode-1') {
     return <UltraCode1Logo className={className} />;
@@ -538,6 +588,31 @@ export function DeepDepthIcon({ className = 'w-4 h-4' }: { className?: string })
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+/**
+ * VisionDepth: Exclusive UltraCode pure coding-mind depth symbol — sleek vision lens framing
+ * crisp code brackets and a focused algorithmic core.
+ */
+export function VisionDepthIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M2.6 12C4.7 7.6 8.1 5.4 12 5.4C15.9 5.4 19.3 7.6 21.4 12C19.3 16.4 15.9 18.6 12 18.6C8.1 18.6 4.7 16.4 2.6 12Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.6 9.8L7.4 12L9.6 14.2M14.4 9.8L16.6 12L14.4 14.2"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="1.45" fill="currentColor" />
     </svg>
   );
 }
@@ -784,3 +859,16 @@ export function GoogleTasksIcon({ className = 'w-5 h-5' }: { className?: string 
     </svg>
   );
 }
+
+export function GitHubIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+      />
+    </svg>
+  );
+}
+

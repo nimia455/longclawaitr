@@ -35,13 +35,12 @@ import {
   Mic,
   Bot,
   Volume2,
-  VolumeX,
   AudioLines,
   Loader2,
-  Download,
   LogIn,
   Pause,
   Activity,
+  CalendarClock,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { LIQUID_MORPH, LIQUID_SPRING, LIQUID_TAP } from '../lib/motion';
@@ -54,21 +53,30 @@ import {
   CustomSlashCommand,
   DEFAULT_PLATFORM_CONFIG,
   GeneratedImageData,
+  ModelMemoryItem,
   PlatformConfig,
+  ScheduledTask,
+  computeNextScheduledRunMs,
+  deleteScheduledTask,
   deleteUserCommand,
+  loadGuestScheduledTasks,
+  saveGuestScheduledTasks,
+  saveScheduledTask,
   saveUserCommand,
   sendEmailVerification,
   subscribeToUserCommands,
+  subscribeToUserScheduledTasks,
   syncUserProfile,
 } from '../lib/firebase';
 import { verifyPanelTrigger } from '../lib/panelGate';
-import { MedalId } from '../lib/medals';
+import { CustomMedal, MedalId } from '../lib/medals';
 import { MedalIconsRow } from './MedalIconsRow';
 import {
   BalancedDepthIcon,
   ConnectorsIcon,
   DeepDepthIcon,
   FastDepthIcon,
+  GitHubIcon,
   GmailIcon,
   GoogleCalendarIcon,
   GoogleDocsIcon,
@@ -77,6 +85,7 @@ import {
   LongclawLogo,
   ModelLogo,
   ReasoningIcon,
+  VisionDepthIcon,
 } from './Icons';
 import { CodePreviewPanel } from './CodePreviewPanel';
 import {
@@ -89,12 +98,20 @@ import {
   GmailConfirmActionDialog,
   PendingGmailAction,
 } from './ConnectorsModal';
+import { ScheduledChatsModal } from './ScheduledChatsModal';
+import {
+  GitHubUserProfile,
+  getCachedGitHubUser,
+  isGitHubConnected,
+  listGitHubRepos,
+  shouldFetchGitHubContext,
+} from '../lib/github';
 import { FontPreference, SettingsModal, SettingsTab } from './SettingsModal';
 import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
-import { BotDebateSpeaker } from '../lib/botVoice';
 import { readAloudController, ReadAloudState } from '../lib/readAloud';
+import { copyTextReliable } from '../lib/clipboard';
 import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
 import {
   extractWidgetBlocks,
@@ -157,9 +174,11 @@ import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
   FAMILY_MODELS,
   OTHER_MODELS,
+  ChatDepth,
   ChatModelId,
   DEFAULT_CHAT_MODEL,
   getChatModelOption,
+  isUltraCodeModel,
   isValidChatModel,
 } from '../lib/models';
 import { Language, TRANSLATIONS } from '../lib/i18n';
@@ -210,7 +229,7 @@ interface ChatWorkspaceProps {
   currentChatId: string | null;
   onSelectChat: (id: string) => void;
   onNewChat: () => void;
-  onCreateChat: (initialDepth?: 'fast' | 'mid' | 'deep') => ChatSession;
+  onCreateChat: (initialDepth?: ChatDepth) => ChatSession;
   onDeleteChat: (id: string) => void;
   onTogglePinChat: (id: string) => void;
   onRenameChat: (id: string, newTitle: string) => void;
@@ -234,8 +253,10 @@ interface ChatWorkspaceProps {
   composerFocusTick: number;
   modalsOpen?: boolean;
   platformConfig?: PlatformConfig;
+  modelMemories?: ModelMemoryItem[];
   isAdminUser?: boolean;
   userMedals?: MedalId[];
+  userCustomMedals?: CustomMedal[];
   onOpenControlPanel?: () => void;
 }
 
@@ -269,14 +290,18 @@ export function ChatWorkspace({
   composerFocusTick,
   modalsOpen = false,
   platformConfig = DEFAULT_PLATFORM_CONFIG,
+  modelMemories = [],
   isAdminUser = false,
   userMedals = [],
+  userCustomMedals = [],
   onOpenControlPanel,
 }: ChatWorkspaceProps) {
   const t = TRANSLATIONS[lang];
   const cText = t.chat;
   const currentChat = currentChatId ? chats.find((c) => c.id === currentChatId) || null : null;
   const modKey = formatModKey();
+  const modelMemoriesRef = useRef<ModelMemoryItem[]>(modelMemories);
+  modelMemoriesRef.current = modelMemories;
 
   const isDefaultChatTitle = (title?: string | null) =>
     !title || title === 'Yeni sohbet' || title === 'New chat';
@@ -295,39 +320,6 @@ export function ChatWorkspace({
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {}
-  };
-
-  const handleExportCurrentChatMarkdown = () => {
-    if (!currentChat || currentChat.messages.length === 0) return;
-    const title = formatChatTitle(currentChat.title);
-    const lines: string[] = [
-      `# ${title}`,
-      '',
-      `_${lang === 'tr' ? 'Longclaw dışa aktarma' : 'Exported from Longclaw'} · ${new Date().toISOString().slice(0, 10)}_`,
-      '',
-      '---',
-      '',
-    ];
-    for (const msg of currentChat.messages) {
-      const speaker =
-        msg.role === 'user' ? (lang === 'tr' ? 'Kullanıcı' : 'You') : 'Longclaw';
-      const cleanedBody = stripGmailDraftBlocks(stripWidgetBlocks(msg.content || '')).trim();
-      lines.push(`## ${speaker}`, '', cleanedBody || (msg.generatedImage ? `_[Image: ${msg.generatedImage.title || 'Generated image'}]_` : ''), '');
-      if (msg.sources && msg.sources.length > 0) {
-        lines.push(`**${lang === 'tr' ? 'Kaynaklar' : 'Sources'}:**`);
-        for (const src of msg.sources) {
-          lines.push(`- [${src.title || src.url}](${src.url})`);
-        }
-        lines.push('');
-      }
-    }
-    const slug = title
-      .toLowerCase()
-      .replace(/[^a-z0-9ğüşöçıİĞÜŞÖÇ]+/gi, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 48) || 'longclaw-chat';
-    triggerFileDownload(`${slug}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
-    showWorkspaceToast(lang === 'tr' ? 'Sohbet Markdown olarak indirildi.' : 'Conversation exported as Markdown.');
   };
 
   const handleExportAllChatsJson = () => {
@@ -359,7 +351,7 @@ export function ChatWorkspace({
   };
 
   // Local chat settings
-  const [depth, setDepth] = useState<'fast' | 'mid' | 'deep'>(
+  const [depth, setDepth] = useState<ChatDepth>(
     currentChat?.depth || platformConfig.defaultDepth || 'mid'
   );
   const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null);
@@ -404,6 +396,7 @@ export function ChatWorkspace({
     } catch {}
   };
   const isAutoModel = selectedModel === 'longclaw-auto';
+  const isUltraCodeSelected = isUltraCodeModel(selectedModel);
   const activeModel = getChatModelOption(selectedModel);
   const activeModelDisplayName =
     selectedModel === 'longclaw-auto'
@@ -441,7 +434,7 @@ export function ChatWorkspace({
   } | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
 
-  // Connectors (Google Workspace — 5 connectors) state; OAuth token lives strictly in memory
+  // Connectors (Google Workspace — 5 connectors + GitHub) state; session tokens live strictly in memory
   const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [initialConnector, setInitialConnector] = useState<ConnectorId>('gmail');
   const [workspaceConnected, setWorkspaceConnected] = useState<boolean>(() =>
@@ -449,6 +442,10 @@ export function ChatWorkspace({
   );
   const [workspaceEmail, setWorkspaceEmail] = useState<string | null>(() =>
     getCachedWorkspaceEmail()
+  );
+  const [githubConnected, setGitHubConnected] = useState<boolean>(() => isGitHubConnected());
+  const [githubUser, setGitHubUser] = useState<GitHubUserProfile | null>(() =>
+    getCachedGitHubUser()
   );
   const [connectorToggles, setConnectorToggles] = useState<WorkspaceConnectorToggles>(
     DEFAULT_CONNECTOR_TOGGLES
@@ -466,6 +463,17 @@ export function ChatWorkspace({
   const [submittingWorkspaceMutation, setSubmittingWorkspaceMutation] = useState(false);
   const [workspaceToast, setWorkspaceToast] = useState<string | null>(null);
 
+  // Scheduled Chats & Tasks state
+  const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [scheduledDraftPrompt, setScheduledDraftPrompt] = useState('');
+  const [scheduledTasks, setScheduledTasks] = useState<ScheduledTask[]>(() =>
+    loadGuestScheduledTasks()
+  );
+  const scheduledTasksRef = useRef<ScheduledTask[]>(scheduledTasks);
+  scheduledTasksRef.current = scheduledTasks;
+  const [runningScheduledIds, setRunningScheduledIds] = useState<string[]>([]);
+  const runningScheduledIdsRef = useRef<Set<string>>(new Set());
+
   // Image Generation & Image Attachment state
   const [imageMode, setImageMode] = useState(false);
   const [imageAspectRatio, setImageAspectRatio] = useState<GeneratedImageData['aspectRatio']>('1:1');
@@ -482,6 +490,11 @@ export function ChatWorkspace({
   const [slashMenuDismissed, setSlashMenuDismissed] = useState(false);
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
 
+  // Inline safety & message editing states
+  const [armedDeleteChatId, setArmedDeleteChatId] = useState<string | null>(null);
+  const [editingUserMsgId, setEditingUserMsgId] = useState<string | null>(null);
+  const [editingUserMsgDraft, setEditingUserMsgDraft] = useState('');
+
   // Input & streaming
   const [inputMessage, setInputMessage] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -492,34 +505,14 @@ export function ChatWorkspace({
   const [streamingSources, setStreamingSources] = useState<{ url: string; title: string }[]>([]);
   const [isVoiceChatOpen, setIsVoiceChatOpen] = useState(false);
   const [botMode, setBotMode] = useState(false);
-  const [botVoiceEnabled, setBotVoiceEnabled] = useState(true);
   const [botStatusLabel, setBotStatusLabel] = useState<string | null>(null);
   const [streamingBotTurns, setStreamingBotTurns] = useState<BotDiscussionTurn[]>([]);
   const [streamingBotActions, setStreamingBotActions] = useState<BotActionReceipt[]>([]);
-  const [speakingBotTurnId, setSpeakingBotTurnId] = useState<string | null>(null);
-  const botVoiceEnabledRef = useRef(true);
-  const botSpeakerRef = useRef<BotDebateSpeaker | null>(null);
   const hiddenOsFilesRef = useRef<
     Array<{ path: string; content: string; updatedAt: number; kind: 'note' | 'code' | 'data' }>
   >([]);
   const hiddenOsHistoryRef = useRef<Array<{ task: string; summary: string }>>([]);
   const [voiceError, setVoiceError] = useState<string | null>(null);
-
-  useEffect(() => {
-    botVoiceEnabledRef.current = botVoiceEnabled;
-    if (!botVoiceEnabled) {
-      botSpeakerRef.current?.stop();
-    }
-  }, [botVoiceEnabled]);
-
-  useEffect(() => {
-    const speaker = new BotDebateSpeaker((turnId) => setSpeakingBotTurnId(turnId));
-    botSpeakerRef.current = speaker;
-    return () => {
-      speaker.stop();
-      botSpeakerRef.current = null;
-    };
-  }, []);
 
   const [readAloudState, setReadAloudState] = useState<ReadAloudState>(() =>
     readAloudController.getState()
@@ -534,7 +527,6 @@ export function ChatWorkspace({
   }, []);
 
   useEffect(() => {
-    botSpeakerRef.current?.stop();
     readAloudController.stop();
   }, [currentChatId]);
 
@@ -605,23 +597,303 @@ export function ChatWorkspace({
     !slashMenuDismissed && inputMessage.startsWith('/') && !/\s/.test(inputMessage)
       ? inputMessage.slice(1)
       : null;
-  const allSlashCommands = getAllSlashCommands(customCommands, lang);
+  const allSlashCommands = getAllSlashCommands(customCommands, lang).filter(
+    (cmd) => !cmd.ultraCodeOnly || isUltraCodeSelected
+  );
   const filteredSlashCommands =
     slashQuery !== null ? filterSlashCommands(allSlashCommands, slashQuery) : [];
   const slashMenuOpen = slashQuery !== null && filteredSlashCommands.length > 0;
 
-  const enabledConnectorCount = workspaceConnected
-    ? Object.values(connectorToggles).filter(Boolean).length
+  const enabledGoogleConnectorCount = workspaceConnected
+    ? (['gmail', 'calendar', 'drive', 'docs', 'tasks'] as const).filter(
+        (id) => connectorToggles[id]
+      ).length
     : 0;
+  const enabledConnectorCount =
+    enabledGoogleConnectorCount + (githubConnected && connectorToggles.github ? 1 : 0);
+  const anyConnectorConnected = workspaceConnected || githubConnected;
+
+  const activeScheduledCount = scheduledTasks.filter((t) => t.status === 'active').length;
 
   const openConnectors = (tab: ConnectorId = 'gmail') => {
     setInitialConnector(tab);
     setConnectorsOpen(true);
   };
 
+  const openScheduledChats = (prefillDraft = '') => {
+    setScheduledDraftPrompt(prefillDraft);
+    setScheduledModalOpen(true);
+  };
+
   const handleToggleConnector = (id: ConnectorId, enabled: boolean) => {
     setConnectorToggles((prev) => ({ ...prev, [id]: enabled }));
   };
+
+  // Subscribe to user's scheduled tasks in Firestore (or localStorage for guests)
+  useEffect(() => {
+    if (!user?.uid) {
+      setScheduledTasks(loadGuestScheduledTasks());
+      return;
+    }
+    const unsub = subscribeToUserScheduledTasks(
+      user.uid,
+      (list) => setScheduledTasks(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid]);
+
+  const handleSaveScheduledTask = async (
+    task: Omit<ScheduledTask, 'userId' | 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => {
+    if (user?.uid) {
+      await saveScheduledTask(user.uid, task, isNew);
+    } else {
+      const fullTask: ScheduledTask = {
+        ...task,
+        userId: 'guest',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      setScheduledTasks((prev) => {
+        const next = isNew
+          ? [...prev, fullTask]
+          : prev.map((t) => (t.id === fullTask.id ? { ...t, ...fullTask } : t));
+        next.sort((a, b) => a.nextRunAt - b.nextRunAt);
+        saveGuestScheduledTasks(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      isNew
+        ? lang === 'tr'
+          ? 'Zamanlanmış sohbet eklendi.'
+          : 'Scheduled chat created.'
+        : lang === 'tr'
+          ? 'Zamanlanmış sohbet güncellendi.'
+          : 'Scheduled chat updated.'
+    );
+  };
+
+  const handleDeleteScheduledTask = async (taskId: string) => {
+    if (user?.uid) {
+      await deleteScheduledTask(user.uid, taskId);
+    } else {
+      setScheduledTasks((prev) => {
+        const next = prev.filter((t) => t.id !== taskId);
+        saveGuestScheduledTasks(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      lang === 'tr' ? 'Zamanlanmış sohbet silindi.' : 'Scheduled chat deleted.'
+    );
+  };
+
+  const handleTogglePauseScheduledTask = async (task: ScheduledTask) => {
+    const nextStatus = task.status === 'paused' ? 'active' : 'paused';
+    const nextRunAt =
+      nextStatus === 'active' && task.nextRunAt <= Date.now()
+        ? computeNextScheduledRunMs(
+            task.scheduleType === 'once' ? 'hourly' : task.scheduleType,
+            Date.now()
+          )
+        : task.nextRunAt;
+    await handleSaveScheduledTask(
+      {
+        id: task.id,
+        title: task.title,
+        prompt: task.prompt,
+        scheduleType: task.scheduleType,
+        model: task.model,
+        depth: task.depth,
+        status: nextStatus,
+        nextRunAt,
+        lastRunAt: task.lastRunAt ?? null,
+        lastChatId: task.lastChatId || '',
+        runCount: task.runCount,
+      },
+      false
+    );
+  };
+
+  const executeScheduledTask = async (task: ScheduledTask) => {
+    if (runningScheduledIdsRef.current.has(task.id)) return;
+    runningScheduledIdsRef.current.add(task.id);
+    setRunningScheduledIds(Array.from(runningScheduledIdsRef.current));
+
+    const runStartedAt = Date.now();
+    try {
+      const safeDepth: ChatDepth =
+        task.depth === 'vision' && !isUltraCodeModel(task.model) ? 'deep' : task.depth;
+      const newChat = onCreateChat(safeDepth);
+      const userMsg: ChatMessage = {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'user',
+        content: task.prompt,
+        createdAt: Date.now(),
+      };
+      const chatTitle = `${task.title}`.slice(0, 120);
+      await onUpdateChatMessages(newChat.id, [userMsg], chatTitle);
+
+      let githubContext: any[] = [];
+      if (
+        githubConnected &&
+        connectorToggles.github &&
+        shouldFetchGitHubContext(task.prompt)
+      ) {
+        try {
+          const repos = await listGitHubRepos({ perPage: 15 });
+          githubContext = repos.map((r) => ({
+            fullName: r.fullName,
+            private: r.private,
+            language: r.language,
+            stargazersCount: r.stargazersCount,
+            openIssuesCount: r.openIssuesCount,
+            description: r.description,
+            htmlUrl: r.htmlUrl,
+          }));
+        } catch {}
+      }
+
+      const res = await fetch(apiUrl('/api/chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: task.prompt }],
+          depth: safeDepth,
+          mode: 'chat',
+          model: task.model || 'longclaw-auto',
+          autoSwitchModel: task.model === 'longclaw-auto',
+          lang,
+          nowIso: new Date().toISOString(),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          workspaceContext: githubContext.length > 0 ? { github: githubContext } : {},
+          modelMemories: modelMemoriesRef.current.map((m) => m.text),
+        }),
+      });
+
+      let fullText = '';
+      let fullThoughts = '';
+      const searches: string[] = [];
+      const sources: { url: string; title: string }[] = [];
+      let routedModelId: string = task.model || 'longclaw-auto';
+
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            try {
+              const ev = JSON.parse(line);
+              if (ev.t === 'tx' && typeof ev.x === 'string') fullText += ev.x;
+              else if (ev.t === 'th' && typeof ev.x === 'string') fullThoughts += ev.x;
+              else if (ev.t === 'meta' && typeof ev.model === 'string') routedModelId = ev.model;
+              else if (ev.t === 'sc' && typeof ev.q === 'string') searches.push(ev.q);
+              else if (ev.t === 'sr' && Array.isArray(ev.s)) {
+                for (const s of ev.s) {
+                  if (s?.url) sources.push({ url: String(s.url), title: String(s.title || s.url) });
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+
+      const assistantMsg: ChatMessage = {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'assistant',
+        content:
+          fullText.trim() ||
+          (lang === 'tr'
+            ? '⚠️ Zamanlanmış sohbet şu anda yanıt üretemedi.'
+            : '⚠️ Scheduled chat could not produce a reply right now.'),
+        thoughts: fullThoughts || undefined,
+        searches: searches.length > 0 ? searches : undefined,
+        sources: sources.length > 0 ? sources : undefined,
+        dur: Math.max(1, Math.round((Date.now() - runStartedAt) / 1000)),
+        modelId: routedModelId,
+        createdAt: Date.now(),
+      };
+
+      await onUpdateChatMessages(newChat.id, [userMsg, assistantMsg], chatTitle);
+
+      const nextStatus = task.scheduleType === 'once' ? 'completed' : 'active';
+      const nextRunAt =
+        task.scheduleType === 'once'
+          ? runStartedAt
+          : computeNextScheduledRunMs(task.scheduleType, Date.now());
+
+      const updatedPayload = {
+        id: task.id,
+        title: task.title,
+        prompt: task.prompt,
+        scheduleType: task.scheduleType,
+        model: task.model,
+        depth: safeDepth,
+        status: nextStatus as 'active' | 'paused' | 'completed',
+        nextRunAt,
+        lastRunAt: Date.now(),
+        lastChatId: newChat.id,
+        runCount: (task.runCount || 0) + 1,
+      };
+
+      if (user?.uid) {
+        await saveScheduledTask(user.uid, updatedPayload, false);
+      } else {
+        setScheduledTasks((prev) => {
+          const next = prev.map((t) =>
+            t.id === task.id ? { ...t, ...updatedPayload, updatedAt: Date.now() } : t
+          );
+          saveGuestScheduledTasks(next);
+          return next;
+        });
+      }
+
+      showWorkspaceToast(
+        lang === 'tr'
+          ? `Zamanlanmış sohbet çalıştı: ${task.title}`
+          : `Scheduled chat completed: ${task.title}`
+      );
+    } catch {
+      showWorkspaceToast(
+        lang === 'tr'
+          ? `Zamanlanmış sohbet çalıştırılamadı: ${task.title}`
+          : `Scheduled chat failed: ${task.title}`
+      );
+    } finally {
+      runningScheduledIdsRef.current.delete(task.id);
+      setRunningScheduledIds(Array.from(runningScheduledIdsRef.current));
+    }
+  };
+
+  // Automatic background scheduler tick (checks every 15s for due scheduled chats)
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const due = scheduledTasksRef.current.filter(
+        (t) =>
+          t.status === 'active' &&
+          t.nextRunAt > 0 &&
+          t.nextRunAt <= now &&
+          !runningScheduledIdsRef.current.has(t.id)
+      );
+      if (due.length > 0) {
+        void executeScheduledTask(due[0]);
+      }
+    };
+    const interval = window.setInterval(tick, 15_000);
+    return () => window.clearInterval(interval);
+  }, [user?.uid, lang, githubConnected, connectorToggles.github]);
 
   const createMessageId = () =>
     `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1029,11 +1301,8 @@ export function ChatWorkspace({
 
   // Sync depth and reset active code preview when chat changes
   useEffect(() => {
-    if (currentChat) {
-      setDepth(currentChat.depth || platformConfig.defaultDepth || 'mid');
-    } else {
-      setDepth(platformConfig.defaultDepth || 'mid');
-    }
+    const nextDepth: ChatDepth = currentChat?.depth || platformConfig.defaultDepth || 'mid';
+    setDepth(nextDepth === 'vision' && !isUltraCodeModel(selectedModel) ? 'deep' : nextDepth);
     setCodePreview(null);
     setPreviewExpanded(false);
     isNearBottomRef.current = true;
@@ -1043,6 +1312,13 @@ export function ChatWorkspace({
     }
     setVoiceError(null);
   }, [currentChat?.id, platformConfig.defaultDepth]);
+
+  // VisionDepth is exclusive to UltraCode models — automatically fall back when switching away
+  useEffect(() => {
+    if (!isUltraCodeSelected && depth === 'vision') {
+      setDepth('deep');
+    }
+  }, [isUltraCodeSelected, depth]);
 
   useEffect(() => {
     if (!platformConfig.imageGenEnabled && !isAdminUser && imageMode) {
@@ -1293,22 +1569,31 @@ export function ChatWorkspace({
           slashMenuOpen ||
             settingsOpen ||
             editingTitleId ||
+            editingUserMsgId ||
+            armedDeleteChatId ||
             modelMenuOpen ||
             profileMenuOpen ||
             mobileMenuOpen ||
             codePreview ||
             connectorsOpen ||
+            scheduledModalOpen ||
             pendingChatGmailAction ||
             pendingWorkspaceMutation ||
             lightboxImageSrc ||
             voice.isRecording ||
-            voice.isTranscribing
+            voice.isTranscribing ||
+            isStreaming
         ),
       handler: () => {
         if (voice.isRecording || voice.isTranscribing) {
           voice.cancelRecording();
         } else if (slashMenuOpen) {
           setSlashMenuDismissed(true);
+        } else if (editingUserMsgId) {
+          setEditingUserMsgId(null);
+          setEditingUserMsgDraft('');
+        } else if (armedDeleteChatId) {
+          setArmedDeleteChatId(null);
         } else if (lightboxImageSrc) {
           setLightboxImageSrc(null);
         } else if (pendingWorkspaceMutation && !submittingWorkspaceMutation) {
@@ -1317,6 +1602,8 @@ export function ChatWorkspace({
           setPendingChatGmailAction(null);
         } else if (settingsOpen) {
           setSettingsOpen(false);
+        } else if (scheduledModalOpen) {
+          setScheduledModalOpen(false);
         } else if (connectorsOpen) {
           setConnectorsOpen(false);
         } else if (editingTitleId) {
@@ -1330,6 +1617,8 @@ export function ChatWorkspace({
         } else if (codePreview) {
           setCodePreview(null);
           setPreviewExpanded(false);
+        } else if (isStreaming) {
+          handleStopStreaming();
         }
       },
     },
@@ -1496,6 +1785,10 @@ export function ChatWorkspace({
         openConnectors('gmail');
         return;
       }
+      if (cmd.actionType === 'schedule') {
+        openScheduledChats('');
+        return;
+      }
       if (cmd.actionType === 'settings') {
         openSettings('commands');
         return;
@@ -1515,6 +1808,25 @@ export function ChatWorkspace({
       if (cmd.actionType === 'depth_deep') {
         setDepth('deep');
         showWorkspaceToast(lang === 'tr' ? 'Derinlik: Derin' : 'Depth: Deep');
+        textareaRef.current?.focus();
+        return;
+      }
+      if (cmd.actionType === 'depth_vision') {
+        if (!isUltraCodeSelected) {
+          showWorkspaceToast(
+            lang === 'tr'
+              ? 'VisionDepth yalnızca UltraCode modellerinde kullanılabilir.'
+              : 'VisionDepth is exclusive to UltraCode models.'
+          );
+          textareaRef.current?.focus();
+          return;
+        }
+        setDepth('vision');
+        showWorkspaceToast(
+          lang === 'tr'
+            ? 'Derinlik: VisionDepth (Saf Kodlama Zihni)'
+            : 'Depth: VisionDepth (Pure Coding Mind)'
+        );
         textareaRef.current?.focus();
         return;
       }
@@ -1551,7 +1863,6 @@ export function ChatWorkspace({
     setBotStatusLabel(null);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
-    botSpeakerRef.current?.stop();
     setStreamingText('');
     setStreamingThoughts('');
     setStreamingSearches([]);
@@ -1580,7 +1891,6 @@ export function ChatWorkspace({
     setBotStatusLabel(null);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
-    botSpeakerRef.current?.stop();
 
     const activeStreamTarget = streamingChatRef.current;
     streamingChatRef.current = null;
@@ -1686,7 +1996,8 @@ export function ChatWorkspace({
 
     // Intercept slash commands (/command ...)
     const parsedCmd = rawText ? parseSlashCommandInput(rawText, customCommands, lang) : null;
-    let effectiveDepth: 'fast' | 'mid' | 'deep' = depth;
+    let effectiveDepth: ChatDepth =
+      depth === 'vision' && !isUltraCodeSelected ? 'deep' : depth;
     let displayText = rawText;
     let promptForApi = rawText;
     let imagePromptOverride: string | null = null;
@@ -1716,20 +2027,39 @@ export function ChatWorkspace({
           openConnectors('gmail');
           return;
         }
+        if (parsedCmd.command.actionType === 'schedule') {
+          clearComposer();
+          openScheduledChats(parsedCmd.args || '');
+          return;
+        }
         if (parsedCmd.command.actionType === 'settings') {
           clearComposer();
           openSettings('commands');
           return;
         }
         if (parsedCmd.overrideDepth) {
+          if (parsedCmd.overrideDepth === 'vision' && !isUltraCodeSelected) {
+            clearComposer();
+            showWorkspaceToast(
+              lang === 'tr'
+                ? 'VisionDepth yalnızca UltraCode modellerinde kullanılabilir.'
+                : 'VisionDepth is exclusive to UltraCode models.'
+            );
+            textareaRef.current?.focus();
+            return;
+          }
           effectiveDepth = parsedCmd.overrideDepth;
           setDepth(parsedCmd.overrideDepth);
           if (!parsedCmd.args && imagesToSend.length === 0) {
             clearComposer();
-            const labelMap = {
+            const labelMap: Record<ChatDepth, string> = {
               fast: lang === 'tr' ? 'Derinlik: Hızlı' : 'Depth: Fast',
               mid: lang === 'tr' ? 'Derinlik: Dengeli' : 'Depth: Balanced',
               deep: lang === 'tr' ? 'Derinlik: Derin' : 'Depth: Deep',
+              vision:
+                lang === 'tr'
+                  ? 'Derinlik: VisionDepth (Saf Kodlama Zihni)'
+                  : 'Depth: VisionDepth (Pure Coding Mind)',
             };
             showWorkspaceToast(labelMap[parsedCmd.overrideDepth]);
             textareaRef.current?.focus();
@@ -1768,6 +2098,22 @@ export function ChatWorkspace({
 
     isNearBottomRef.current = true;
     setShowScrollToBottom(false);
+
+    // Handle /github connector slash command
+    let forceGitHubContext = false;
+    if (connectorCommand && connectorCommand.connectorId === 'github') {
+      if (!githubConnected || !connectorCommand.instruction.trim()) {
+        setInputMessage('');
+        setSlashMenuDismissed(false);
+        if (textareaRef.current) textareaRef.current.style.height = 'auto';
+        openConnectors('github');
+        return;
+      }
+      promptForApi = connectorCommand.instruction.trim();
+      displayText = connectorCommand.instruction.trim();
+      forceGitHubContext = true;
+      connectorCommand = null;
+    }
 
     // If a direct Workspace connector command (/gmail, /calendar, /drive, /docs, /tasks) was invoked
     // and Workspace is not connected yet, initiate Google Workspace connection inside this user gesture.
@@ -1911,7 +2257,6 @@ export function ChatWorkspace({
     setGeneratingImage(wantsImage);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
-    botSpeakerRef.current?.stop();
     setBotStatusLabel(
       wantsBot
         ? lang === 'tr'
@@ -1940,6 +2285,7 @@ export function ChatWorkspace({
             lang,
             existingFiles: hiddenOsFilesRef.current,
             history: hiddenOsHistoryRef.current,
+            modelMemories: modelMemoriesRef.current.map((m) => m.text),
           }),
         });
 
@@ -1995,9 +2341,6 @@ export function ChatWorkspace({
             setBotStatusLabel(
               lang === 'tr' ? 'Botlar planlıyor…' : 'Bots are aligning…'
             );
-            if (botVoiceEnabledRef.current) {
-              botSpeakerRef.current?.enqueue(turn, lang);
-            }
           } else if (ev.type === 'thinking') {
             setBotStatusLabel(
               String(
@@ -2209,6 +2552,7 @@ export function ChatWorkspace({
                 drive: 'Google Drive',
                 docs: 'Google Dokümanlar',
                 tasks: 'Google Görevler',
+                github: 'GitHub',
               }
             : {
                 gmail: 'Gmail',
@@ -2216,6 +2560,7 @@ export function ChatWorkspace({
                 drive: 'Google Drive',
                 docs: 'Google Docs',
                 tasks: 'Google Tasks',
+                github: 'GitHub',
               };
 
         setCheckingWorkspaceLabel(
@@ -2498,19 +2843,33 @@ export function ChatWorkspace({
         drive: Array<{ name: string; mimeType: string; modifiedTime: string }>;
         docs: Array<{ name: string; modifiedTime: string; excerpt: string }>;
         tasks: Array<{ title: string; notes: string; due: string; status: string }>;
+        github: Array<{
+          fullName: string;
+          private: boolean;
+          language: string;
+          stargazersCount: number;
+          openIssuesCount: number;
+          description: string;
+          htmlUrl: string;
+        }>;
       } = {
         calendar: [],
         drive: [],
         docs: [],
         tasks: [],
+        github: [],
       };
 
-      if (workspaceConnected) {
-        const needGmail = connectorToggles.gmail && shouldFetchGmailContext(promptForApi);
-        const needCalendar = connectorToggles.calendar && shouldFetchCalendarContext(promptForApi);
-        const needDrive = connectorToggles.drive && shouldFetchDriveContext(promptForApi);
-        const needDocs = connectorToggles.docs && shouldFetchDocsContext(promptForApi);
-        const needTasks = connectorToggles.tasks && shouldFetchTasksContext(promptForApi);
+      if (workspaceConnected || githubConnected) {
+        const needGmail = workspaceConnected && connectorToggles.gmail && shouldFetchGmailContext(promptForApi);
+        const needCalendar = workspaceConnected && connectorToggles.calendar && shouldFetchCalendarContext(promptForApi);
+        const needDrive = workspaceConnected && connectorToggles.drive && shouldFetchDriveContext(promptForApi);
+        const needDocs = workspaceConnected && connectorToggles.docs && shouldFetchDocsContext(promptForApi);
+        const needTasks = workspaceConnected && connectorToggles.tasks && shouldFetchTasksContext(promptForApi);
+        const needGitHub =
+          githubConnected &&
+          connectorToggles.github &&
+          (forceGitHubContext || shouldFetchGitHubContext(promptForApi));
 
         const activeLabels: string[] = [];
         if (needGmail) activeLabels.push('Gmail');
@@ -2518,6 +2877,7 @@ export function ChatWorkspace({
         if (needDrive) activeLabels.push('Drive');
         if (needDocs) activeLabels.push(lang === 'tr' ? 'Dokümanlar' : 'Docs');
         if (needTasks) activeLabels.push(lang === 'tr' ? 'Görevler' : 'Tasks');
+        if (needGitHub) activeLabels.push('GitHub');
 
         if (activeLabels.length > 0) {
           setCheckingWorkspaceLabel(
@@ -2527,6 +2887,7 @@ export function ChatWorkspace({
           );
 
           let sessionExpired = false;
+          let githubExpired = false;
           const handleErr = (err: any) => {
             if (
               err?.code === 'GMAIL_TOKEN_EXPIRED' ||
@@ -2627,6 +2988,29 @@ export function ChatWorkspace({
                   }
                 })()
               : Promise.resolve(),
+            needGitHub
+              ? (async () => {
+                  try {
+                    const repos = await listGitHubRepos({ perPage: 15 });
+                    workspaceContext.github = repos.map((r) => ({
+                      fullName: r.fullName,
+                      private: r.private,
+                      language: r.language,
+                      stargazersCount: r.stargazersCount,
+                      openIssuesCount: r.openIssuesCount,
+                      description: r.description,
+                      htmlUrl: r.htmlUrl,
+                    }));
+                  } catch (err: any) {
+                    if (
+                      err?.code === 'GITHUB_TOKEN_EXPIRED' ||
+                      err?.code === 'GITHUB_AUTH_REQUIRED'
+                    ) {
+                      githubExpired = true;
+                    }
+                  }
+                })()
+              : Promise.resolve(),
           ]);
 
           setCheckingWorkspaceLabel(null);
@@ -2634,6 +3018,15 @@ export function ChatWorkspace({
             setWorkspaceConnected(false);
             setWorkspaceEmail(null);
             showWorkspaceToast(cText.connectors.sessionExpired);
+          }
+          if (githubExpired) {
+            setGitHubConnected(false);
+            setGitHubUser(null);
+            showWorkspaceToast(
+              lang === 'tr'
+                ? 'GitHub oturumunun süresi doldu. Bağlayıcılardan tekrar bağlan.'
+                : 'GitHub session expired. Reconnect in Connectors.'
+            );
           }
         }
       }
@@ -2671,132 +3064,261 @@ export function ChatWorkspace({
             : {}),
         }));
 
-      const response = await fetch(apiUrl('/api/chat'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: abortControllerRef.current.signal,
-        body: JSON.stringify({
-          messages: apiMessages,
-          depth: effectiveDepth,
-          mode: 'chat',
-          model: selectedModel,
-          autoSwitchModel: isAutoModel,
-          lang,
-          nowIso: new Date().toISOString(),
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-          gmailConnected: workspaceConnected && connectorToggles.gmail,
-          gmailContext,
-          workspaceContext,
-        }),
+      const MAX_CHAT_ATTEMPTS = 3;
+      const chatPayload = JSON.stringify({
+        messages: apiMessages,
+        depth: effectiveDepth,
+        mode: 'chat',
+        model: selectedModel,
+        autoSwitchModel: isAutoModel,
+        lang,
+        nowIso: new Date().toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        gmailConnected: workspaceConnected && connectorToggles.gmail,
+        gmailContext,
+        workspaceContext,
+        modelMemories: modelMemoriesRef.current.map((m) => m.text),
       });
 
-      if (!response.ok) {
-        if (isStaticHostErrorResponse(response)) {
-          throw new Error(getStaticHostNotice(lang));
-        }
-        const errJson = await response.json().catch(() => ({}));
-        throw new Error(errJson.error || `HTTP ${response.status}`);
-      }
+      const waitAbortable = (ms: number, signal: AbortSignal) =>
+        new Promise<void>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(new DOMException('Aborted', 'AbortError'));
+            return;
+          }
+          const onAbort = () => {
+            window.clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          };
+          const timer = window.setTimeout(() => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
 
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error(cText.readBodyError);
+      const isNonRetriableChatError = (err: any): boolean => {
+        if (!err) return false;
+        if (err.name === 'AbortError' || streamCancelledRef.current) return true;
+        if (err.nonRetriable) return true;
+        const status = Number(err.httpStatus);
+        if (status && [400, 401, 403, 404, 413, 422].includes(status)) return true;
+        return false;
+      };
 
-      const decoder = new TextDecoder();
-      let buffer = '';
       let accumulatedText = '';
       let accumulatedThoughts = '';
       let accumulatedSearches: string[] = [];
       let accumulatedSources: { url: string; title: string }[] = [];
       let resolvedModelId: ChatModelId = selectedModel;
+      let lastAttemptError: any = null;
 
-      stopTypewriterPacer();
-      streamTargetTextRef.current = '';
-      streamDisplayedLenRef.current = 0;
-      streamDisplayedTextRef.current = '';
-      streamDoneRef.current = false;
-      streamCancelledRef.current = false;
+      for (let attempt = 1; attempt <= MAX_CHAT_ATTEMPTS; attempt++) {
+        if (streamCancelledRef.current || abortControllerRef.current?.signal.aborted) {
+          return;
+        }
 
-      const processNdjsonLine = (rawLine: string) => {
-        const line = rawLine.trim();
-        if (!line) return;
+        accumulatedText = '';
+        accumulatedThoughts = '';
+        accumulatedSearches = [];
+        accumulatedSources = [];
+        resolvedModelId = selectedModel;
+
+        stopTypewriterPacer();
+        streamTargetTextRef.current = '';
+        streamDisplayedLenRef.current = 0;
+        streamDisplayedTextRef.current = '';
+        streamDoneRef.current = false;
+        streamCancelledRef.current = false;
+        setStreamingText('');
+        setStreamingThoughts('');
+        setStreamingSearches([]);
+        setStreamingSources([]);
+        setStreamingModelId(selectedModel);
+
+        if (attempt > 1) {
+          setCheckingWorkspaceLabel(
+            lang === 'tr'
+              ? `Yanıt alınamadı, tekrar deneniyor (${attempt}/${MAX_CHAT_ATTEMPTS})…`
+              : `Retrying automatically (${attempt}/${MAX_CHAT_ATTEMPTS})…`
+          );
+        }
+
+        const parentSignal = abortControllerRef.current.signal;
+        const attemptController = new AbortController();
+        let attemptTimedOut = false;
+        const onParentAbort = () => attemptController.abort();
+        parentSignal.addEventListener('abort', onParentAbort, { once: true });
+
+        let stallTimer: number | null = null;
+        const resetStallTimer = () => {
+          if (stallTimer !== null) window.clearTimeout(stallTimer);
+          stallTimer = window.setTimeout(() => {
+            attemptTimedOut = true;
+            attemptController.abort();
+          }, 32_000);
+        };
+        const clearStallTimer = () => {
+          if (stallTimer !== null) {
+            window.clearTimeout(stallTimer);
+            stallTimer = null;
+          }
+        };
+
         try {
-          const event = JSON.parse(line);
-          if (event.t === 'hb') {
-            return;
-          } else if (event.t === 'meta' && isValidChatModel(event.model)) {
-            resolvedModelId = event.model;
-            setStreamingModelId(event.model);
-            return;
-          } else if (event.t === 'ws' && Array.isArray(event.q)) {
-            const qs = event.q
-              .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
-              .map((q: string) => q.trim());
-            if (qs.length > 0) {
-              accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
-              setStreamingSearches(accumulatedSearches);
-            }
-          } else if (event.t === 'src') {
-            if (Array.isArray(event.searches)) {
-              const qs = event.searches
-                .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
-                .map((q: string) => q.trim());
-              if (qs.length > 0) {
-                accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
-                setStreamingSearches(accumulatedSearches);
-              }
-            }
-            if (Array.isArray(event.sources)) {
-              const validSources = event.sources
-                .map((s: any) => {
-                  const safeUrl = typeof s?.url === 'string' ? sanitizeSafeSourceUrl(s.url) : null;
-                  const title = typeof s?.title === 'string' ? s.title.trim() : '';
-                  return safeUrl ? { url: safeUrl, title: title || formatSourceHost(safeUrl) } : null;
-                })
-                .filter(
-                  (s: { url: string; title: string } | null): s is { url: string; title: string } =>
-                    Boolean(s)
-                );
-              if (validSources.length > 0) {
-                accumulatedSources = validSources;
-                setStreamingSources(validSources);
-              }
-            }
-          } else if (event.t === 'tx') {
-            accumulatedText += event.x;
-            streamTargetTextRef.current = accumulatedText;
-            startTypewriterPacer();
-          } else if (event.t === 'th') {
-            accumulatedThoughts += event.x;
-            setStreamingThoughts(accumulatedThoughts);
-          } else if (event.t === 'err') {
-            throw new Error(event.x || cText.streamError);
-          }
-        } catch (parseErr: any) {
-          if (!(parseErr instanceof SyntaxError)) {
-            throw parseErr;
-          }
-        }
-      };
+          resetStallTimer();
+          const response = await fetch(apiUrl('/api/chat'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: attemptController.signal,
+            body: chatPayload,
+          });
+          resetStallTimer();
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          buffer += decoder.decode();
-          if (buffer.trim()) {
-            processNdjsonLine(buffer);
-            buffer = '';
+          if (!response.ok) {
+            if (isStaticHostErrorResponse(response)) {
+              const staticErr: any = new Error(getStaticHostNotice(lang));
+              staticErr.nonRetriable = true;
+              throw staticErr;
+            }
+            const errJson = await response.json().catch(() => ({}));
+            const httpErr: any = new Error(errJson.error || `HTTP ${response.status}`);
+            httpErr.httpStatus = response.status;
+            throw httpErr;
           }
+
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error(cText.readBodyError);
+
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          const processNdjsonLine = (rawLine: string) => {
+            const line = rawLine.trim();
+            if (!line) return;
+            try {
+              const event = JSON.parse(line);
+              if (event.t === 'hb') {
+                return;
+              } else if (event.t === 'meta' && isValidChatModel(event.model)) {
+                resolvedModelId = event.model;
+                setStreamingModelId(event.model);
+                return;
+              } else if (event.t === 'ws' && Array.isArray(event.q)) {
+                const qs = event.q
+                  .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+                  .map((q: string) => q.trim());
+                if (qs.length > 0) {
+                  setCheckingWorkspaceLabel(null);
+                  accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
+                  setStreamingSearches(accumulatedSearches);
+                }
+              } else if (event.t === 'src') {
+                if (Array.isArray(event.searches)) {
+                  const qs = event.searches
+                    .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+                    .map((q: string) => q.trim());
+                  if (qs.length > 0) {
+                    accumulatedSearches = Array.from(new Set([...accumulatedSearches, ...qs]));
+                    setStreamingSearches(accumulatedSearches);
+                  }
+                }
+                if (Array.isArray(event.sources)) {
+                  const validSources = event.sources
+                    .map((s: any) => {
+                      const safeUrl = typeof s?.url === 'string' ? sanitizeSafeSourceUrl(s.url) : null;
+                      const title = typeof s?.title === 'string' ? s.title.trim() : '';
+                      return safeUrl ? { url: safeUrl, title: title || formatSourceHost(safeUrl) } : null;
+                    })
+                    .filter(
+                      (s: { url: string; title: string } | null): s is { url: string; title: string } =>
+                        Boolean(s)
+                    );
+                  if (validSources.length > 0) {
+                    accumulatedSources = validSources;
+                    setStreamingSources(validSources);
+                  }
+                }
+              } else if (event.t === 'tx') {
+                if (attempt > 1) setCheckingWorkspaceLabel(null);
+                accumulatedText += event.x;
+                streamTargetTextRef.current = accumulatedText;
+                startTypewriterPacer();
+              } else if (event.t === 'th') {
+                if (attempt > 1) setCheckingWorkspaceLabel(null);
+                accumulatedThoughts += event.x;
+                setStreamingThoughts(accumulatedThoughts);
+              } else if (event.t === 'err') {
+                throw new Error(event.x || cText.streamError);
+              }
+            } catch (parseErr: any) {
+              if (!(parseErr instanceof SyntaxError)) {
+                throw parseErr;
+              }
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            resetStallTimer();
+            if (done) {
+              buffer += decoder.decode();
+              if (buffer.trim()) {
+                processNdjsonLine(buffer);
+                buffer = '';
+              }
+              break;
+            }
+
+            buffer += decoder.decode(value, { stream: true });
+            let newlineIndex: number;
+
+            while ((newlineIndex = buffer.indexOf('\n')) >= 0) {
+              const line = buffer.slice(0, newlineIndex);
+              buffer = buffer.slice(newlineIndex + 1);
+              processNdjsonLine(line);
+            }
+          }
+
+          clearStallTimer();
+          parentSignal.removeEventListener('abort', onParentAbort);
+
+          if (!accumulatedText.trim()) {
+            throw new Error(cText.noResponseFallback);
+          }
+
+          setCheckingWorkspaceLabel(null);
+          lastAttemptError = null;
           break;
-        }
+        } catch (rawAttemptErr: any) {
+          clearStallTimer();
+          parentSignal.removeEventListener('abort', onParentAbort);
 
-        buffer += decoder.decode(value, { stream: true });
-        let newlineIndex: number;
+          const attemptErr =
+            attemptTimedOut && !parentSignal.aborted && !streamCancelledRef.current
+              ? new Error(
+                  lang === 'tr'
+                    ? 'Bağlantı zaman aşımına uğradı.'
+                    : 'Connection timed out while waiting for a reply.'
+                )
+              : rawAttemptErr;
 
-        while ((newlineIndex = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, newlineIndex);
-          buffer = buffer.slice(newlineIndex + 1);
-          processNdjsonLine(line);
+          lastAttemptError = attemptErr;
+          if (isNonRetriableChatError(attemptErr) || attempt >= MAX_CHAT_ATTEMPTS) {
+            setCheckingWorkspaceLabel(null);
+            throw attemptErr;
+          }
+          setCheckingWorkspaceLabel(
+            lang === 'tr'
+              ? `Yanıt alınamadı, tekrar deneniyor (${attempt + 1}/${MAX_CHAT_ATTEMPTS})…`
+              : `Retrying automatically (${attempt + 1}/${MAX_CHAT_ATTEMPTS})…`
+          );
+          await waitAbortable(attempt * 900, parentSignal);
         }
+      }
+
+      if (lastAttemptError) {
+        throw lastAttemptError;
       }
 
       // Let the smooth character-by-character typewriter finish draining the tail cleanly
@@ -2936,6 +3458,32 @@ export function ChatWorkspace({
         targetChatOverride: { ...liveChat, messages: msgs },
       });
     }
+  };
+
+  const handleSaveEditedUserMessage = (msgIndex: number) => {
+    if (isStreaming) return;
+    const trimmed = editingUserMsgDraft.trim();
+    if (!trimmed) return;
+    const liveChat =
+      (currentChatIdRef.current
+        ? chatsRef.current.find((c) => c.id === currentChatIdRef.current)
+        : null) || currentChat;
+    if (!liveChat?.messages?.length || msgIndex < 0 || msgIndex >= liveChat.messages.length) return;
+    const targetMsg = liveChat.messages[msgIndex];
+    if (!targetMsg || targetMsg.role !== 'user') return;
+
+    const updatedUserMsg: ChatMessage = {
+      ...targetMsg,
+      content: trimmed,
+    };
+    const truncatedHistory = [...liveChat.messages.slice(0, msgIndex), updatedUserMsg];
+    setEditingUserMsgId(null);
+    setEditingUserMsgDraft('');
+    void onUpdateChatMessages(liveChat.id, truncatedHistory);
+    void handleSendMessage(trimmed, targetMsg.images || [], {
+      reuseExistingHistory: truncatedHistory,
+      targetChatOverride: { ...liveChat, messages: truncatedHistory },
+    });
   };
 
   const optimizeImageFile = (file: File): Promise<AttachedImage> => {
@@ -3079,12 +3627,10 @@ export function ChatWorkspace({
   };
 
   const handleCopyMessage = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextReliable(text);
+    if (ok) {
       setCopiedMessageId(id);
       setTimeout(() => setCopiedMessageId(null), 1600);
-    } catch {
-      // Clipboard API may be blocked in restricted iframe contexts
     }
   };
 
@@ -3111,88 +3657,125 @@ export function ChatWorkspace({
 
       {/* Architectural Sidebar */}
       <aside
-        className={`sidebar-3d fixed md:static inset-y-0 left-0 z-40 h-full shrink-0 overflow-hidden border-[var(--bd)] transition-transform md:transition-[width,opacity,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform w-[82vw] max-w-[300px] md:w-[276px] border-r ${
+        className={`sidebar-3d fixed md:static inset-y-0 left-0 z-40 h-full shrink-0 overflow-hidden border-[var(--bd)] transition-transform md:transition-[width,opacity,transform] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform w-[82vw] max-w-[288px] md:w-[264px] border-r ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         } md:translate-x-0 ${
           sidebarOpen
-            ? 'md:w-[276px] md:border-r md:opacity-100'
+            ? 'md:w-[264px] md:border-r md:opacity-100'
             : 'md:w-0 md:border-r-0 md:opacity-0 md:pointer-events-none'
         }`}
       >
-        <div className="w-[82vw] max-w-[300px] md:w-[276px] h-full flex flex-col px-3.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] gap-3.5">
+        <div className="w-[82vw] max-w-[288px] md:w-[264px] h-full flex flex-col px-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] gap-3">
           {/* Brand Header */}
-          <div className="flex items-center justify-between px-1 py-1">
+          <div className="flex items-center justify-between px-1.5 py-0.5">
             <button
               onClick={onBackToLanding}
-              className="flex items-center gap-2 font-space font-semibold text-base tracking-tight text-[var(--tx)] hover:opacity-80 transition-opacity cursor-pointer"
+              className="flex items-center gap-2 font-space font-semibold text-[15px] tracking-[-0.02em] text-[var(--tx)] hover:opacity-75 transition-opacity cursor-pointer"
               title={cText.backToLandingTitle}
             >
-              <LongclawLogo className="w-6 h-6 text-[var(--tx)]" />
+              <LongclawLogo className="w-[22px] h-[22px] text-[var(--tx)]" />
               <span>Longclaw</span>
             </button>
 
             <button
               onClick={() => onSetMobileMenuOpen(false)}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
               aria-label={cText.closeMenuAria}
             >
-              <X className="w-4.5 h-4.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Primary Action & Utility Stack */}
-          <div className="space-y-2 shrink-0">
+          <div className="space-y-1.5 shrink-0">
             <button
               onClick={() => {
                 onNewChat();
                 onSetMobileMenuOpen(false);
               }}
               title={`${cText.newChatTitle} (${modKey}+K)`}
-              className="btn-3d-primary w-full flex items-center justify-between py-2.5 px-3.5 rounded-full font-medium text-sm md:text-[13px] cursor-pointer whitespace-nowrap"
+              className="btn-3d-primary w-full flex items-center justify-between py-2.5 px-3 rounded-xl font-medium text-[13px] cursor-pointer whitespace-nowrap"
             >
               <span className="flex items-center gap-2">
-                <SquarePen className="w-4 h-4 shrink-0" />
+                <SquarePen className="w-3.5 h-3.5 shrink-0" />
                 <span>{cText.newChatTitle}</span>
               </span>
-              <span className="hidden sm:inline text-[10px] font-mono opacity-75">
-                {modKey}+K
+              <span className="hidden sm:inline text-[10.5px] tabular-nums opacity-70">
+                {modKey}K
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                openConnectors('gmail');
+                openConnectors(githubConnected && !workspaceConnected ? 'github' : 'gmail');
                 onSetMobileMenuOpen(false);
               }}
-              className="btn-3d-soft w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] md:text-xs font-medium cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                {workspaceConnected ? (
+              <span className="flex items-center gap-2 min-w-0">
+                {anyConnectorConnected ? (
                   <div className="flex items-center -space-x-1 shrink-0">
-                    <GmailIcon className="w-3.5 h-3.5" />
-                    <GoogleCalendarIcon className="w-3.5 h-3.5" />
-                    <GoogleDriveIcon className="w-3.5 h-3.5" />
+                    {workspaceConnected && (
+                      <>
+                        <GmailIcon className="w-3.5 h-3.5" />
+                        <GoogleCalendarIcon className="w-3.5 h-3.5" />
+                      </>
+                    )}
+                    {githubConnected && <GitHubIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
+                    {workspaceConnected && !githubConnected && (
+                      <GoogleDriveIcon className="w-3.5 h-3.5" />
+                    )}
                   </div>
                 ) : (
-                  <ConnectorsIcon className="w-4 h-4 text-[var(--ac)] shrink-0" />
+                  <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
                 )}
                 <span className="truncate">{cText.connectors.title}</span>
               </span>
               <span
-                className={`text-[11px] shrink-0 tabular-nums font-mono ${
-                  workspaceConnected
+                className={`text-[11px] shrink-0 tabular-nums ${
+                  anyConnectorConnected
                     ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
                     : 'text-[var(--mut)]'
                 }`}
               >
-                {workspaceConnected ? `${enabledConnectorCount}/5` : '5'}
+                {anyConnectorConnected ? `${enabledConnectorCount}/6` : '6'}
               </span>
             </button>
 
-            {/* Machined Recessed 3D Search Input */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <button
+              type="button"
+              onClick={() => {
+                openScheduledChats('');
+                onSetMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                <span className="truncate">
+                  {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
+                {runningScheduledIds.length > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                )}
+                <span
+                  className={
+                    activeScheduledCount > 0
+                      ? 'text-[var(--tx)] font-semibold'
+                      : 'text-[var(--mut)]'
+                  }
+                >
+                  {activeScheduledCount}
+                </span>
+              </span>
+            </button>
+
+            {/* Recessed Search Input */}
+            <div className="relative pt-0.5">
+              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-[calc(50%+1px)] -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -3200,14 +3783,14 @@ export function ChatWorkspace({
                 title={cText.searchTitle}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="well-3d w-full rounded-lg pl-8.5 pr-7 py-2 md:py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                className="well-3d w-full rounded-xl pl-8.5 pr-7 py-2 md:py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                  className="absolute right-2.5 top-[calc(50%+1px)] -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -3257,10 +3840,10 @@ export function ChatWorkspace({
                         onSelectChat(c.id);
                         onSetMobileMenuOpen(false);
                       }}
-                      className={`group relative flex items-center gap-2 px-3 py-2.5 md:py-2 min-h-[42px] md:min-h-0 rounded-xl text-[13.5px] md:text-[13px] font-medium cursor-pointer transition-colors border ${
+                      className={`group relative flex items-center gap-2 px-2.5 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl text-[13px] font-medium cursor-pointer transition-all border ${
                         isActive
-                          ? 'bg-[var(--card)] border-[var(--bd)] text-[var(--tx)] font-semibold shadow-[0_1px_2px_rgba(23,22,20,0.05)]'
-                          : 'border-transparent text-[var(--mut)] hover:bg-[var(--card)]/60 hover:text-[var(--tx)]'
+                          ? 'bg-[var(--card)] border-[var(--bd)] text-[var(--tx)] font-semibold shadow-[0_1px_2px_rgba(28,25,23,0.05)]'
+                          : 'border-transparent text-[var(--mut)] hover:bg-[var(--card)]/70 hover:text-[var(--tx)]'
                       }`}
                     >
                       {isEditing ? (
@@ -3341,12 +3924,41 @@ export function ChatWorkspace({
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleDeleteChatSafe(c.id);
+                                if (armedDeleteChatId === c.id) {
+                                  setArmedDeleteChatId(null);
+                                  handleDeleteChatSafe(c.id);
+                                } else {
+                                  setArmedDeleteChatId(c.id);
+                                  window.setTimeout(() => {
+                                    setArmedDeleteChatId((curr) => (curr === c.id ? null : curr));
+                                  }, 3500);
+                                }
                               }}
-                              className="p-2 md:p-1 rounded-lg text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf)] cursor-pointer"
-                              title={cText.deleteTitle}
+                              className={`p-2 md:p-1 rounded-lg transition-colors cursor-pointer ${
+                                armedDeleteChatId === c.id
+                                  ? 'bg-red-500 text-white hover:bg-red-600'
+                                  : 'text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf)]'
+                              }`}
+                              title={
+                                armedDeleteChatId === c.id
+                                  ? lang === 'tr'
+                                    ? 'Silmek için tekrar tıkla'
+                                    : 'Click again to delete'
+                                  : cText.deleteTitle
+                              }
+                              aria-label={
+                                armedDeleteChatId === c.id
+                                  ? lang === 'tr'
+                                    ? 'Silmeyi onayla'
+                                    : 'Confirm delete'
+                                  : cText.deleteTitle
+                              }
                             >
-                              <Trash2 className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                              {armedDeleteChatId === c.id ? (
+                                <Check className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                              )}
                             </button>
                           </div>
                         </>
@@ -3358,7 +3970,7 @@ export function ChatWorkspace({
                 return sections.map((section) => (
                   <div key={section.id} className="space-y-1">
                     {pinnedChats.length > 0 && (
-                      <div className="px-3 pt-1 pb-0.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-[var(--mut)]/80 select-none">
+                      <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[var(--mut)]/85 select-none">
                         {section.label}
                       </div>
                     )}
@@ -3378,7 +3990,7 @@ export function ChatWorkspace({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 6, scale: 0.97 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="surface-3d-elevated absolute bottom-14 left-0 right-0 rounded-2xl p-2 space-y-1 text-xs z-50"
+                className="surface-3d-elevated absolute bottom-14 left-0 right-0 rounded-xl p-1.5 space-y-0.5 text-xs z-50"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 py-2 border-b border-[var(--bd)] space-y-1">
@@ -3386,7 +3998,12 @@ export function ChatWorkspace({
                     <p className="font-medium text-[var(--tx)] truncate">
                       {effectiveDisplayName}
                     </p>
-                    <MedalIconsRow medals={userMedals} lang={lang} size="xs" />
+                    <MedalIconsRow
+                      medals={userMedals}
+                      customMedals={userCustomMedals}
+                      lang={lang}
+                      size="xs"
+                    />
                   </div>
                   <p className="text-[11px] text-[var(--mut)] truncate">
                     {user?.email || ''}
@@ -3525,7 +4142,13 @@ export function ChatWorkspace({
                   <p className="text-xs font-semibold text-[var(--tx)] truncate">
                     {effectiveDisplayName}
                   </p>
-                  <MedalIconsRow medals={userMedals} lang={lang} size="xs" maxVisible={3} />
+                  <MedalIconsRow
+                    medals={userMedals}
+                    customMedals={userCustomMedals}
+                    lang={lang}
+                    size="xs"
+                    maxVisible={3}
+                  />
                 </div>
                 <p className="text-[10px] text-[var(--mut)] truncate">
                   {user?.email || (lang === 'tr' ? 'Misafir · Bu cihazda' : 'Guest · Local only')}
@@ -3550,20 +4173,20 @@ export function ChatWorkspace({
       {/* Main Chat Canvas */}
       <main className="ambient-chat-canvas flex-1 flex flex-col min-w-0 h-full relative">
         {/* Calm Minimal Top Bar */}
-        <header className="relative z-10 min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 bg-[var(--bg)]/94 md:bg-[var(--bg)]/78 md:backdrop-blur-lg border-b border-[var(--bd)]/65 shrink-0">
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+        <header className="@container relative z-10 h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 @[760px]:px-5 flex items-center justify-between gap-1.5 @[640px]:gap-3 bg-[var(--bg)]/92 md:bg-[var(--bg)]/84 md:backdrop-blur-md border-b border-[var(--bd)]/80 shrink-0 overflow-x-clip">
+          <div className="flex items-center gap-1 @[520px]:gap-2 min-w-0 flex-1 overflow-hidden">
             <button
               onClick={() => onSetMobileMenuOpen(true)}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               aria-label={cText.openSidebarAria}
               title={`${cText.sidebarLabel} (${modKey}+B)`}
             >
-              <Menu className="w-4.5 h-4.5" />
+              <Menu className="w-4 h-4" />
             </button>
 
             <button
               onClick={onToggleSidebar}
-              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               aria-label={sidebarOpen ? cText.hideSidebar : cText.showSidebar}
               title={`${sidebarOpen ? cText.hideSidebar : cText.showSidebar} (${modKey}+B)`}
             >
@@ -3578,7 +4201,7 @@ export function ChatWorkspace({
               <button
                 type="button"
                 onClick={onNewChat}
-                className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                 aria-label={cText.newChatTitle}
                 title={`${cText.newChatTitle} (${modKey}+K)`}
               >
@@ -3586,67 +4209,43 @@ export function ChatWorkspace({
               </button>
             )}
 
-            <h2 className="font-soft text-[15px] font-semibold tracking-tight truncate min-w-0">
+            <h2 className="font-soft text-[14px] font-semibold tracking-[-0.015em] text-[var(--tx)]/90 truncate min-w-0 flex-1">
               {formatChatTitle(currentChat?.title)}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {currentChat && currentChat.messages.length > 0 && (
-              <button
-                type="button"
-                onClick={handleExportCurrentChatMarkdown}
-                title={lang === 'tr' ? 'Sohbeti Markdown (.md) olarak indir' : 'Export conversation as Markdown (.md)'}
-                aria-label={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
-                className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-              >
-                <Download className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setBotMode((prev) => {
-                  const next = !prev;
-                  if (next) setImageMode(false);
-                  return next;
-                });
-                textareaRef.current?.focus();
-              }}
-              title={
-                lang === 'tr'
-                  ? 'Longclaw Bot — Arka planda otonom araştırma, hesaplama ve kod'
-                  : 'Longclaw Bot — Autonomous background search, compute & code'
-              }
-              aria-label="Longclaw Bot"
-              aria-pressed={botMode}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                botMode
-                  ? 'border-[var(--ac)] bg-[var(--ac)] text-[var(--on)]'
-                  : 'border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)]'
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Longclaw Bot</span>
-              <span className="sm:hidden">Bot</span>
-            </button>
-            {/* Calm Pill Segmented Reasoning Depth Switch */}
-            <div className="segmented-track-3d flex items-center gap-0.5 p-1 rounded-full text-xs">
+          <div className="flex items-center gap-1 @[600px]:gap-2 shrink-0">
+            {/* Clean Segmented Reasoning Depth Switch (VisionDepth unlocked exclusively for UltraCode models) */}
+            <div className="segmented-track-3d h-8 flex items-center gap-0.5 p-0.5 rounded-xl text-xs shrink-0">
               {(
                 [
-                  { id: 'fast', label: cText.depthFast, title: cText.depthFastTitle, Icon: FastDepthIcon },
-                  { id: 'mid', label: cText.depthMid, title: cText.depthMidTitle, Icon: BalancedDepthIcon },
-                  { id: 'deep', label: cText.depthDeep, title: cText.depthDeepTitle, Icon: DeepDepthIcon },
-                ] as const
+                  { id: 'fast' as const, label: cText.depthFast, title: cText.depthFastTitle, Icon: FastDepthIcon },
+                  { id: 'mid' as const, label: cText.depthMid, title: cText.depthMidTitle, Icon: BalancedDepthIcon },
+                  { id: 'deep' as const, label: cText.depthDeep, title: cText.depthDeepTitle, Icon: DeepDepthIcon },
+                  ...(isUltraCodeSelected
+                    ? [
+                        {
+                          id: 'vision' as const,
+                          label: cText.depthVision,
+                          title: cText.depthVisionTitle,
+                          Icon: VisionDepthIcon,
+                        },
+                      ]
+                    : []),
+                ]
               ).map(({ id, label, title, Icon }) => {
                 const active = depth === id;
                 return (
                   <motion.button
                     key={id}
-                    whileTap={{ scale: 0.94 }}
+                    whileTap={{ scale: 0.96 }}
                     transition={LIQUID_TAP}
                     onClick={() => setDepth(id)}
-                    className={`relative flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`relative h-full flex items-center justify-center gap-1.5 rounded-[9px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      isUltraCodeSelected
+                        ? 'w-7 @[680px]:w-auto px-0 @[680px]:px-2.5'
+                        : 'w-7 @[540px]:w-auto px-0 @[540px]:px-2.5'
+                    } ${
                       active
                         ? 'text-[var(--tx)] font-semibold'
                         : 'text-[var(--mut)] hover:text-[var(--tx)]'
@@ -3656,18 +4255,24 @@ export function ChatWorkspace({
                   >
                     {active && (
                       <motion.span
-                        layoutId="workspace-depth-pill"
+                        layoutId={`workspace-depth-pill-${codePreview ? 'split' : 'full'}-${sidebarOpen ? 'sb' : 'nosb'}`}
                         transition={LIQUID_MORPH}
-                        className="segmented-thumb-3d absolute inset-0 rounded-full"
+                        className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
                         aria-hidden="true"
                       />
                     )}
                     <Icon
-                      className={`relative z-10 w-3.5 h-3.5 transition-colors ${
+                      className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-colors ${
                         active ? 'text-[var(--editorial-accent)]' : ''
                       }`}
                     />
-                    <span className="relative z-10 hidden sm:inline">{label}</span>
+                    <span
+                      className={`relative z-10 hidden ${
+                        isUltraCodeSelected ? '@[680px]:inline' : '@[540px]:inline'
+                      }`}
+                    >
+                      {label}
+                    </span>
                   </motion.button>
                 );
               })}
@@ -3762,9 +4367,11 @@ export function ChatWorkspace({
         <div
           ref={messagesScrollRef}
           onScroll={handleMessagesScroll}
-          className="scroll-touch-smooth flex-1 overflow-y-auto overflow-x-hidden px-3.5 pt-5 pb-6 sm:px-8 sm:py-8 flex flex-col"
+          className={`scroll-touch-smooth flex-1 overflow-y-auto overflow-x-hidden px-3.5 pt-5 pb-10 sm:px-8 sm:pt-8 sm:pb-12 flex flex-col ${
+            !currentChat?.messages || currentChat.messages.length === 0 ? 'workspace-welcome-aura' : ''
+          }`}
         >
-          <div className="w-full max-w-[46rem] mx-auto space-y-5 sm:space-y-7 min-w-0 flex-1 flex flex-col">
+          <div className="w-full max-w-[46rem] mx-auto space-y-6 sm:space-y-8 min-w-0 flex-1 flex flex-col">
             {(!currentChat?.messages || currentChat.messages.length === 0) &&
               (() => {
                 const ew = cText.emptyWorkspace;
@@ -3779,22 +4386,26 @@ export function ChatWorkspace({
                     : hour < 18
                       ? ew.greetingAfternoon(firstName)
                       : ew.greetingEvening(firstName);
-                const quickPrompts = cText.suggestions.slice(0, 3);
-
                 return (
-                  <div className="flex-1 flex flex-col justify-center py-8 px-1 space-y-9 animate-up max-w-2xl mx-auto w-full text-center">
-                    <div className="space-y-3.5 flex flex-col items-center">
-                      <div className="w-11 h-11 rounded-2xl bg-[var(--card)] border border-[var(--bd)] flex items-center justify-center">
-                        <LongclawLogo className="w-[24px] h-[24px] text-[var(--tx)]" />
-                      </div>
+                  <div className="flex-1 flex flex-col items-center justify-center py-10 px-2 space-y-5 animate-up max-w-[36rem] mx-auto w-full text-center">
+                    <LongclawLogo
+                      className="w-16 h-16 sm:w-20 sm:h-20 text-[var(--tx)] select-none"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-3 flex flex-col items-center">
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <h3 className="font-display text-[2.05rem] sm:text-[2.65rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance text-[var(--tx)]">
+                        <h3 className="font-display text-[2.15rem] sm:text-[2.75rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
                           {greeting}
                         </h3>
-                        <MedalIconsRow medals={userMedals} lang={lang} size="md" />
+                        <MedalIconsRow
+                          medals={userMedals}
+                          customMedals={userCustomMedals}
+                          lang={lang}
+                          size="md"
+                        />
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--mut)]">
-                        <ModelLogo modelId={selectedModel} className="w-[17px] h-[17px] shrink-0" />
+                        <ModelLogo modelId={selectedModel} className="w-[16px] h-[16px] shrink-0" />
                         <span className="font-medium text-[var(--tx)]">
                           {selectedModel === 'longclaw-auto'
                             ? lang === 'tr'
@@ -3802,41 +4413,9 @@ export function ChatWorkspace({
                               : 'Longclaw Auto'
                             : activeModel.name}
                         </span>
-                        <span aria-hidden="true" className="text-[var(--editorial-accent)]">·</span>
+                        <span aria-hidden="true" className="text-[var(--bd)]">·</span>
                         <span>{t.models[selectedModel].tagline}</span>
                       </div>
-                    </div>
-
-                    {/* Calm Editorial Starter Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-                      {quickPrompts.map((prompt, i) => (
-                        <motion.button
-                          key={i}
-                          type="button"
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          whileTap={{ scale: 0.985 }}
-                          transition={{
-                            duration: 0.28,
-                            delay: 0.04 + i * 0.045,
-                            ease: [0.22, 1, 0.36, 1],
-                          }}
-                          onClick={() => {
-                            if (prompt.endsWith(':')) {
-                              setInputMessage(prompt + ' ');
-                              textareaRef.current?.focus();
-                            } else {
-                              handleSendMessage(prompt);
-                            }
-                          }}
-                          className="tile-3d group p-4 rounded-2xl text-left flex flex-col justify-between gap-4 min-h-[108px] cursor-pointer"
-                        >
-                          <span className="text-[13.5px] font-medium text-[var(--tx)] leading-snug">
-                            {prompt}
-                          </span>
-                          <ArrowUpRight className="w-4 h-4 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0 self-end" />
-                        </motion.button>
-                      ))}
                     </div>
                   </div>
                 );
@@ -3846,10 +4425,10 @@ export function ChatWorkspace({
             {currentChat?.messages?.map((msg, idx) => (
               <div
                 key={msg.id || idx}
-                className={`animate-pop flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                className={`group/msg animate-pop flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 {msg.role === 'user' ? (
-                  <div className="max-w-[86%] sm:max-w-[78%] flex flex-col items-end gap-2">
+                  <div className="max-w-[86%] sm:max-w-[78%] flex flex-col items-end gap-1.5">
                     {msg.images && msg.images.length > 0 && (
                       <div
                         className={`grid gap-2 ${
@@ -3861,7 +4440,7 @@ export function ChatWorkspace({
                             key={img.id}
                             type="button"
                             onClick={() => setLightboxImageSrc(img.dataUrl)}
-                            className="photo-frame-3d overflow-hidden rounded-xl bg-[var(--surf)] cursor-zoom-in block"
+                            className="photo-frame-3d overflow-hidden rounded-2xl bg-[var(--surf)] cursor-zoom-in block"
                           >
                             <img
                               src={img.dataUrl}
@@ -3872,27 +4451,105 @@ export function ChatWorkspace({
                         ))}
                       </div>
                     )}
-                    {msg.content && (
-                      <div className="bubble-3d-user px-4.5 py-3 rounded-3xl rounded-br-md text-[15px] sm:text-[14.5px] leading-[1.65] whitespace-pre-wrap break-words">
-                        {(() => {
-                          const cmdMatch = msg.content.match(/^(\/[\p{L}\p{N}_-]+)([\s\S]*)$/u);
-                          if (!cmdMatch) return msg.content;
-                          return (
-                            <>
-                              <span className="font-mono font-semibold text-[var(--on)] underline underline-offset-4 decoration-current/45">
-                                {cmdMatch[1]}
-                              </span>
-                              {cmdMatch[2]}
-                            </>
-                          );
-                        })()}
+                    {editingUserMsgId === (msg.id || String(idx)) ? (
+                      <div className="w-full min-w-[240px] sm:min-w-[340px] rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-3 shadow-sm space-y-2.5">
+                        <textarea
+                          value={editingUserMsgDraft}
+                          onChange={(e) => setEditingUserMsgDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              handleSaveEditedUserMessage(idx);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingUserMsgId(null);
+                              setEditingUserMsgDraft('');
+                            }
+                          }}
+                          rows={Math.min(6, Math.max(2, editingUserMsgDraft.split('\n').length))}
+                          autoFocus
+                          className="w-full bg-transparent text-sm leading-relaxed text-[var(--tx)] outline-none resize-none"
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingUserMsgId(null);
+                              setEditingUserMsgDraft('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                          >
+                            {lang === 'tr' ? 'Vazgeç' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!editingUserMsgDraft.trim() || isStreaming}
+                            onClick={() => handleSaveEditedUserMessage(idx)}
+                            className="btn-3d-primary px-3 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-45"
+                          >
+                            {lang === 'tr' ? 'Kaydet ve gönder' : 'Save & send'}
+                          </button>
+                        </div>
                       </div>
+                    ) : (
+                      <>
+                        {msg.content && (
+                          <div className="bubble-3d-user px-4 py-2.5 rounded-[20px] rounded-br-[6px] text-[15px] sm:text-[14.5px] leading-[1.65] whitespace-pre-wrap break-words">
+                            {(() => {
+                              const cmdMatch = msg.content.match(/^(\/[\p{L}\p{N}_-]+)([\s\S]*)$/u);
+                              if (!cmdMatch) return msg.content;
+                              return (
+                                <>
+                                  <span className="font-semibold text-[var(--editorial-accent)]">
+                                    {cmdMatch[1]}
+                                  </span>
+                                  {cmdMatch[2]}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
+                        {msg.content && !isStreaming && (
+                          <div className="flex items-center gap-1 pr-0.5 text-[11px] text-[var(--mut)] opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(`user-${msg.id || idx}`, msg.content)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              title={cText.copy}
+                            >
+                              {copiedMessageId === `user-${msg.id || idx}` ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-500" />
+                                  <span className="text-emerald-500 font-medium">{cText.copied}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>{cText.copy}</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUserMsgId(msg.id || String(idx));
+                                setEditingUserMsgDraft(msg.content);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              title={lang === 'tr' ? 'Düzenle ve tekrar gönder' : 'Edit & resend'}
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>{lang === 'tr' ? 'Düzenle' : 'Edit'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 ) : (
                   <div className="w-full flex gap-3.5 items-start animate-pop">
-                    <div className="w-8 h-8 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
-                      <LongclawLogo className="w-[17px] h-[17px]" />
+                    <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
+                      <LongclawLogo className="w-[15px] h-[15px]" />
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-3">
@@ -3938,7 +4595,7 @@ export function ChatWorkspace({
                         </div>
                       )}
 
-                      {/* Multi-bot live/saved discussion transcript with work receipts & audio replay */}
+                      {/* Multi-bot live/saved discussion transcript with work receipts */}
                       {((msg.botDiscussion && msg.botDiscussion.length > 0) ||
                         (msg.botActions && msg.botActions.length > 0)) && (
                         <BotDiscussionCard
@@ -3946,9 +4603,6 @@ export function ChatWorkspace({
                           actions={msg.botActions || []}
                           lang={lang}
                           defaultOpen={false}
-                          speakingTurnId={speakingBotTurnId}
-                          onPlayDebate={(turns) => botSpeakerRef.current?.playAll(turns, lang)}
-                          onStopDebate={() => botSpeakerRef.current?.stop()}
                         />
                       )}
 
@@ -4128,8 +4782,32 @@ export function ChatWorkspace({
                         const isReadingPaused =
                           isReadingThis && readAloudState.status === 'paused';
 
+                        const isLatestMsg = idx === (currentChat?.messages?.length || 0) - 1;
+                        const isErrorMsg = isSyntheticErrorContent(msg.content);
+                        if (isErrorMsg) {
+                          return (
+                            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                              {isLatestMsg && !isStreaming && (
+                                <button
+                                  type="button"
+                                  onClick={handleRegenerate}
+                                  className="btn-3d-soft inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[var(--tx)] font-medium cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>{lang === 'tr' ? 'Tekrar dene' : 'Try again'}</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        }
                         return (
-                          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-[var(--mut)]">
+                          <div
+                            className={`flex flex-wrap items-center gap-1.5 pt-1 text-xs text-[var(--mut)] transition-opacity duration-200 ${
+                              isLatestMsg || isReadingThis || widgetPickerMsgId === msg.id
+                                ? 'opacity-100'
+                                : 'opacity-70 group-hover/msg:opacity-100'
+                            }`}
+                          >
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(msg.id, cleanSpeechText)}
@@ -4185,7 +4863,6 @@ export function ChatWorkspace({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    botSpeakerRef.current?.stop();
                                     readAloudController.play(msg.id, cleanSpeechText, lang);
                                   }}
                                   className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
@@ -4253,8 +4930,8 @@ export function ChatWorkspace({
             {/* Live Streaming Bubble (scoped strictly to the chat being streamed) */}
             {isStreaming && streamingChatId === currentChat?.id && (
               <div className="w-full flex gap-3.5 items-start animate-pop">
-                <div className="w-8 h-8 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
-                  <LongclawLogo className="w-[17px] h-[17px]" />
+                <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
+                  <LongclawLogo className="w-[15px] h-[15px]" />
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-2.5">
@@ -4307,9 +4984,6 @@ export function ChatWorkspace({
                       lang={lang}
                       isLive
                       statusLabel={botStatusLabel}
-                      speakingTurnId={speakingBotTurnId}
-                      onPlayDebate={(turns) => botSpeakerRef.current?.playAll(turns, lang)}
-                      onStopDebate={() => botSpeakerRef.current?.stop()}
                     />
                   ) : checkingWorkspaceLabel ? (
                     <div className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]">
@@ -4382,8 +5056,12 @@ export function ChatWorkspace({
           </div>
         </div>
 
-        {/* Bottom Sculpted 3D Composer (zero elements beneath typing bar) */}
-        <div className="relative z-10 px-3 pt-1.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-2 sm:pb-6 bg-transparent shrink-0">
+        {/* Bottom Floating Composer Dock with Soft Top Dissolve */}
+        <div className="relative z-10 px-3 pt-1 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-1 sm:pb-6 bg-transparent shrink-0">
+          <div
+            aria-hidden="true"
+            className="chat-composer-fade pointer-events-none absolute inset-x-0 -top-9 h-10"
+          />
           <div className="max-w-[46rem] mx-auto relative">
             {/* Subtle Floating Scroll-to-Bottom Button */}
             <AnimatePresence>
@@ -4397,7 +5075,7 @@ export function ChatWorkspace({
                   onClick={() => scrollToBottom('smooth')}
                   aria-label={lang === 'tr' ? 'En alta kaydır' : 'Scroll to bottom'}
                   title={lang === 'tr' ? 'En alta kaydır' : 'Scroll to bottom'}
-                  className="surface-3d-elevated absolute -top-11 left-1/2 -translate-x-1/2 w-9 h-9 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer z-30"
+                  className="surface-3d-elevated absolute -top-11 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer z-30"
                 >
                   <ChevronDown className="w-4 h-4" />
                 </motion.button>
@@ -4465,8 +5143,14 @@ export function ChatWorkspace({
                             {cmd.connectorId === 'tasks' && (
                               <GoogleTasksIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
+                            {cmd.connectorId === 'github' && (
+                              <GitHubIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            {cmd.actionType === 'schedule' && (
+                              <CalendarClock className="w-3.5 h-3.5 shrink-0 text-[var(--mut)]" />
+                            )}
                             <span
-                              className={`font-mono text-xs font-semibold shrink-0 ${
+                              className={`text-xs font-semibold shrink-0 ${
                                 active ? 'text-[var(--editorial-accent)]' : 'text-[var(--tx)]'
                               }`}
                             >
@@ -4507,7 +5191,7 @@ export function ChatWorkspace({
                   void processIncomingFiles(e.dataTransfer.files);
                 }
               }}
-              className={`composer-3d relative rounded-3xl px-3.5 pt-3 pb-2.5 sm:px-4.5 sm:pt-4 sm:pb-3 ${
+              className={`composer-3d relative rounded-[22px] px-3.5 pt-3.5 pb-2.5 sm:px-4 sm:pt-4 sm:pb-3 ${
                 isDraggingFiles ? 'ring-2 ring-[var(--editorial-accent)]/35 border-[var(--editorial-accent)]' : ''
               }`}
             >
@@ -4562,7 +5246,7 @@ export function ChatWorkspace({
                           : 'Image creation mode'}
                     </span>
                     {imageCooldownSec > 0 && (
-                      <span className="text-[11px] font-mono font-normal text-[var(--mut)] tabular-nums">
+                      <span className="text-[11px] font-normal text-[var(--mut)] tabular-nums">
                         · {lang === 'tr' ? `${imageCooldownSec} sn` : `${imageCooldownSec}s`}
                       </span>
                     )}
@@ -4573,7 +5257,7 @@ export function ChatWorkspace({
                         key={ratio}
                         type="button"
                         onClick={() => setImageAspectRatio(ratio)}
-                        className={`px-1.5 py-0.5 text-[11px] font-mono transition-colors cursor-pointer border-b ${
+                        className={`px-1.5 py-0.5 text-[11px] tabular-nums transition-colors cursor-pointer border-b ${
                           imageAspectRatio === ratio
                             ? 'text-[var(--tx)] border-[var(--editorial-accent)] font-semibold'
                             : 'text-[var(--mut)] border-transparent hover:text-[var(--tx)]'
@@ -4604,64 +5288,14 @@ export function ChatWorkspace({
                         : 'Longclaw Bots · Nova, Kael & Vex debate live'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {speakingBotTurnId && (
-                      <button
-                        type="button"
-                        onClick={() => botSpeakerRef.current?.stop()}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-[var(--ac)] text-[var(--on)] hover:opacity-90 transition-opacity cursor-pointer"
-                        title={lang === 'tr' ? 'Botların sesini hemen durdur' : 'Stop bot voices immediately'}
-                      >
-                        <Square className="w-2.5 h-2.5 fill-current" />
-                        <span>{lang === 'tr' ? 'Sesi durdur' : 'Stop voice'}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setBotVoiceEnabled((prev) => !prev)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                        botVoiceEnabled
-                          ? 'bg-[var(--surf)] text-[var(--tx)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                      }`}
-                      title={
-                        botVoiceEnabled
-                          ? lang === 'tr'
-                            ? 'Bot sesini kapat'
-                            : 'Mute bot voices'
-                          : lang === 'tr'
-                            ? 'Bot sesini aç'
-                            : 'Unmute bot voices'
-                      }
-                      aria-pressed={botVoiceEnabled}
-                    >
-                      {botVoiceEnabled ? (
-                        <Volume2 className="w-3 h-3" />
-                      ) : (
-                        <VolumeX className="w-3 h-3" />
-                      )}
-                      <span>
-                        {botVoiceEnabled
-                          ? lang === 'tr'
-                            ? 'Ses açık'
-                            : 'Voice on'
-                          : lang === 'tr'
-                            ? 'Sessiz'
-                            : 'Muted'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        botSpeakerRef.current?.stop();
-                        setBotMode(false);
-                      }}
-                      className="p-1 rounded-full text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
-                      aria-label={lang === 'tr' ? 'Bot modunu kapat' : 'Exit bot mode'}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBotMode(false)}
+                    className="p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    aria-label={lang === 'tr' ? 'Bot modunu kapat' : 'Exit bot mode'}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -4696,7 +5330,7 @@ export function ChatWorkspace({
                           <span className="font-medium text-[var(--tx)] truncate">
                             {voice.interimTranscript || cText.voice.listeningLabel}
                           </span>
-                          <span className="font-mono text-[11px] text-[var(--mut)] tabular-nums shrink-0">
+                          <span className="text-[11px] text-[var(--mut)] tabular-nums shrink-0">
                             {formatVoiceDuration(voice.elapsedSeconds)}
                           </span>
                         </>
@@ -4833,13 +5467,13 @@ export function ChatWorkspace({
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
 
-              <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-[var(--bd)]/65 mt-1">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-1.5">
                 <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-1">
                   {/* Attach File */}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    className="w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                     title={cText.attachFileTitle}
                     aria-label={cText.attachFileTitle}
                   >
@@ -4850,7 +5484,7 @@ export function ChatWorkspace({
                   <button
                     type="button"
                     onClick={() => openConnectors('gmail')}
-                    className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                     title={cText.connectors.openButtonTitle}
                     aria-label={cText.connectors.openButtonTitle}
                   >
@@ -4881,7 +5515,7 @@ export function ChatWorkspace({
                     }}
                     className={`relative h-8 sm:h-8.5 ${
                       imageCooldownSec > 0 ? 'px-2 gap-1' : 'w-8 sm:w-8.5'
-                    } flex items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
+                    } flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
                       imageMode
                         ? 'bg-[var(--ac)] text-[var(--on)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -4900,7 +5534,7 @@ export function ChatWorkspace({
                   >
                     <ImageIcon className="w-4 h-4 shrink-0" />
                     {imageCooldownSec > 0 && (
-                      <span className="text-[10px] font-mono tabular-nums font-medium">
+                      <span className="text-[10.5px] tabular-nums font-medium">
                         {imageCooldownSec}s
                       </span>
                     )}
@@ -4917,7 +5551,7 @@ export function ChatWorkspace({
                       });
                       textareaRef.current?.focus();
                     }}
-                    className={`w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
+                    className={`w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
                       botMode
                         ? 'bg-[var(--ac)] text-[var(--on)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -4933,14 +5567,32 @@ export function ChatWorkspace({
                     <Bot className="w-4 h-4" />
                   </button>
 
+                  {/* Schedule Chat Shortcut Button */}
+                  <button
+                    type="button"
+                    onClick={() => openScheduledChats(inputMessage.trim())}
+                    className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    title={
+                      lang === 'tr'
+                        ? 'Sohbeti zamanla (/zamanla)'
+                        : 'Schedule this chat (/schedule)'
+                    }
+                    aria-label={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
+                  >
+                    <CalendarClock className="w-4 h-4" />
+                    {activeScheduledCount > 0 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5" />
+                    )}
+                  </button>
+
                   {/* Model Selector inside Typing Bar */}
-                  <div ref={modelMenuRef} className="relative min-w-0 max-w-full ml-0.5 sm:ml-1">
+                  <div ref={modelMenuRef} className="min-w-0 max-w-full ml-0.5 sm:ml-1">
                     <button
                       type="button"
                       onClick={() => setModelMenuOpen((prev) => !prev)}
                       aria-expanded={modelMenuOpen}
                       aria-haspopup="listbox"
-                      className="btn-3d-soft flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 min-h-[32px] sm:min-h-[34px] max-w-full rounded-lg text-xs font-medium cursor-pointer"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 min-h-[32px] sm:min-h-[34px] max-w-full rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                       title={cText.selectModelTitle}
                     >
                       <ModelLogo modelId={selectedModel} className="w-[18px] h-[18px] sm:w-[19px] sm:h-[19px] shrink-0" />
@@ -4962,7 +5614,7 @@ export function ChatWorkspace({
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                           role="listbox"
                           aria-label={cText.modelSelectionAria}
-                          className="surface-3d-elevated fixed inset-x-3 bottom-[max(5.75rem,calc(5rem+env(safe-area-inset-bottom)))] sm:absolute sm:inset-x-auto sm:left-0 sm:bottom-11 sm:w-80 max-h-[min(65dvh,28rem)] overflow-y-auto rounded-2xl p-2 sm:p-1.5 z-50 space-y-0.5"
+                          className="surface-3d-elevated fixed inset-x-3 bottom-[max(5.75rem,calc(5rem+env(safe-area-inset-bottom)))] sm:absolute sm:inset-x-auto sm:left-3 sm:bottom-14 sm:w-80 sm:max-w-[calc(100%-1.5rem)] max-h-[min(65dvh,28rem)] overflow-y-auto rounded-2xl p-2 sm:p-1.5 z-50 space-y-0.5"
                         >
                           <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--mut)]">
                             {cText.chooseModel}
@@ -5096,7 +5748,7 @@ export function ChatWorkspace({
                             ? cText.voice.transcribingLabel
                             : cText.voice.startTitle
                       }
-                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                         voice.isRecording
                           ? 'bg-red-500/15 text-red-600 dark:text-red-400 ring-1 ring-red-500/40 hover:bg-red-500/25'
                           : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -5124,7 +5776,7 @@ export function ChatWorkspace({
                       }}
                       aria-label={cText.voiceChat.openTitle}
                       title={cText.voiceChat.openTitle}
-                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]"
                     >
                       <AudioLines className="w-4 h-4" />
                     </button>
@@ -5134,10 +5786,10 @@ export function ChatWorkspace({
                     <button
                       type="button"
                       onClick={handleStopStreaming}
-                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
+                      className="w-8.5 h-8.5 rounded-full bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
                       title={cText.stopTitle}
                     >
-                      <Square className="w-3.5 h-3.5 fill-current" />
+                      <Square className="w-3 h-3 fill-current" />
                     </button>
                   ) : (
                     <button
@@ -5148,7 +5800,7 @@ export function ChatWorkspace({
                         voice.isTranscribing ||
                         (!inputMessage.trim() && attachedImages.length === 0)
                       }
-                      className="btn-3d-primary w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+                      className="btn-3d-primary w-8.5 h-8.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
                       title={cText.sendTitle}
                     >
                       <ArrowUp className="w-4 h-4 stroke-[2.2]" />
@@ -5227,6 +5879,8 @@ export function ChatWorkspace({
         lang={lang}
         workspaceConnected={workspaceConnected}
         workspaceEmail={workspaceEmail}
+        githubConnected={githubConnected}
+        githubUser={githubUser}
         connectorToggles={connectorToggles}
         onToggleConnector={handleToggleConnector}
         onWorkspaceConnected={(email) => {
@@ -5237,8 +5891,38 @@ export function ChatWorkspace({
           setWorkspaceConnected(false);
           setWorkspaceEmail(null);
         }}
+        onGitHubConnected={(ghUser) => {
+          setGitHubConnected(true);
+          setGitHubUser(ghUser);
+        }}
+        onGitHubDisconnected={() => {
+          setGitHubConnected(false);
+          setGitHubUser(null);
+        }}
         onAttachContextToChat={handleAttachContextToChat}
         onClose={() => setConnectorsOpen(false)}
+      />
+
+      <ScheduledChatsModal
+        isOpen={scheduledModalOpen}
+        lang={lang}
+        tasks={scheduledTasks}
+        runningTaskIds={runningScheduledIds}
+        initialPromptDraft={scheduledDraftPrompt}
+        defaultModel={selectedModel}
+        defaultDepth={depth}
+        onSaveTask={handleSaveScheduledTask}
+        onDeleteTask={handleDeleteScheduledTask}
+        onTogglePause={handleTogglePauseScheduledTask}
+        onRunTaskNow={executeScheduledTask}
+        onOpenChat={(chatId) => {
+          onSelectChat(chatId);
+          setScheduledModalOpen(false);
+        }}
+        onClose={() => {
+          setScheduledModalOpen(false);
+          setScheduledDraftPrompt('');
+        }}
       />
 
       <SettingsModal
@@ -5261,6 +5945,7 @@ export function ChatWorkspace({
         onExportAllChats={handleExportAllChatsJson}
         chatCount={chats.length}
         userMedals={userMedals}
+        userCustomMedals={userCustomMedals}
         onOpenLegal={onOpenLegal}
         onClose={() => setSettingsOpen(false)}
       />
@@ -5366,6 +6051,7 @@ export function ChatWorkspace({
           role: m.role,
           content: m.content,
         }))}
+        modelMemories={modelMemories}
         onCommitExchange={handleCommitVoiceExchange}
       />
     </div>

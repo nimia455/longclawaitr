@@ -912,7 +912,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
             {name}
           </span>
           {isTurn && (
-            <span className="text-[10px] font-mono text-[var(--mut)] whitespace-nowrap">
+            <span className="text-[10px] text-[var(--mut)] whitespace-nowrap">
               · {botThinking && isBotSide ? (lang === 'tr' ? 'Düşünüyor…' : 'Thinking…') : lang === 'tr' ? 'Sıra' : 'Turn'}
             </span>
           )}
@@ -925,7 +925,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
             ))}
           </div>
           {advantage > 0 && (
-            <span className="text-[11px] font-mono font-semibold tabular-nums text-[var(--tx)] pl-1">
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--tx)] pl-1">
               +{advantage}
             </span>
           )}
@@ -1056,7 +1056,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
                 style={{ height: `${flipped ? 100 - evalWhitePct : evalWhitePct}%` }}
               />
               <span
-                className={`absolute inset-x-0 text-center text-[8px] font-mono font-bold tabular-nums leading-none px-0.5 ${
+                className={`absolute inset-x-0 text-center text-[8px] font-bold tabular-nums leading-none px-0.5 ${
                   evalWhitePct >= 50
                     ? 'bottom-1 text-[#262421]'
                     : 'top-1 text-[#F5F5F2]'
@@ -1263,7 +1263,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-[var(--mut)]">
               <span>{lang === 'tr' ? 'Hamleler' : 'Moves'}</span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {Math.ceil(current.history.length / 2)}
               </span>
             </div>
@@ -1277,7 +1277,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
             ) : (
               <div
                 ref={movesListRef}
-                className="max-h-64 overflow-y-auto pr-1 font-mono text-xs tabular-nums divide-y divide-[var(--bd)]/50"
+                className="max-h-64 overflow-y-auto pr-1 text-xs tabular-nums divide-y divide-[var(--bd)]/50"
               >
                 {Array.from({ length: Math.ceil(current.history.length / 2) }).map((_, pairIdx) => {
                   const wMove = current.history[pairIdx * 2];

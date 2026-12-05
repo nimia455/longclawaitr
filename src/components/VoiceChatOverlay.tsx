@@ -13,6 +13,7 @@ import { VoiceCompanionEyes } from './VoiceCompanionEyes';
 import { LongclawLogo } from './Icons';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { apiUrl, isStaticHostErrorResponse } from '../lib/api';
+import { ModelMemoryItem } from '../lib/firebase';
 import { Language, TRANSLATIONS } from '../lib/i18n';
 import { LIQUID_EASE, LIQUID_MORPH, LIQUID_TAP } from '../lib/motion';
 import {
@@ -37,6 +38,7 @@ interface VoiceChatOverlayProps {
   onClose: () => void;
   lang: Language;
   history: VoiceHistoryItem[];
+  modelMemories?: ModelMemoryItem[];
   onCommitExchange: (userText: string, assistantText: string) => void;
 }
 
@@ -87,6 +89,7 @@ export function VoiceChatOverlay({
   onClose,
   lang,
   history,
+  modelMemories = [],
   onCommitExchange,
 }: VoiceChatOverlayProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -123,6 +126,7 @@ export function VoiceChatOverlay({
   const voiceNameRef = useRef(voiceName);
   const eyePreferenceRef = useRef(eyePreference);
   const langRef = useRef(lang);
+  const modelMemoriesRef = useRef<ModelMemoryItem[]>(modelMemories);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -142,6 +146,9 @@ export function VoiceChatOverlay({
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
+  useEffect(() => {
+    modelMemoriesRef.current = modelMemories;
+  }, [modelMemories]);
 
   // Seed local conversation history only on closed -> open transition (not on every parent commit)
   useEffect(() => {
@@ -447,6 +454,7 @@ export function VoiceChatOverlay({
             lang: langRef.current,
             nowIso: new Date().toISOString(),
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            modelMemories: modelMemoriesRef.current.map((m) => m.text),
           }),
         });
 

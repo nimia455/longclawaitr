@@ -151,7 +151,7 @@ export function TicTacToeWidget({ lang }: { lang: Language }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-3 font-medium text-[var(--tx)]">
           <span>{statusText}</span>
-          <span className="text-[var(--mut)] font-mono tabular-nums text-[11px]">
+          <span className="text-[var(--mut)] tabular-nums text-[11px]">
             X {scores.X} · {lang === 'tr' ? 'Berabere' : 'Draw'} {scores.draw} · O {scores.O}
           </span>
         </div>
@@ -387,7 +387,7 @@ export function Game2048Widget({ lang }: { lang: Language }) {
       className="space-y-3 outline-none"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-3 font-mono tabular-nums">
+        <div className="flex items-center gap-3 tabular-nums">
           <span className="text-[var(--tx)] font-semibold">
             {lang === 'tr' ? 'Skor' : 'Score'}: {score}
           </span>
@@ -438,7 +438,7 @@ export function Game2048Widget({ lang }: { lang: Language }) {
           {grid.flat().map((val, idx) => (
             <div
               key={idx}
-              className={`aspect-square rounded-lg border flex items-center justify-center font-mono font-bold tabular-nums transition-colors ${
+              className={`aspect-square rounded-lg border flex items-center justify-center font-bold tabular-nums transition-colors ${
                 val >= 1024 ? 'text-sm' : val >= 128 ? 'text-base' : 'text-lg'
               } ${tileClasses(val)}`}
             >
@@ -560,7 +560,7 @@ export function MemoryMatchWidget({ lang }: { lang: Language }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-3 font-mono tabular-nums">
+        <div className="flex items-center gap-3 tabular-nums">
           <span className="text-[var(--tx)] font-medium">
             {lang === 'tr' ? 'Hamle' : 'Moves'}: {moves}
           </span>

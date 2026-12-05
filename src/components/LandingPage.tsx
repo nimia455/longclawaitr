@@ -11,8 +11,6 @@ import {
   AnimatePresence,
   motion,
   useReducedMotion,
-  useScroll,
-  useSpring,
 } from 'motion/react';
 import type { User } from 'firebase/auth';
 import { LongclawLogo } from './Icons';
@@ -43,9 +41,6 @@ import {
   LIQUID_EASE,
   LIQUID_MORPH,
   LIQUID_SPRING,
-  LIQUID_TAP,
-  PROGRESS_SCROLL_SPRING,
-  useIsCoarsePointer,
 } from '../lib/motion';
 
 interface LandingPageProps {
@@ -78,7 +73,6 @@ export function LandingPage({
   const demoConversations = l.demoConversations;
   const depthAnswers = l.depthAnswers;
   const prefersReducedMotion = useReducedMotion();
-  const isCoarsePointer = useIsCoarsePointer();
 
   const [activePage, setActivePage] = useState<'home' | 'benchmarks'>(initialPage);
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
@@ -89,11 +83,6 @@ export function LandingPage({
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Page-wide scroll reading hairline (desktop only to keep mobile scroll completely zero-overhead)
-  const { scrollYProgress: pageScrollProgress } = useScroll();
-  const smoothPageProgress = useSpring(pageScrollProgress, PROGRESS_SCROLL_SPRING);
-
-  // Hero section ref for scroll-linked architectural contour parallax
   const heroRef = useRef<HTMLElement | null>(null);
 
   // Lightweight scroll-spy for gliding top-bar active indicator
@@ -225,32 +214,21 @@ export function LandingPage({
       >
         {lang === 'tr' ? 'İçeriğe geç' : 'Skip to content'}
       </a>
-      {/* Ultra-subtle fine-art paper grain (desktop only so mobile GPUs avoid full-screen noise compositing) */}
-      <div
-        className="hidden md:block ambient-grain pointer-events-none fixed inset-0 z-0 opacity-[0.028] dark:opacity-[0.04]"
-        aria-hidden="true"
-      />
-
       {/* Clean 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] bg-[var(--bg)]/95 md:bg-[var(--bg)]/82 md:backdrop-blur-lg border-b border-[var(--bd)]/65">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+      <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] bg-[var(--bg)]/94 md:bg-[var(--bg)]/86 md:backdrop-blur-md border-b border-[var(--bd)]/80">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 h-15 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Brand Wordmark */}
-          <motion.a
+          <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               navigateToSection('top');
             }}
-            whileHover={prefersReducedMotion ? undefined : { x: 1 }}
-            whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-            transition={LIQUID_TAP}
-            className="group flex items-center gap-2 font-semibold text-base sm:text-[17px] tracking-[-0.02em] text-[var(--tx)] whitespace-nowrap shrink-0"
+            className="group flex items-center gap-2 font-semibold text-base tracking-[-0.02em] text-[var(--tx)] whitespace-nowrap shrink-0"
           >
-            <span className="inline-flex transition-transform duration-300 ease-out group-hover:-rotate-12 group-hover:scale-105">
-              <LongclawLogo className="w-[26px] h-[26px] text-[var(--tx)]" />
-            </span>
+            <LongclawLogo className="w-[23px] h-[23px] text-[var(--tx)]" />
             <span>Longclaw</span>
-          </motion.a>
+          </a>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--mut)]">
@@ -315,27 +293,14 @@ export function LandingPage({
               </button>
             </div>
 
-            <motion.button
+            <button
               type="button"
               onClick={onToggleTheme}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
-              transition={LIQUID_TAP}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0 overflow-hidden"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               aria-label={t.nav.toggleTheme}
             >
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={theme}
-                  initial={prefersReducedMotion ? false : { opacity: 0, rotate: -45, scale: 0.7 }}
-                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, rotate: 45, scale: 0.7 }}
-                  transition={{ duration: 0.2, ease: LIQUID_EASE }}
-                  className="inline-flex items-center justify-center"
-                >
-                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                </motion.span>
-              </AnimatePresence>
-            </motion.button>
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             {!user && (
               <button
@@ -347,13 +312,10 @@ export function LandingPage({
               </button>
             )}
 
-            <motion.button
+            <button
               type="button"
               onClick={() => onOpenAuth('up')}
-              whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-              transition={LIQUID_TAP}
-              className="group inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--ac)] text-[var(--on)] hover:opacity-92 text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
+              className="btn-3d-primary group inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-medium cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>
                 {user
@@ -363,7 +325,7 @@ export function LandingPage({
                   : t.nav.start}
               </span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-            </motion.button>
+            </button>
 
             {/* Mobile Navigation Drawer Toggle */}
             <button
@@ -371,7 +333,7 @@ export function LandingPage({
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-expanded={mobileNavOpen}
               aria-label={mobileNavOpen ? t.common.close : lang === 'tr' ? 'Menüyü aç' : 'Open menu'}
-              className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
             >
               {mobileNavOpen ? <X className="w-4.5 h-4.5" /> : <Menu className="w-4.5 h-4.5" />}
             </button>
@@ -447,7 +409,7 @@ export function LandingPage({
                       setMobileNavOpen(false);
                       onOpenAuth('in');
                     }}
-                    className="px-3.5 py-1.5 rounded-full border border-[var(--bd)] bg-[var(--card)] text-xs font-medium text-[var(--tx)] cursor-pointer whitespace-nowrap"
+                    className="px-3.5 py-1.5 rounded-lg border border-[var(--bd)] bg-[var(--card)] text-xs font-medium text-[var(--tx)] cursor-pointer whitespace-nowrap"
                   >
                     {user
                       ? lang === 'tr'
@@ -460,15 +422,6 @@ export function LandingPage({
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Razor-Thin Scroll Reading Progress Hairline (desktop only for silky mobile scrolling) */}
-        {activePage === 'home' && !prefersReducedMotion && !isCoarsePointer && (
-          <motion.div
-            style={{ scaleX: smoothPageProgress }}
-            className="hidden md:block h-[1.5px] w-full bg-[var(--editorial-accent)]/75 origin-left will-change-transform"
-            aria-hidden="true"
-          />
-        )}
       </header>
 
       <AnimatePresence mode="wait" initial={false}>
@@ -497,69 +450,63 @@ export function LandingPage({
             transition={{ duration: 0.24, ease: LIQUID_EASE }}
             className="relative z-10"
           >
-            {/* GRAND EDITORIAL HERO: Authoritative Jakarta Display + Full-Width Live Workspace Stage */}
+            {/* EDITORIAL HERO: Monumental Monochrome Alpine Backdrop + High-Contrast Display Serif + Live Workspace */}
             <section
               ref={heroRef}
               id="top"
-              className="relative z-10 overflow-hidden border-b border-[var(--bd)]/75"
+              className="relative z-10 border-b border-[var(--bd)] overflow-hidden"
             >
               <HeroContourAtmosphere theme={theme} scrollTargetRef={heroRef} />
-
-              <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-8 pt-16 sm:pt-24 lg:pt-28 pb-16 sm:pb-24">
+              <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-8 pt-16 sm:pt-24 lg:pt-28 pb-18 sm:pb-24">
                 <div className="max-w-3xl mx-auto text-center">
                   <motion.p
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.44, ease: EDITORIAL_EASE }}
-                    className="inline-flex items-center gap-3 text-xs sm:text-[13px] font-medium text-[var(--mut)] mb-6"
+                    transition={{ duration: 0.36, ease: EDITORIAL_EASE }}
+                    className="text-xs font-medium text-[var(--mut)] mb-5 tracking-[0.01em]"
                   >
-                    <span className="w-5 h-px bg-[var(--bd)]" aria-hidden="true" />
-                    <span>{l.poweredBy}</span>
-                    <span className="w-5 h-px bg-[var(--bd)]" aria-hidden="true" />
+                    {l.poweredBy}
                   </motion.p>
 
-                  <h1 className="font-display text-[2.65rem] sm:text-[3.85rem] lg:text-[4.65rem] font-medium tracking-[-0.03em] leading-[1.04] text-[var(--tx)] text-balance">
+                  <h1 className="font-display text-[2.7rem] sm:text-[4rem] lg:text-[4.8rem] font-normal tracking-[-0.035em] leading-[1.03] text-[var(--tx)] text-balance">
                     <MaskedReveal delay={0.04}>{l.heroTitleLine1}</MaskedReveal>
-                    <MaskedReveal delay={0.12}>
-                      <span className="italic font-normal text-[var(--tx)]/76">
+                    <MaskedReveal delay={0.1}>
+                      <span className="italic text-[var(--tx)]/72">
                         {l.heroTitleLine2}
                       </span>
                     </MaskedReveal>
                   </h1>
 
                   <motion.p
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.52, delay: 0.18, ease: EDITORIAL_EASE }}
-                    className="mt-6 text-base sm:text-[17.5px] text-[var(--mut)] max-w-xl mx-auto leading-[1.72] text-balance"
+                    transition={{ duration: 0.44, delay: 0.14, ease: EDITORIAL_EASE }}
+                    className="mt-6 text-base sm:text-[17.5px] text-[var(--mut)] max-w-xl mx-auto leading-[1.7] text-balance"
                   >
                     {l.heroSubtitle}
                   </motion.p>
 
                   <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5, delay: 0.24, ease: EDITORIAL_EASE }}
+                    transition={{ duration: 0.44, delay: 0.2, ease: EDITORIAL_EASE }}
                     className="mt-9 flex flex-wrap items-center justify-center gap-5"
                   >
-                    <motion.button
+                    <button
                       type="button"
                       onClick={() => onOpenAuth('up')}
-                      whileHover={prefersReducedMotion ? undefined : { y: -1.5, scale: 1.01 }}
-                      whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-                      transition={LIQUID_TAP}
-                      className="group inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[var(--ac)] text-[var(--on)] hover:opacity-92 text-sm font-medium cursor-pointer whitespace-nowrap transition-opacity"
+                      className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-6.5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
                     >
                       <span>{l.startFree}</span>
-                      <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
-                    </motion.button>
+                      <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
+                    </button>
 
                     <button
                       type="button"
                       onClick={openBenchmarks}
-                      className="group inline-flex items-center gap-1.5 py-2 text-sm font-medium text-[var(--tx)]/82 hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                      className="group inline-flex items-center gap-1.5 py-2 text-sm font-medium text-[var(--tx)]/80 hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <span className="underline underline-offset-4 decoration-[var(--tx)]/28 group-hover:decoration-[var(--tx)] transition-colors">
+                      <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)] transition-colors">
                         {l.benchmarksCta}
                       </span>
                       <ArrowUpRight className="w-4 h-4 text-[var(--mut)] transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -567,8 +514,8 @@ export function LandingPage({
                   </motion.div>
                 </div>
 
-                {/* Wide, Full-Presence Interactive Workspace Showcase */}
-                <div className="mt-14 sm:mt-16 max-w-3xl mx-auto">
+                {/* Full-Presence Interactive Workspace Showcase */}
+                <div className="mt-14 sm:mt-16 max-w-[49rem] mx-auto">
                   <HeroChatShowcase
                     conversations={demoConversations}
                     badgeLabel={l.heroThinkingBadge}

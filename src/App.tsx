@@ -8,12 +8,15 @@ import {
   ChatSession,
   ChatMessage,
   DEFAULT_PLATFORM_CONFIG,
+  ModelMemoryItem,
   PlatformConfig,
   UserAccountRecord,
   subscribeToUserChats,
   subscribeToOwnUserProfile,
   subscribeToPlatformConfig,
+  subscribeToModelMemories,
   checkIsCurrentUserAdmin,
+  getAccountBanStatus,
   saveChatSession,
   deleteChatSession,
   deleteUserProfileAndCommands,
@@ -28,6 +31,7 @@ import { ChatWorkspace } from './components/ChatWorkspace';
 import { AuthModal } from './components/AuthModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
 import { ControlPanel } from './components/ControlPanel';
+import { AccountRestrictionScreen } from './components/AccountRestrictionScreen';
 import { FontPreference, VALID_FONT_PREFERENCES } from './components/SettingsModal';
 import { LoginLoadingScreen } from './components/LoginLoadingScreen';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -98,8 +102,10 @@ export default function App() {
   const [legalModalType, setLegalModalType] = useState<LegalDocType>(initialRoute.legalDoc);
   const [controlPanelOpen, setControlPanelOpen] = useState(false);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
+  const [modelMemories, setModelMemories] = useState<ModelMemoryItem[]>([]);
   const [ownProfile, setOwnProfile] = useState<UserAccountRecord | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
+  const [banClockMs, setBanClockMs] = useState(() => Date.now());
   const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'
   );
@@ -372,6 +378,15 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  // Subscribe to permanent admin-engraved model memories (live across all models & chats)
+  useEffect(() => {
+    const unsub = subscribeToModelMemories(
+      (items) => setModelMemories(items),
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
   // Subscribe to own user profile (for live termination enforcement) & check admin status
   useEffect(() => {
     if (!user) {
@@ -497,7 +512,10 @@ export default function App() {
                 id: safeId,
                 userId: user.uid,
                 mode: c.mode === 'sum' || c.mode === 'write' ? c.mode : 'chat',
-                depth: c.depth === 'fast' || c.depth === 'deep' ? c.depth : 'mid',
+                depth:
+                  c.depth === 'fast' || c.depth === 'deep' || c.depth === 'vision'
+                    ? c.depth
+                    : 'mid',
                 messages: c.messages,
               };
             });
@@ -569,7 +587,9 @@ export default function App() {
 
   // Operations
   // Create a chat synchronously so users can send their very first message without opening a chat first
-  const handleCreateChat = (initialDepth: 'fast' | 'mid' | 'deep' = 'mid'): ChatSession => {
+  const handleCreateChat = (
+    initialDepth: 'fast' | 'mid' | 'deep' | 'vision' = 'mid'
+  ): ChatSession => {
     const newChat: ChatSession = {
       id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       userId: user?.uid || 'guest',
@@ -787,8 +807,26 @@ export default function App() {
     setAuthModalOpen(true);
   };
 
+  const ownBanStatus = getAccountBanStatus(ownProfile, banClockMs);
+  const isUserTerminated = !!user && !!ownProfile?.terminated && !isAdminUser;
+  const isUserTimedBanned = !!user && !isUserTerminated && ownBanStatus.isBanned && !isAdminUser;
+
+  // Tick every second only while the signed-in user is actively under a timed ban so lockout lifts automatically
+  useEffect(() => {
+    if (!isUserTimedBanned) return;
+    setBanClockMs(Date.now());
+    const id = window.setInterval(() => setBanClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isUserTimedBanned, ownBanStatus.expiresAtMs]);
+
   const showLoginLoadingScreen = authLoading;
-  const anyModalOpen = authModalOpen || legalModalType !== null || showLoginLoadingScreen || controlPanelOpen;
+  const anyModalOpen =
+    authModalOpen ||
+    legalModalType !== null ||
+    showLoginLoadingScreen ||
+    controlPanelOpen ||
+    isUserTerminated ||
+    isUserTimedBanned;
 
   useKeyboardShortcuts([
     {
@@ -944,44 +982,27 @@ export default function App() {
             composerFocusTick={composerFocusTick}
             modalsOpen={anyModalOpen}
             platformConfig={platformConfig}
+            modelMemories={modelMemories}
             isAdminUser={isAdminUser}
             userMedals={ownProfile?.medals || []}
+            userCustomMedals={ownProfile?.customMedals || []}
             onOpenControlPanel={() => setControlPanelOpen(true)}
           />
         </div>
       ) : null}
 
-      {/* Account Terminated Lockout Overlay */}
-      {user && ownProfile?.terminated && !isAdminUser && (
-        <div className="fixed inset-0 z-[92] bg-[var(--bg)] text-[var(--tx)] flex items-center justify-center p-6">
-          <div className="w-full max-w-md bg-[var(--card)] border border-[var(--bd)] rounded-2xl p-6 sm:p-8 space-y-5">
-            <div className="space-y-2">
-              <h2 className="text-lg font-semibold tracking-tight text-red-600 dark:text-red-400">
-                {lang === 'tr' ? 'Hesabın Sonlandırıldı' : 'Account Terminated'}
-              </h2>
-              <p className="text-sm text-[var(--mut)] leading-relaxed">
-                {lang === 'tr'
-                  ? 'Bu hesap bir yönetici tarafından sonlandırıldığı için Longclaw çalışma alanına erişemezsin.'
-                  : 'This account has been terminated by an administrator and can no longer access the Longclaw workspace.'}
-              </p>
-              {ownProfile.terminatedReason && (
-                <div className="p-3.5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-xs text-[var(--tx)]">
-                  <span className="text-[var(--mut)]">
-                    {lang === 'tr' ? 'Sebep: ' : 'Reason: '}
-                  </span>
-                  {ownProfile.terminatedReason}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="btn-3d-primary w-full py-2.5 px-4 rounded-xl text-sm font-medium"
-            >
-              {lang === 'tr' ? 'Çıkış Yap' : 'Sign Out'}
-            </button>
-          </div>
-        </div>
+      {/* Full-Page Editorial Account Restriction Notice (Terminated or Timed Ban) */}
+      {(isUserTerminated || isUserTimedBanned) && user && ownProfile && (
+        <AccountRestrictionScreen
+          mode={isUserTerminated ? 'terminated' : 'timed_ban'}
+          user={user}
+          profile={ownProfile}
+          lang={lang}
+          remainingMs={ownBanStatus.remainingMs}
+          expiresAtMs={ownBanStatus.expiresAtMs}
+          onSignOut={handleSignOut}
+          onOpenLegal={handleOpenLegal}
+        />
       )}
 
       {/* Hidden Control Panel — reachable exclusively via secret chat phrase */}
@@ -990,6 +1011,7 @@ export default function App() {
           user={user}
           lang={lang}
           platformConfig={platformConfig}
+          modelMemories={modelMemories}
           onClose={() => setControlPanelOpen(false)}
           onOpenAuth={handleOpenAuth}
         />

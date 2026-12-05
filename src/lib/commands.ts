@@ -5,10 +5,12 @@ import { ConnectorId } from './workspace';
 export type SlashActionType =
   | 'new'
   | 'connectors'
+  | 'schedule'
   | 'settings'
   | 'depth_fast'
   | 'depth_mid'
-  | 'depth_deep';
+  | 'depth_deep'
+  | 'depth_vision';
 
 export interface SlashCommandItem {
   id: string;
@@ -23,6 +25,8 @@ export interface SlashCommandItem {
   prompt?: string;
   /** Whether selecting this command should fill `/name ` so the user can type arguments first */
   expectsArgs: boolean;
+  /** Restricts visibility to UltraCode models (e.g. /vision for VisionDepth) */
+  ultraCodeOnly?: boolean;
 }
 
 export interface ParsedSlashExecution {
@@ -32,8 +36,8 @@ export interface ParsedSlashExecution {
   displayContent: string;
   /** Expanded prompt sent to the model (when kind is 'prompt' or 'custom') */
   expandedPrompt?: string;
-  /** Optional depth override when running /fast, /mid, or /deep with inline text */
-  overrideDepth?: 'fast' | 'mid' | 'deep';
+  /** Optional depth override when running /fast, /mid, /deep, or /vision with inline text */
+  overrideDepth?: 'fast' | 'mid' | 'deep' | 'vision';
 }
 
 export function normalizeCommandName(raw: string): string {
@@ -118,6 +122,32 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
       kind: 'connector',
       connectorId: 'tasks',
       expectsArgs: true,
+    },
+    {
+      id: 'builtin-github',
+      name: 'github',
+      aliases: ['gh', 'repo'],
+      description: isTr
+        ? 'GitHub bağlayıcısını aç, depolarını ve issue/PR kayıtlarını sohbete bağla'
+        : 'Open GitHub connector to inspect repos, issues, PRs, and READMEs in chat',
+      usage: isTr ? '/github [soru]' : '/github [question]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'github',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-schedule',
+      name: isTr ? 'zamanla' : 'schedule',
+      aliases: isTr ? ['schedule', 'planla'] : ['zamanla', 'planla', 'cron'],
+      description: isTr
+        ? 'Otomatik çalışacak zamanlanmış sohbet ve görevler oluştur'
+        : 'Create or manage scheduled chats and automated tasks',
+      usage: isTr ? '/zamanla' : '/schedule',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'schedule',
+      expectsArgs: false,
     },
     {
       id: 'builtin-image',
@@ -239,6 +269,20 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
       kind: 'action',
       actionType: 'depth_deep',
       expectsArgs: false,
+    },
+    {
+      id: 'builtin-vision',
+      name: 'vision',
+      aliases: ['visiondepth'],
+      description: isTr
+        ? 'VisionDepth: UltraCode için saf kodlama zihni derinliği'
+        : 'VisionDepth: Pure coding-mind depth exclusive to UltraCode',
+      usage: isTr ? '/vision [istek]' : '/vision [prompt]',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'depth_vision',
+      expectsArgs: false,
+      ultraCodeOnly: true,
     },
     {
       id: 'builtin-new',
@@ -396,10 +440,11 @@ export function parseSlashCommandInput(
   }
 
   if (found.kind === 'action') {
-    let overrideDepth: 'fast' | 'mid' | 'deep' | undefined;
+    let overrideDepth: 'fast' | 'mid' | 'deep' | 'vision' | undefined;
     if (found.actionType === 'depth_fast') overrideDepth = 'fast';
     if (found.actionType === 'depth_mid') overrideDepth = 'mid';
     if (found.actionType === 'depth_deep') overrideDepth = 'deep';
+    if (found.actionType === 'depth_vision') overrideDepth = 'vision';
 
     return {
       command: found,

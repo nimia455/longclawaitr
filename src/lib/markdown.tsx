@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Check, Copy, Play } from 'lucide-react';
+import { Check, Copy, Play, WrapText } from 'lucide-react';
+import { copyTextReliable } from './clipboard';
 import {
   isPreviewableCode,
   normalizeCodeLanguage,
@@ -56,40 +57,62 @@ function CodeBlock({
   isStreamingTail = false,
 }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
+  const [wrapped, setWrapped] = useState(false);
   const detectedLang = normalizeCodeLanguage(language, code);
   const displayLang = language || detectedLang;
+  const lineCount = code ? code.split('\n').length : 0;
   const canPreview =
     options?.enablePreviewButtons !== false &&
     Boolean(options?.onOpenPreview) &&
     isPreviewableCode(language, code);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
+    const ok = await copyTextReliable(code);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard API may be blocked in restricted iframe contexts
     }
   };
 
   return (
-    <div className="my-3.5 w-full max-w-full rounded-2xl overflow-hidden border border-[var(--bd)] bg-[var(--card)]">
-      <div className="px-3.5 py-2 border-b border-[var(--bd)]/85 bg-[var(--surf)]/75 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-mono font-medium text-[var(--mut)] uppercase tracking-wider truncate">
-          {displayLang || 'code'}
-        </span>
+    <div className="my-4 w-full max-w-full rounded-xl overflow-hidden border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)]">
+      <div className="px-4 py-2 border-b border-[var(--bd)]/80 bg-[var(--surf)]/65 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11.5px] font-medium text-[var(--mut)] truncate">
+            {displayLang || 'code'}
+          </span>
+          {lineCount > 12 && (
+            <span className="text-[10.5px] tabular-nums text-[var(--mut)]/75 shrink-0">
+              · {lineCount}L
+            </span>
+          )}
+        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setWrapped((prev) => !prev)}
+            aria-pressed={wrapped}
+            title={wrapped ? 'Disable word wrap' : 'Toggle word wrap'}
+            aria-label={wrapped ? 'Disable word wrap' : 'Toggle word wrap'}
+            className={`w-7 h-7 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              wrapped
+                ? 'bg-[var(--card)] text-[var(--tx)]'
+                : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]'
+            }`}
+          >
+            <WrapText className="w-3.5 h-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer whitespace-nowrap"
           >
             {copied ? (
               <>
-                <Check className="w-3 h-3 text-emerald-500" />
-                <span className="text-emerald-500">
+                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-600 dark:text-emerald-400">
                   {options?.copiedCodeLabel || 'Copied'}
                 </span>
               </>
@@ -107,7 +130,7 @@ function CodeBlock({
               onClick={() =>
                 options?.onOpenPreview?.(code, detectedLang || language, blockIndex)
               }
-              className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--ac)] text-[var(--on)] text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              className="btn-3d-primary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
             >
               <Play className="w-3 h-3 fill-current" />
               <span>{options?.openResultLabel || 'Open result'}</span>
@@ -116,7 +139,11 @@ function CodeBlock({
         </div>
       </div>
 
-      <pre className="p-4 overflow-x-auto max-w-full text-[12.5px] font-mono text-[var(--tx)] leading-[1.65] bg-[var(--card)]">
+      <pre
+        className={`p-4 overflow-x-auto max-w-full text-[13px] font-mono text-[var(--tx)] leading-[1.7] bg-[var(--card)] ${
+          wrapped ? 'whitespace-pre-wrap break-words' : ''
+        }`}
+      >
         <code>
           {isStreamingTail && code.length <= 180
             ? renderAnimatedTailText(code, `code-${blockIndex}`)
@@ -177,7 +204,7 @@ function renderInlineMarkdown(
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded-md bg-[var(--surf)] border border-[var(--bd)] text-xs font-mono break-all"
+          className="px-1.5 py-[1.5px] rounded-md bg-[var(--surf)] text-[var(--tx)] text-[0.84em] font-mono break-all"
         >
           {isFinalTokenAtEnd ? renderAnimatedTailText(match[1], `${key}-code`) : match[1]}
         </code>
@@ -463,18 +490,18 @@ function renderTextSegment(
       elements.push(
         <div
           key={tableKey}
-          className="my-3 w-full overflow-x-auto rounded-xl border border-[var(--bd)] bg-[var(--surf)]/40"
+          className="my-4 w-full overflow-x-auto rounded-xl border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)]"
         >
-          <table className="w-full border-collapse text-left text-xs sm:text-[13px]">
+          <table className="w-full border-collapse text-left text-xs sm:text-[13.5px] tabular-nums">
             <thead>
-              <tr className="border-b border-[var(--bd)] bg-[var(--surf)]">
+              <tr className="border-b border-[var(--bd)] bg-[var(--surf)]/75">
                 {headers.map((header, hIdx) => {
                   const isActiveCell =
                     isTailTable && rows.length === 0 && hIdx === headers.length - 1;
                   return (
                     <th
                       key={hIdx}
-                      className="px-3.5 py-2.5 font-semibold text-[var(--tx)] whitespace-nowrap"
+                      className="px-4 py-2.5 font-semibold text-[var(--tx)] whitespace-nowrap"
                     >
                       {renderInlineMarkdown(header, `${tableKey}-h-${hIdx}`, isActiveCell)}
                       {isActiveCell && <StreamCursor />}
@@ -497,7 +524,7 @@ function renderTextSegment(
                 return (
                   <tr
                     key={rIdx}
-                    className="border-b last:border-b-0 border-[var(--bd)]/70"
+                    className="border-b last:border-b-0 border-[var(--bd)]/65 hover:bg-[var(--surf)]/45 transition-colors"
                   >
                     {headers.map((_, cIdx) => {
                       const isActiveCell =
@@ -507,7 +534,7 @@ function renderTextSegment(
                       return (
                         <td
                           key={cIdx}
-                          className="px-3.5 py-2 text-[var(--tx)] align-top"
+                          className="px-4 py-2.5 text-[var(--tx)] align-top"
                         >
                           {renderInlineMarkdown(
                             row[cIdx] || '',
@@ -547,7 +574,7 @@ function renderTextSegment(
       elements.push(
         <h6
           key={`${baseKey}-${idx}`}
-          className="text-xs font-semibold uppercase tracking-wide text-[var(--mut)] mt-3 mb-1"
+          className="text-[13px] font-semibold text-[var(--mut)] mt-4 mb-1"
         >
           {renderInlineMarkdown(trimmed.slice(6), `${baseKey}-h6-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}
@@ -561,7 +588,7 @@ function renderTextSegment(
       elements.push(
         <h5
           key={`${baseKey}-${idx}`}
-          className="font-display text-[15px] font-semibold mt-3 mb-1"
+          className="font-display text-[15.5px] font-semibold tracking-[-0.015em] mt-4 mb-1"
         >
           {renderInlineMarkdown(trimmed.slice(5), `${baseKey}-h5-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}
@@ -575,7 +602,7 @@ function renderTextSegment(
       elements.push(
         <h4
           key={`${baseKey}-${idx}`}
-          className="font-display text-base font-semibold mt-3 mb-1"
+          className="font-display text-[17px] font-semibold tracking-[-0.018em] mt-4 mb-1.5"
         >
           {renderInlineMarkdown(trimmed.slice(4), `${baseKey}-h4-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}
@@ -589,7 +616,7 @@ function renderTextSegment(
       elements.push(
         <h3
           key={`${baseKey}-${idx}`}
-          className="font-display text-lg font-semibold mt-4 mb-1.5"
+          className="font-display text-[19px] font-semibold tracking-[-0.02em] mt-5 mb-2"
         >
           {renderInlineMarkdown(trimmed.slice(3), `${baseKey}-h3-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}
@@ -603,7 +630,7 @@ function renderTextSegment(
       elements.push(
         <h2
           key={`${baseKey}-${idx}`}
-          className="font-display text-xl font-bold mt-4 mb-2"
+          className="font-display text-[22px] font-semibold tracking-[-0.024em] mt-5 mb-2"
         >
           {renderInlineMarkdown(trimmed.slice(2), `${baseKey}-h2-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}
@@ -635,7 +662,7 @@ function renderTextSegment(
       elements.push(
         <blockquote
           key={`${baseKey}-${idx}`}
-          className="my-3 rounded-xl bg-[var(--surf)]/80 border border-[var(--bd)]/80 px-4 py-3 font-display italic text-[14.5px] leading-relaxed text-[var(--tx)]/88"
+          className="my-3.5 rounded-xl bg-[var(--surf)]/75 px-4 py-3 font-display italic text-[15px] leading-[1.7] text-[var(--tx)]/88"
         >
           {renderInlineMarkdown(trimmed.slice(2), `${baseKey}-bq-${idx}`, isActiveLine)}
           {isActiveLine && <StreamCursor />}

@@ -60,12 +60,12 @@ export class ErrorBoundary extends React.Component<
 
     return (
       <div className="min-h-screen bg-[var(--bg)] text-[var(--tx)] flex items-center justify-center p-6 font-sans antialiased">
-        <div className="surface-3d-elevated w-full max-w-md rounded-3xl p-7 sm:p-8 text-center">
-          <div className="w-14 h-14 mx-auto mb-5 rounded-2xl bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center">
-            <LongclawLogo className="w-8 h-8 text-[var(--tx)]" />
+        <div className="surface-3d-elevated w-full max-w-md rounded-2xl p-7 sm:p-8 text-center">
+          <div className="w-12 h-12 mx-auto mb-5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center">
+            <LongclawLogo className="w-6 h-6 text-[var(--tx)]" />
           </div>
 
-          <h1 className="font-display text-2xl font-medium tracking-tight text-[var(--tx)] mb-2">
+          <h1 className="font-display text-2xl font-normal tracking-[-0.02em] text-[var(--tx)] mb-2">
             {isTr ? 'Beklenmedik bir sorun oluştu' : 'Something unexpected happened'}
           </h1>
 
@@ -79,7 +79,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleRetry}
-              className="btn-3d-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium cursor-pointer"
+              className="btn-3d-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               <span>{isTr ? 'Tekrar dene' : 'Try again'}</span>
@@ -88,7 +88,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleReload}
-              className="btn-3d-soft w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium cursor-pointer"
+              className="btn-3d-soft w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>{isTr ? 'Sayfayı yenile' : 'Reload page'}</span>

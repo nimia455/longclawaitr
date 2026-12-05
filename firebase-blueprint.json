@@ -33,6 +33,10 @@
           "type": "array",
           "description": "Up to 10 allowlisted medal identifiers awarded by an administrator"
         },
+        "customMedals": {
+          "type": "array",
+          "description": "Up to 20 custom administrator-created medals with chosen icon, color, name, and description"
+        },
         "terminated": {
           "type": "boolean",
           "description": "Whether the account has been terminated by an administrator"
@@ -42,6 +46,19 @@
           "maxLength": 300
         },
         "terminatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "bannedUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC timestamp until which the account is temporarily banned"
+        },
+        "banReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "bannedAt": {
           "type": "string",
           "format": "date-time"
         },
@@ -97,7 +114,7 @@
         },
         "depth": {
           "type": "string",
-          "enum": ["fast", "mid", "deep"]
+          "enum": ["fast", "mid", "deep", "vision"]
         },
         "pin": {
           "type": "boolean"
@@ -157,6 +174,85 @@
       },
       "required": ["id", "userId", "name", "prompt", "createdAt", "updatedAt"]
     },
+    "ScheduledTask": {
+      "title": "ScheduledTask",
+      "description": "User-scheduled recurring or one-time automated AI chat task",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "scheduleType": {
+          "type": "string",
+          "enum": ["once", "hourly", "daily", "weekdays", "weekly"]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "depth": {
+          "type": "string",
+          "enum": ["fast", "mid", "deep", "vision"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "completed"]
+        },
+        "nextRunAt": {
+          "type": "number"
+        },
+        "lastRunAt": {
+          "type": "number"
+        },
+        "lastChatId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "runCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "prompt",
+        "scheduleType",
+        "model",
+        "depth",
+        "status",
+        "nextRunAt",
+        "runCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "PlatformConfig": {
       "title": "PlatformConfig",
       "description": "Global platform configuration controlled exclusively by verified administrators",
@@ -212,6 +308,26 @@
         "updatedAt"
       ]
     },
+    "ModelMemoryConfig": {
+      "title": "ModelMemoryConfig",
+      "description": "Permanent global knowledge, creator facts, and directives engraved into Longclaw models by verified administrators",
+      "type": "object",
+      "properties": {
+        "memories": {
+          "type": "array",
+          "description": "Up to 50 structured permanent memory items ({ id, text, category, createdAt, createdBy })"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["memories", "updatedAt"]
+    },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Authorized co-administrator registry document keyed by Firebase Auth UID",
@@ -257,9 +373,13 @@
       "schema": "SlashCommand",
       "description": "Stores custom slash commands created by a specific user"
     },
+    "/users/{userId}/scheduledTasks/{taskId}": {
+      "schema": "ScheduledTask",
+      "description": "Stores scheduled chat tasks for a specific user (readable, pausable, and deletable by verified administrators)"
+    },
     "/platform/{configId}": {
       "schema": "PlatformConfig",
-      "description": "Stores non-PII global platform settings at /platform/config (public get, admin-only write)"
+      "description": "Stores non-PII global platform settings at /platform/config and permanent model memories at /platform/model_memory (public get, admin-only write)"
     },
     "/admins/{adminId}": {
       "schema": "AdminRecord",

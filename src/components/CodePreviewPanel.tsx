@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildPreviewDocument, normalizeCodeLanguage } from '../lib/codeRunner';
+import { copyTextReliable } from '../lib/clipboard';
 import { Language, TRANSLATIONS } from '../lib/i18n';
 
 interface ConsoleEntry {
@@ -158,12 +159,10 @@ export function CodePreviewPanel({
   }, [runId, lang]);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
+    const ok = await copyTextReliable(code);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard API may be blocked in restricted iframe contexts
     }
   };
 
@@ -187,61 +186,66 @@ export function CodePreviewPanel({
     <div
       className={
         isExpanded
-          ? 'fixed inset-0 z-50 h-[100dvh] flex flex-col bg-[var(--bg)] text-[var(--tx)]'
-          : 'fixed inset-0 z-40 h-[100dvh] lg:h-full lg:static lg:z-auto lg:w-[48%] lg:min-w-[420px] lg:max-w-[740px] flex flex-col bg-[var(--bg)] text-[var(--tx)] lg:border-l border-[var(--bd)] shrink-0'
+          ? '@container fixed inset-0 z-50 h-[100dvh] flex flex-col bg-[var(--bg)] text-[var(--tx)]'
+          : '@container fixed inset-0 z-40 h-[100dvh] lg:h-full lg:static lg:z-auto lg:w-[48%] lg:min-w-[400px] lg:max-w-[740px] flex flex-col bg-[var(--bg)] text-[var(--tx)] lg:border-l border-[var(--bd)] shrink-0'
       }
     >
       {/* Panel Header */}
-      <header className="min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-4 border-b border-[var(--bd)]/75 bg-[var(--bg)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="hidden sm:inline text-sm font-medium text-[var(--tx)] truncate">
+      <header className="h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-1.5 @[520px]:gap-2 shrink-0 overflow-x-clip">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <span className="hidden @[620px]:inline text-[14px] font-medium text-[var(--tx)] truncate">
             {cp.liveResultTitle}
           </span>
-          <span className="hidden sm:inline text-[var(--mut)]" aria-hidden="true">
+          <span className="hidden @[620px]:inline text-[var(--mut)] shrink-0" aria-hidden="true">
             ·
           </span>
-          <span className="font-mono text-xs font-medium uppercase text-[var(--mut)] truncate">
+          <span className="text-xs font-medium uppercase tracking-wide text-[var(--mut)] truncate">
             {normalizedLang}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 py-2">
+        <div className="flex items-center gap-1 @[520px]:gap-1.5 shrink-0">
           {/* Preview / Code Switch */}
-          <div className="segmented-track-3d flex items-center p-1 rounded-full text-xs">
+          <div className="segmented-track-3d h-8 flex items-center gap-0.5 p-0.5 rounded-xl text-xs shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('preview')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              title={cp.previewTab}
+              aria-label={cp.previewTab}
+              className={`h-full flex items-center justify-center gap-1.5 w-7 @[400px]:w-auto px-0 @[400px]:px-2.5 rounded-[9px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'preview'
-                  ? 'segmented-thumb-3d text-[var(--tx)]'
+                  ? 'segmented-thumb-3d text-[var(--tx)] font-semibold'
                   : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>{cp.previewTab}</span>
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden @[400px]:inline">{cp.previewTab}</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('code')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              title={cp.codeTab}
+              aria-label={cp.codeTab}
+              className={`h-full flex items-center justify-center gap-1.5 w-7 @[400px]:w-auto px-0 @[400px]:px-2.5 rounded-[9px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'code'
-                  ? 'segmented-thumb-3d text-[var(--tx)]'
+                  ? 'segmented-thumb-3d text-[var(--tx)] font-semibold'
                   : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
-              <Code2 className="w-3.5 h-3.5" />
-              <span>{cp.codeTab}</span>
+              <Code2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden @[400px]:inline">{cp.codeTab}</span>
             </button>
           </div>
 
           {/* Desktop / Mobile Viewport Toggle */}
           {activeTab === 'preview' && !previewDoc.isConsoleFirst && (
-            <div className="segmented-track-3d hidden sm:flex items-center p-1 rounded-full">
+            <div className="segmented-track-3d hidden @[540px]:flex h-8 items-center gap-0.5 p-0.5 rounded-xl shrink-0">
               <button
                 type="button"
                 onClick={() => setViewportMode('desktop')}
                 title={cp.desktopView}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                aria-label={cp.desktopView}
+                className={`h-full w-7 flex items-center justify-center rounded-[9px] transition-colors cursor-pointer ${
                   viewportMode === 'desktop'
                     ? 'segmented-thumb-3d text-[var(--tx)]'
                     : 'text-[var(--mut)] hover:text-[var(--tx)]'
@@ -253,7 +257,8 @@ export function CodePreviewPanel({
                 type="button"
                 onClick={() => setViewportMode('mobile')}
                 title={cp.mobileView}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                aria-label={cp.mobileView}
+                className={`h-full w-7 flex items-center justify-center rounded-[9px] transition-colors cursor-pointer ${
                   viewportMode === 'mobile'
                     ? 'segmented-thumb-3d text-[var(--tx)]'
                     : 'text-[var(--mut)] hover:text-[var(--tx)]'
@@ -270,7 +275,7 @@ export function CodePreviewPanel({
             onClick={() => setRunCounter((n) => n + 1)}
             title={cp.rerunTitle}
             aria-label={cp.rerunTitle}
-            className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
             <RotateCw className="w-4 h-4" />
           </button>
@@ -281,7 +286,7 @@ export function CodePreviewPanel({
             onClick={handleCopy}
             title={cp.copyCode}
             aria-label={cp.copyCode}
-            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
             {copied ? (
               <Check className="w-4 h-4 text-emerald-500" />
@@ -296,7 +301,7 @@ export function CodePreviewPanel({
             onClick={handleDownload}
             title={cp.downloadTitle}
             aria-label={cp.downloadTitle}
-            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
             <Download className="w-4 h-4" />
           </button>
@@ -307,7 +312,7 @@ export function CodePreviewPanel({
             onClick={onToggleExpand}
             title={isExpanded ? cp.restoreTitle : cp.expandTitle}
             aria-label={isExpanded ? cp.restoreTitle : cp.expandTitle}
-            className="hidden lg:flex w-9 h-9 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
             {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -318,9 +323,9 @@ export function CodePreviewPanel({
             onClick={onClose}
             title={cp.closeTitle}
             aria-label={cp.closeTitle}
-            className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-4.5 h-4.5 sm:w-4 sm:h-4" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -415,7 +420,7 @@ export function CodePreviewPanel({
               <span>{cp.consoleTab}</span>
               {consoleLogs.length > 0 && (
                 <span
-                  className={`font-mono tabular-nums text-[11px] ${
+                  className={`tabular-nums text-[11px] ${
                     errorCount > 0 ? 'text-red-500' : 'text-[var(--mut)]'
                   }`}
                 >
@@ -436,8 +441,8 @@ export function CodePreviewPanel({
                 </button>
               )}
 
-              {/* Mobile-accessible Copy & Download actions */}
-              <div className="flex sm:hidden items-center gap-1 border-l border-[var(--bd)] pl-2">
+              {/* Compact-width Copy & Download actions (shown whenever panel is narrower than 460px) */}
+              <div className="flex @[460px]:hidden items-center gap-1 border-l border-[var(--bd)] pl-2">
                 <button
                   type="button"
                   onClick={handleCopy}

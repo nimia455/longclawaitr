@@ -601,7 +601,7 @@ export function AuthModal({
             initial={{ opacity: 0, y: 12, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1, transition: MODAL_SHEET_ENTER }}
             exit={{ opacity: 0, y: 8, scale: 0.985, transition: MODAL_SHEET_EXIT }}
-            className="surface-3d-elevated w-full max-w-[424px] max-h-[90dvh] overflow-y-auto overflow-x-hidden text-[var(--tx)] rounded-3xl p-6 sm:p-7 relative"
+            className="surface-3d-elevated w-full max-w-[424px] max-h-[90dvh] overflow-y-auto overflow-x-hidden text-[var(--tx)] rounded-2xl p-6 sm:p-7 relative"
             onClick={(e) => e.stopPropagation()}
           >
             {viewMode !== 'created' && (
@@ -611,18 +611,18 @@ export function AuthModal({
                 onClick={() => {
                   if (!loading) onClose();
                 }}
-                className="absolute top-4 right-4 w-9 h-9 flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] disabled:opacity-40 transition-colors cursor-pointer"
+                className="absolute top-4 right-4 w-8.5 h-8.5 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] disabled:opacity-40 transition-colors cursor-pointer"
                 aria-label={t.common.close}
               >
-                <X className="w-4.5 h-4.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
 
             {/* Quiet brand mark & tailored editorial heading (hidden during full-focus created celebration) */}
             {viewMode !== 'created' && (
               <div className="flex flex-col items-center text-center mb-6">
-                <div className="w-11 h-11 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center mb-3.5">
-                  <LongclawLogo className="w-[22px] h-[22px] text-[var(--tx)]" />
+                <div className="w-10 h-10 rounded-xl bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center mb-3.5">
+                  <LongclawLogo className="w-[20px] h-[20px] text-[var(--tx)]" />
                 </div>
 
                 <div className="min-h-[52px] flex flex-col justify-center">
@@ -636,7 +636,7 @@ export function AuthModal({
                     >
                       <h3
                         id="auth-modal-title"
-                        className="font-display text-[26px] leading-tight font-medium tracking-[-0.02em]"
+                        className="font-display text-[26px] leading-tight font-normal tracking-[-0.02em]"
                       >
                         {headerTitle}
                       </h3>
@@ -720,7 +720,7 @@ export function AuthModal({
                       initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.38, delay: 0.36, ease: EDITORIAL_EASE }}
-                      className="font-display text-[26px] font-medium tracking-[-0.02em] text-[var(--tx)]"
+                      className="font-display text-[26px] font-normal tracking-[-0.02em] text-[var(--tx)]"
                     >
                       {lang === 'tr' ? 'Her şey hazır' : "You're all set"}
                     </motion.h3>
@@ -747,7 +747,7 @@ export function AuthModal({
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.36, delay: 0.62, ease: EDITORIAL_EASE }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-                      className="mt-7 px-6 py-2.5 rounded-full bg-[var(--ac)] text-[var(--on)] hover:opacity-92 text-xs font-medium transition-opacity cursor-pointer"
+                      className="mt-7 px-5 py-2.5 rounded-lg bg-[var(--ac)] text-[var(--on)] hover:opacity-92 text-xs font-medium transition-opacity cursor-pointer"
                     >
                       {lang === 'tr' ? 'Çalışma alanına geç' : 'Continue to workspace'}
                     </motion.button>
@@ -806,7 +806,7 @@ export function AuthModal({
                                 }}
                                 autoComplete="email"
                                 required
-                                className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                                className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                               />
                             </div>
                           </div>
@@ -815,7 +815,7 @@ export function AuthModal({
                             <div className="pb-3">
                               <div
                                 role="alert"
-                                className="flex items-center gap-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                                className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
                               >
                                 <AlertCircle className="w-4 h-4 shrink-0" />
                                 <span>{error}</span>
@@ -825,7 +825,7 @@ export function AuthModal({
 
                           <SmoothCollapse open={Boolean(info)}>
                             <div className="pb-3">
-                              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
                                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                                 <span>{info}</span>
                               </div>
@@ -835,7 +835,7 @@ export function AuthModal({
                           <button
                             type="submit"
                             disabled={loading}
-                            className="btn-3d-primary w-full py-2.5 rounded-full font-medium text-sm disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                            className="btn-3d-primary w-full py-2.5 rounded-lg font-medium text-sm disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                           >
                             {busyAction === 'reset-send' && (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -888,7 +888,7 @@ export function AuthModal({
                                 value={resetCode}
                                 onChange={(e) => setResetCode(e.target.value)}
                                 required
-                                className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                                className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                               />
                             </div>
                           </div>
@@ -903,7 +903,7 @@ export function AuthModal({
                                 onChange={(e) => setNewPassword(e.target.value)}
                                 autoComplete="new-password"
                                 required
-                                className="well-3d w-full pl-10 pr-11 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                                className="well-3d w-full pl-10 pr-11 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                               />
                               <button
                                 type="button"
@@ -924,7 +924,7 @@ export function AuthModal({
                             <div className="pb-3">
                               <div
                                 role="alert"
-                                className="flex items-center gap-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                                className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
                               >
                                 <AlertCircle className="w-4 h-4 shrink-0" />
                                 <span>{error}</span>
@@ -934,7 +934,7 @@ export function AuthModal({
 
                           <SmoothCollapse open={Boolean(info)}>
                             <div className="pb-3">
-                              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
                                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                                 <span>{info}</span>
                               </div>
@@ -944,7 +944,7 @@ export function AuthModal({
                           <button
                             type="submit"
                             disabled={loading}
-                            className="btn-3d-primary w-full py-2.5 rounded-full font-medium text-sm disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                            className="btn-3d-primary w-full py-2.5 rounded-lg font-medium text-sm disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                           >
                             {busyAction === 'reset-confirm' && (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -987,7 +987,7 @@ export function AuthModal({
                         type="button"
                         onClick={handleGoogleSignIn}
                         disabled={loading}
-                        className="btn-3d-soft w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-full font-medium text-sm disabled:opacity-50 cursor-pointer"
+                        className="btn-3d-soft w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg font-medium text-sm disabled:opacity-50 cursor-pointer"
                       >
                         {busyAction === 'google' ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -1001,7 +1001,7 @@ export function AuthModal({
                         type="button"
                         onClick={handleAppleSignIn}
                         disabled={loading}
-                        className="btn-3d-soft w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-full font-medium text-sm disabled:opacity-50 cursor-pointer"
+                        className="btn-3d-soft w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg font-medium text-sm disabled:opacity-50 cursor-pointer"
                       >
                         {busyAction === 'apple' ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -1024,11 +1024,11 @@ export function AuthModal({
                     <div
                       role="tablist"
                       aria-label={a.titleDefault}
-                      className="segmented-track-3d relative grid grid-cols-2 p-1 rounded-full mb-4 select-none"
+                      className="segmented-track-3d relative grid grid-cols-2 p-1 rounded-lg mb-4 select-none"
                     >
                       <span
                         aria-hidden="true"
-                        className="segmented-thumb-3d pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+                        className="segmented-thumb-3d pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
                         style={{
                           transform: tab === 'up' ? 'translateX(100%)' : 'translateX(0%)',
                         }}
@@ -1038,7 +1038,7 @@ export function AuthModal({
                         role="tab"
                         aria-selected={tab === 'in'}
                         onClick={() => handleSwitchTab('in')}
-                        className={`relative z-10 py-1.5 rounded-full text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                        className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                           tab === 'in'
                             ? 'text-[var(--tx)] font-semibold'
                             : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
@@ -1051,7 +1051,7 @@ export function AuthModal({
                         role="tab"
                         aria-selected={tab === 'up'}
                         onClick={() => handleSwitchTab('up')}
-                        className={`relative z-10 py-1.5 rounded-full text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                        className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                           tab === 'up'
                             ? 'text-[var(--tx)] font-semibold'
                             : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
@@ -1078,7 +1078,7 @@ export function AuthModal({
                               }}
                               autoComplete="name"
                               tabIndex={tab === 'up' ? 0 : -1}
-                              className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                              className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                             />
                           </div>
                         </div>
@@ -1102,7 +1102,7 @@ export function AuthModal({
                             }}
                             autoComplete="email"
                             required
-                            className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                            className="well-3d w-full pl-10 pr-4 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                           />
                         </div>
                       </div>
@@ -1120,7 +1120,7 @@ export function AuthModal({
                           }}
                           autoComplete={tab === 'up' ? 'new-password' : 'current-password'}
                           required
-                          className="well-3d w-full pl-10 pr-11 py-3 sm:py-2.5 rounded-xl text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
+                          className="well-3d w-full pl-10 pr-11 py-3 sm:py-2.5 rounded-lg text-[var(--tx)] placeholder:text-[var(--mut)] text-base sm:text-sm outline-none focus:border-[var(--tx)] transition-colors"
                         />
                         <button
                           type="button"
@@ -1217,7 +1217,7 @@ export function AuthModal({
                         <div className="pt-3">
                           <div
                             role="alert"
-                            className="flex items-center gap-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                            className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
                           >
                             <AlertCircle className="w-4 h-4 shrink-0" />
                             <span>{error}</span>
@@ -1228,7 +1228,7 @@ export function AuthModal({
                       {/* Info banner — smoothly unfolds */}
                       <SmoothCollapse open={Boolean(info)}>
                         <div className="pt-3">
-                          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>{info}</span>
                           </div>
@@ -1239,7 +1239,7 @@ export function AuthModal({
                       <button
                         type="submit"
                         disabled={loading}
-                        className="btn-3d-primary w-full py-2.5 rounded-full font-medium text-sm disabled:opacity-50 cursor-pointer mt-4 flex items-center justify-center gap-2"
+                        className="btn-3d-primary w-full py-2.5 rounded-lg font-medium text-sm disabled:opacity-50 cursor-pointer mt-4 flex items-center justify-center gap-2"
                       >
                         {busyAction === 'email' && <Loader2 className="w-4 h-4 animate-spin" />}
                         <AnimatePresence mode="wait" initial={false}>
@@ -1273,7 +1273,7 @@ export function AuthModal({
                     onClick={() => {
                       onContinueAsGuest();
                     }}
-                    className="w-full py-2 rounded-full border border-[var(--bd)] text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full py-2 rounded-lg border border-[var(--bd)] text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {lang === 'tr'
                       ? 'Hesap açmadan misafir olarak dene'

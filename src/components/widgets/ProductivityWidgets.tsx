@@ -174,7 +174,7 @@ export function CalendarWidget({
                 key={cell.key}
                 type="button"
                 onClick={() => setSelectedKey(cell.key)}
-                className={`relative h-9 rounded-lg text-xs font-mono tabular-nums flex flex-col items-center justify-center transition-colors cursor-pointer ${
+                className={`relative h-9 rounded-lg text-xs tabular-nums flex flex-col items-center justify-center transition-colors cursor-pointer ${
                   isSelected
                     ? 'bg-[var(--tx)] text-[var(--bg)] font-semibold'
                     : isToday
@@ -199,7 +199,7 @@ export function CalendarWidget({
       {/* Selected Day Agenda */}
       <div className="space-y-2.5 md:border-l md:border-[var(--bd)] md:pl-4">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-mono tabular-nums font-semibold text-[var(--tx)]">
+          <span className="tabular-nums font-semibold text-[var(--tx)]">
             {selectedKey}
           </span>
           <span className="text-[11px] text-[var(--mut)]">
@@ -221,7 +221,7 @@ export function CalendarWidget({
                 <div className="min-w-0">
                   <p className="font-medium text-[var(--tx)] truncate">{ev.title}</p>
                   {ev.time && (
-                    <p className="text-[11px] font-mono tabular-nums text-[var(--mut)]">{ev.time}</p>
+                    <p className="text-[11px] tabular-nums text-[var(--mut)]">{ev.time}</p>
                   )}
                 </div>
                 <button
@@ -250,7 +250,7 @@ export function CalendarWidget({
               type="time"
               value={newTime}
               onChange={(e) => setNewTime(e.target.value)}
-              className="flex-1 px-2 py-1.5 rounded-lg border border-[var(--bd)] bg-[var(--bg)] text-xs font-mono text-[var(--tx)] focus:outline-none focus:border-[var(--tx)]"
+              className="flex-1 px-2 py-1.5 rounded-lg border border-[var(--bd)] bg-[var(--bg)] text-xs tabular-nums text-[var(--tx)] focus:outline-none focus:border-[var(--tx)]"
             />
             <button
               type="submit"
@@ -361,7 +361,7 @@ export function PomodoroWidget({ lang, initialMinutes }: { lang: Language; initi
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-mono text-2xl font-semibold tabular-nums text-[var(--tx)]">
+          <span className="text-2xl font-semibold tabular-nums text-[var(--tx)]">
             {formatted}
           </span>
           <span className="text-[10px] text-[var(--mut)]">
@@ -568,9 +568,9 @@ export function CalculatorWidget({ lang }: { lang: Language }) {
               }
             }}
             placeholder="0"
-            className="w-full bg-transparent text-right font-mono text-xs text-[var(--mut)] focus:outline-none"
+            className="w-full bg-transparent text-right text-xs tabular-nums text-[var(--mut)] focus:outline-none"
           />
-          <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--tx)] truncate">
+          <div className="text-2xl font-semibold tabular-nums text-[var(--tx)] truncate">
             {result}
           </div>
         </div>
@@ -595,7 +595,7 @@ export function CalculatorWidget({ lang }: { lang: Language }) {
                     append(btn);
                   }
                 }}
-                className={`h-10 rounded-lg text-xs font-mono font-medium transition-colors cursor-pointer ${
+                className={`h-10 rounded-lg text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                   isEqual
                     ? 'bg-[var(--tx)] text-[var(--bg)] font-bold'
                     : isClear
@@ -630,8 +630,8 @@ export function CalculatorWidget({ lang }: { lang: Language }) {
                 }}
                 className="w-full text-right px-2 py-1.5 rounded-lg hover:bg-[var(--surf)] transition-colors cursor-pointer"
               >
-                <div className="font-mono text-[11px] text-[var(--mut)] truncate">{h.expr}</div>
-                <div className="font-mono text-xs font-semibold tabular-nums text-[var(--tx)]">
+                <div className="text-[11px] tabular-nums text-[var(--mut)] truncate">{h.expr}</div>
+                <div className="text-xs font-semibold tabular-nums text-[var(--tx)]">
                   = {h.res}
                 </div>
               </button>
@@ -691,7 +691,7 @@ export function TodoWidget({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-mono tabular-nums text-[var(--mut)]">
+        <span className="tabular-nums text-[var(--mut)]">
           {doneCount}/{items.length} {lang === 'tr' ? 'tamamlandı' : 'completed'}
         </span>
         <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surf)] border border-[var(--bd)]">
@@ -918,7 +918,7 @@ export function ConverterWidget({ lang }: { lang: Language }) {
             type="number"
             value={rawVal}
             onChange={(e) => setRawVal(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-[var(--bd)] bg-[var(--bg)] font-mono text-base tabular-nums text-[var(--tx)] focus:outline-none focus:border-[var(--tx)]"
+            className="w-full px-3 py-2 rounded-lg border border-[var(--bd)] bg-[var(--bg)] text-base tabular-nums text-[var(--tx)] focus:outline-none focus:border-[var(--tx)]"
           />
         </div>
 
@@ -946,7 +946,7 @@ export function ConverterWidget({ lang }: { lang: Language }) {
               </option>
             ))}
           </select>
-          <div className="w-full px-3 py-2 rounded-lg border border-[var(--bd)] bg-[var(--surf)]/60 font-mono text-base font-semibold tabular-nums text-[var(--tx)] truncate">
+          <div className="w-full px-3 py-2 rounded-lg border border-[var(--bd)] bg-[var(--surf)]/60 text-base font-semibold tabular-nums text-[var(--tx)] truncate">
             {formattedOut}
           </div>
         </div>
@@ -1025,7 +1025,7 @@ export function WorldClockWidget({ lang }: { lang: Language }) {
                   {isDay ? (lang === 'tr' ? 'Gündüz' : 'Day') : lang === 'tr' ? 'Gece' : 'Night'}
                 </span>
               </div>
-              <div className="font-mono text-lg font-semibold tabular-nums text-[var(--tx)]">
+              <div className="text-lg font-semibold tabular-nums text-[var(--tx)]">
                 {timeStr}
               </div>
               <div className="text-[11px] text-[var(--mut)]">{dayStr}</div>
@@ -1111,7 +1111,7 @@ export function NotesWidget({
         className="w-full p-3 rounded-xl border border-[var(--bd)] bg-[var(--bg)] text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] focus:outline-none focus:border-[var(--tx)] resize-y"
       />
       <div className="flex items-center justify-between text-[11px] text-[var(--mut)]">
-        <span className="font-mono tabular-nums">
+        <span className="tabular-nums">
           {wordCount} {lang === 'tr' ? 'kelime' : 'words'} · {text.length}{' '}
           {lang === 'tr' ? 'karakter' : 'chars'}
         </span>
@@ -1202,7 +1202,7 @@ export function FlashcardsWidget({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-mono tabular-nums text-[var(--mut)]">
+        <span className="tabular-nums text-[var(--mut)]">
           {index + 1}/{deck.length} · {mastered.size} {lang === 'tr' ? 'öğrenildi' : 'mastered'}
         </span>
         <div className="flex items-center gap-1.5">
@@ -1421,10 +1421,10 @@ export function PaletteWidget({
                 className="h-20 p-2 flex flex-col justify-between text-left cursor-pointer"
                 style={{ backgroundColor: hex, color: ink }}
               >
-                <span className="text-[10px] font-mono opacity-80">
+                <span className="text-[10px] tabular-nums opacity-80">
                   {Math.max(onWhite, onBlack).toFixed(1)}:1
                 </span>
-                <span className="text-xs font-mono font-semibold">
+                <span className="text-xs tabular-nums font-semibold">
                   {copiedHex === hex ? (lang === 'tr' ? 'Kopyalandı' : 'Copied') : hex}
                 </span>
               </button>

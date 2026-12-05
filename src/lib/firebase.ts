@@ -32,12 +32,13 @@ import {
   updateDoc,
   deleteDoc,
   serverTimestamp,
+  Timestamp,
   query,
   orderBy,
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { MedalId, sanitizeMedalsList } from './medals';
+import { CustomMedal, MedalId, sanitizeCustomMedalsList, sanitizeMedalsList } from './medals';
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 
@@ -218,7 +219,7 @@ export interface ChatSession {
   userId: string;
   title: string;
   mode: 'chat' | 'sum' | 'write';
-  depth: 'fast' | 'mid' | 'deep';
+  depth: 'fast' | 'mid' | 'deep' | 'vision';
   pin?: boolean;
   messages: ChatMessage[];
   createdAt?: any;
@@ -233,6 +234,51 @@ export interface CustomSlashCommand {
   prompt: string;
   createdAt?: any;
   updatedAt?: any;
+}
+
+export type ScheduledTaskFrequency = 'once' | 'hourly' | 'daily' | 'weekdays' | 'weekly';
+export type ScheduledTaskStatus = 'active' | 'paused' | 'completed';
+
+export interface ScheduledTask {
+  id: string;
+  userId: string;
+  title: string;
+  prompt: string;
+  scheduleType: ScheduledTaskFrequency;
+  model: string;
+  depth: 'fast' | 'mid' | 'deep' | 'vision';
+  status: ScheduledTaskStatus;
+  nextRunAt: number;
+  lastRunAt?: number | null;
+  lastChatId?: string;
+  runCount: number;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export function computeNextScheduledRunMs(
+  scheduleType: ScheduledTaskFrequency,
+  fromMs = Date.now()
+): number {
+  const base = new Date(fromMs);
+  if (scheduleType === 'hourly') {
+    return fromMs + 60 * 60 * 1000;
+  }
+  if (scheduleType === 'daily') {
+    base.setDate(base.getDate() + 1);
+    return base.getTime();
+  }
+  if (scheduleType === 'weekdays') {
+    do {
+      base.setDate(base.getDate() + 1);
+    } while (base.getDay() === 0 || base.getDay() === 6);
+    return base.getTime();
+  }
+  if (scheduleType === 'weekly') {
+    base.setDate(base.getDate() + 7);
+    return base.getTime();
+  }
+  return fromMs;
 }
 
 // Tracks chats confirmed to exist in Firestore and serializes per-chat writes so
@@ -442,8 +488,10 @@ export async function saveChatSession(userId: string, chat: ChatSession, isNew =
       const safeMessages = prepareMessagesForFirestore(chat.messages || []);
       const safeMode: 'chat' | 'sum' | 'write' =
         chat.mode === 'sum' || chat.mode === 'write' ? chat.mode : 'chat';
-      const safeDepth: 'fast' | 'mid' | 'deep' =
-        chat.depth === 'fast' || chat.depth === 'deep' ? chat.depth : 'mid';
+      const safeDepth: 'fast' | 'mid' | 'deep' | 'vision' =
+        chat.depth === 'fast' || chat.depth === 'deep' || chat.depth === 'vision'
+          ? chat.depth
+          : 'mid';
       const baseFields = {
         title: (chat.title || 'Yeni sohbet').slice(0, 200),
         mode: safeMode,
@@ -729,9 +777,13 @@ export interface UserAccountRecord {
   phoneNumber?: string;
   emailVerified?: boolean;
   medals: MedalId[];
+  customMedals: CustomMedal[];
   terminated: boolean;
   terminatedReason?: string;
   terminatedAt?: any;
+  bannedUntil?: any;
+  banReason?: string;
+  bannedAt?: any;
   adminNote?: string;
   activeChatId?: string;
   activeChatTitle?: string;
@@ -781,9 +833,13 @@ function normalizeUserAccountRecord(id: string, raw: Record<string, any>): UserA
     phoneNumber: typeof raw.phoneNumber === 'string' ? raw.phoneNumber : undefined,
     emailVerified: !!raw.emailVerified,
     medals: sanitizeMedalsList(raw.medals),
+    customMedals: sanitizeCustomMedalsList(raw.customMedals),
     terminated: !!raw.terminated,
     terminatedReason: typeof raw.terminatedReason === 'string' ? raw.terminatedReason : '',
     terminatedAt: raw.terminatedAt ?? null,
+    bannedUntil: raw.bannedUntil ?? null,
+    banReason: typeof raw.banReason === 'string' ? raw.banReason : '',
+    bannedAt: raw.bannedAt ?? null,
     adminNote: typeof raw.adminNote === 'string' ? raw.adminNote : '',
     activeChatId: typeof raw.activeChatId === 'string' ? raw.activeChatId : '',
     activeChatTitle: typeof raw.activeChatTitle === 'string' ? raw.activeChatTitle : '',
@@ -899,6 +955,119 @@ export async function savePlatformConfig(config: PlatformConfig, updatedBy: stri
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, 'platform', 'config'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export type ModelMemoryCategory = 'identity' | 'knowledge' | 'behavior' | 'rule';
+
+export interface ModelMemoryItem {
+  id: string;
+  text: string;
+  category: ModelMemoryCategory;
+  createdAt: number;
+  createdBy: string;
+}
+
+export const MAX_MODEL_MEMORIES = 50;
+
+const VALID_MODEL_MEMORY_CATEGORIES = new Set<ModelMemoryCategory>([
+  'identity',
+  'knowledge',
+  'behavior',
+  'rule',
+]);
+
+export function sanitizeModelMemories(raw: unknown): ModelMemoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ModelMemoryItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawId = typeof rec.id === 'string' ? rec.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
+    const text = typeof rec.text === 'string' ? rec.text.trim().replace(/\s+/g, ' ').slice(0, 300) : '';
+    if (!rawId || !text || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const category: ModelMemoryCategory =
+      typeof rec.category === 'string' && VALID_MODEL_MEMORY_CATEGORIES.has(rec.category as ModelMemoryCategory)
+        ? (rec.category as ModelMemoryCategory)
+        : 'knowledge';
+    const createdAt =
+      typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) && rec.createdAt >= 0
+        ? Math.floor(rec.createdAt)
+        : Date.now();
+    const createdBy =
+      typeof rec.createdBy === 'string' ? rec.createdBy.trim().slice(0, 128) : '';
+    out.push({
+      id: rawId,
+      text,
+      category,
+      createdAt,
+      createdBy,
+    });
+    if (out.length >= MAX_MODEL_MEMORIES) break;
+  }
+  return out;
+}
+
+export function createModelMemoryItem(input: {
+  text: string;
+  category?: ModelMemoryCategory;
+  createdBy?: string;
+}): ModelMemoryItem {
+  const rand = Math.random().toString(36).slice(2, 8);
+  const id = `mem_${Date.now().toString(36)}_${rand}`;
+  const category: ModelMemoryCategory =
+    input.category && VALID_MODEL_MEMORY_CATEGORIES.has(input.category)
+      ? input.category
+      : 'knowledge';
+  return {
+    id,
+    text: (input.text || '').trim().replace(/\s+/g, ' ').slice(0, 300),
+    category,
+    createdAt: Date.now(),
+    createdBy: (input.createdBy || '').trim().slice(0, 128),
+  };
+}
+
+export function subscribeToModelMemories(
+  onUpdate: (memories: ModelMemoryItem[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'platform/model_memory';
+  try {
+    return onSnapshot(
+      doc(db, 'platform', 'model_memory'),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate([]);
+          return;
+        }
+        const data = snap.data() as Record<string, unknown>;
+        onUpdate(sanitizeModelMemories(data?.memories));
+      },
+      (error) => {
+        onUpdate([]);
+        if (onError && error instanceof Error) onError(error);
+      }
+    );
+  } catch {
+    onUpdate([]);
+    return () => {};
+  }
+}
+
+export async function saveModelMemories(memories: ModelMemoryItem[], updatedBy: string) {
+  const path = 'platform/model_memory';
+  try {
+    const clean = sanitizeModelMemories(memories);
+    await setDoc(doc(db, 'platform', 'model_memory'), {
+      memories: clean,
+      updatedBy: (updatedBy || '').trim().slice(0, 256),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -1062,6 +1231,22 @@ export async function updateAccountMedals(targetUserId: string, medals: MedalId[
   }
 }
 
+export async function updateAccountCustomMedals(
+  targetUserId: string,
+  customMedals: CustomMedal[]
+) {
+  const path = `users/${targetUserId}`;
+  try {
+    const safeCustomMedals = sanitizeCustomMedalsList(customMedals);
+    await updateDoc(doc(db, 'users', targetUserId), {
+      customMedals: safeCustomMedals,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function setAccountTermination(
   targetUserId: string,
   terminated: boolean,
@@ -1082,6 +1267,55 @@ export async function setAccountTermination(
       await Promise.all(
         chatsSnap.docs.map((d) => deleteDoc(doc(db, 'users', targetUserId, 'chats', d.id)).catch(() => {}))
       );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function getAccountBanStatus(
+  profile: Pick<UserAccountRecord, 'bannedUntil'> | null | undefined,
+  nowMs = Date.now()
+): { isBanned: boolean; expiresAtMs: number; remainingMs: number } {
+  const ts = profile?.bannedUntil;
+  let expiresAtMs = 0;
+  if (typeof ts === 'number') expiresAtMs = ts;
+  else if (typeof ts?.toMillis === 'function') expiresAtMs = ts.toMillis();
+  else if (typeof ts?.seconds === 'number') expiresAtMs = ts.seconds * 1000;
+
+  if (!expiresAtMs || expiresAtMs <= nowMs) {
+    return { isBanned: false, expiresAtMs: 0, remainingMs: 0 };
+  }
+  return {
+    isBanned: true,
+    expiresAtMs,
+    remainingMs: expiresAtMs - nowMs,
+  };
+}
+
+export async function setAccountTimedBan(
+  targetUserId: string,
+  durationMinutes: number | null,
+  reason = ''
+) {
+  const path = `users/${targetUserId}`;
+  try {
+    if (durationMinutes !== null && Number.isFinite(durationMinutes) && durationMinutes > 0) {
+      const clampedMinutes = Math.min(365 * 24 * 60, Math.max(1, Math.round(durationMinutes)));
+      const expiresAt = Timestamp.fromMillis(Date.now() + clampedMinutes * 60_000);
+      await updateDoc(doc(db, 'users', targetUserId), {
+        bannedUntil: expiresAt,
+        banReason: (reason || '').trim().slice(0, 300),
+        bannedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'users', targetUserId), {
+        bannedUntil: null,
+        banReason: '',
+        bannedAt: null,
+        updatedAt: serverTimestamp(),
+      });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1111,9 +1345,241 @@ export async function purgeAccountDataAsAdmin(targetUserId: string) {
     await Promise.all(
       cmdsSnap.docs.map((d) => deleteDoc(doc(db, 'users', targetUserId, 'commands', d.id)).catch(() => {}))
     );
+    const schedSnap = await getDocs(collection(db, 'users', targetUserId, 'scheduledTasks'));
+    await Promise.all(
+      schedSnap.docs.map((d) =>
+        deleteDoc(doc(db, 'users', targetUserId, 'scheduledTasks', d.id)).catch(() => {})
+      )
+    );
     await deleteDoc(doc(db, 'users', targetUserId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const VALID_SCHED_FREQ = new Set<ScheduledTaskFrequency>([
+  'once',
+  'hourly',
+  'daily',
+  'weekdays',
+  'weekly',
+]);
+const VALID_SCHED_DEPTH = new Set<'fast' | 'mid' | 'deep' | 'vision'>([
+  'fast',
+  'mid',
+  'deep',
+  'vision',
+]);
+const VALID_SCHED_STATUS = new Set<ScheduledTaskStatus>(['active', 'paused', 'completed']);
+
+function normalizeScheduledTask(docId: string, raw: Record<string, any>, fallbackUid: string): ScheduledTask {
+  const freq = VALID_SCHED_FREQ.has(raw.scheduleType) ? raw.scheduleType : 'daily';
+  const depth = VALID_SCHED_DEPTH.has(raw.depth) ? raw.depth : 'mid';
+  const status = VALID_SCHED_STATUS.has(raw.status) ? raw.status : 'active';
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
+    userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
+    title: typeof raw.title === 'string' ? raw.title.slice(0, 120) : 'Scheduled chat',
+    prompt: typeof raw.prompt === 'string' ? raw.prompt.slice(0, 2000) : '',
+    scheduleType: freq,
+    model: typeof raw.model === 'string' && raw.model ? raw.model.slice(0, 64) : 'longclaw-auto',
+    depth,
+    status,
+    nextRunAt: typeof raw.nextRunAt === 'number' && Number.isFinite(raw.nextRunAt) ? raw.nextRunAt : Date.now(),
+    lastRunAt: typeof raw.lastRunAt === 'number' && Number.isFinite(raw.lastRunAt) ? raw.lastRunAt : null,
+    lastChatId: typeof raw.lastChatId === 'string' ? raw.lastChatId : '',
+    runCount: typeof raw.runCount === 'number' && Number.isFinite(raw.runCount) ? Math.max(0, Math.floor(raw.runCount)) : 0,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function subscribeToUserScheduledTasks(
+  userId: string,
+  onUpdate: (tasks: ScheduledTask[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/scheduledTasks`;
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'scheduledTasks'),
+      where('userId', '==', userId)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => normalizeScheduledTask(d.id, d.data() as Record<string, any>, userId))
+          .sort((a, b) => a.nextRunAt - b.nextRunAt);
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveScheduledTask(
+  userId: string,
+  task: Omit<ScheduledTask, 'userId' | 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const safeId = task.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) throw new Error('Invalid scheduled task ID');
+  const path = `users/${userId}/scheduledTasks/${safeId}`;
+  const safeFreq: ScheduledTaskFrequency = VALID_SCHED_FREQ.has(task.scheduleType)
+    ? task.scheduleType
+    : 'daily';
+  const safeDepth: 'fast' | 'mid' | 'deep' | 'vision' = VALID_SCHED_DEPTH.has(task.depth)
+    ? task.depth
+    : 'mid';
+  const safeStatus: ScheduledTaskStatus = VALID_SCHED_STATUS.has(task.status)
+    ? task.status
+    : 'active';
+  const safeLastChatId =
+    task.lastChatId && /^[a-zA-Z0-9_-]{1,128}$/.test(task.lastChatId) ? task.lastChatId : '';
+
+  try {
+    const ref = doc(db, 'users', userId, 'scheduledTasks', safeId);
+    const common = {
+      title: (task.title || 'Scheduled chat').trim().slice(0, 120) || 'Scheduled chat',
+      prompt: (task.prompt || '').trim().slice(0, 2000),
+      scheduleType: safeFreq,
+      model: (task.model || 'longclaw-auto').trim().slice(0, 64) || 'longclaw-auto',
+      depth: safeDepth,
+      status: safeStatus,
+      nextRunAt: Math.max(0, Math.round(Number(task.nextRunAt) || Date.now())),
+      lastRunAt:
+        typeof task.lastRunAt === 'number' && Number.isFinite(task.lastRunAt)
+          ? Math.max(0, Math.round(task.lastRunAt))
+          : null,
+      lastChatId: safeLastChatId,
+      runCount: Math.min(100000, Math.max(0, Math.floor(Number(task.runCount) || 0))),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (isNew) {
+      await setDoc(ref, {
+        id: safeId,
+        userId,
+        ...common,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, common);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteScheduledTask(userId: string, taskId: string): Promise<void> {
+  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${userId}/scheduledTasks/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'scheduledTasks', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeToUserScheduledTasksAsAdmin(
+  targetUserId: string,
+  onUpdate: (tasks: ScheduledTask[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${targetUserId}/scheduledTasks`;
+  try {
+    return onSnapshot(
+      collection(db, 'users', targetUserId, 'scheduledTasks'),
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => normalizeScheduledTask(d.id, d.data() as Record<string, any>, targetUserId))
+          .sort((a, b) => a.nextRunAt - b.nextRunAt);
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function updateScheduledTaskStatusAsAdmin(
+  targetUserId: string,
+  taskId: string,
+  status: ScheduledTaskStatus,
+  nextRunAt?: number
+): Promise<void> {
+  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${targetUserId}/scheduledTasks/${safeId}`;
+  try {
+    const payload: Record<string, any> = {
+      status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof nextRunAt === 'number' && Number.isFinite(nextRunAt)) {
+      payload.nextRunAt = Math.max(0, Math.round(nextRunAt));
+    }
+    await updateDoc(doc(db, 'users', targetUserId, 'scheduledTasks', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteScheduledTaskAsAdmin(
+  targetUserId: string,
+  taskId: string
+): Promise<void> {
+  const safeId = taskId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${targetUserId}/scheduledTasks/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', targetUserId, 'scheduledTasks', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const GUEST_SCHEDULED_TASKS_KEY = 'lc_guest_scheduled_tasks_v1';
+
+export function loadGuestScheduledTasks(): ScheduledTask[] {
+  try {
+    const raw = localStorage.getItem(GUEST_SCHEDULED_TASKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.id === 'string' && typeof item.prompt === 'string')
+      .map((item) => normalizeScheduledTask(item.id, item, 'guest'))
+      .sort((a, b) => a.nextRunAt - b.nextRunAt);
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestScheduledTasks(tasks: ScheduledTask[]): void {
+  try {
+    localStorage.setItem(GUEST_SCHEDULED_TASKS_KEY, JSON.stringify(tasks.slice(0, 60)));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 

@@ -12,7 +12,7 @@ export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/tasks',
 ] as const;
 
-export type ConnectorId = 'gmail' | 'calendar' | 'drive' | 'docs' | 'tasks';
+export type ConnectorId = 'gmail' | 'calendar' | 'drive' | 'docs' | 'tasks' | 'github';
 
 export interface WorkspaceConnectorToggles {
   gmail: boolean;
@@ -20,6 +20,7 @@ export interface WorkspaceConnectorToggles {
   drive: boolean;
   docs: boolean;
   tasks: boolean;
+  github: boolean;
 }
 
 export const DEFAULT_CONNECTOR_TOGGLES: WorkspaceConnectorToggles = {
@@ -28,6 +29,7 @@ export const DEFAULT_CONNECTOR_TOGGLES: WorkspaceConnectorToggles = {
   drive: true,
   docs: true,
   tasks: true,
+  github: true,
 };
 
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)

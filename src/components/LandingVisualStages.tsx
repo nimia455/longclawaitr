@@ -143,15 +143,6 @@ export function ReasoningFlowShowcaseCard({
     return () => window.clearInterval(id);
   }, [prefersReducedMotion, userSelected, isInView]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
-
   const tiers: Record<
     EffortTierId,
     {
@@ -252,21 +243,20 @@ export function ReasoningFlowShowcaseCard({
   return (
     <motion.article
       ref={cardRef}
-      onPointerMove={handlePointerMove}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 22 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
-      transition={{ duration: 0.56, ease: EDITORIAL_EASE }}
-      className="spotlight-card relative rounded-[24px] bg-[var(--card)] border border-[var(--bd)] overflow-hidden flex flex-col justify-between transition-colors duration-300 hover:border-[var(--tx)]/24"
+      transition={{ duration: 0.48, ease: EDITORIAL_EASE }}
+      className="relative rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)] overflow-hidden flex flex-col justify-between transition-colors duration-200 hover:border-[var(--tx)]/20"
     >
       {/* Interactive Architectural Reasoning Canvas */}
-      <div className="relative bg-[var(--surf)]/55 border-b border-[var(--bd)]/80 p-5 sm:p-7 flex flex-col gap-5">
+      <div className="relative bg-[var(--surf)]/55 border-b border-[var(--bd)] p-5 sm:p-6 flex flex-col gap-5">
         {/* Top Control Bar: Effort Switcher + Routed Model */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"
             aria-label={isTr ? 'Efor seviyesi' : 'Effort tier'}
-            className="inline-flex items-center p-1 rounded-full bg-[var(--card)] border border-[var(--bd)]/85"
+            className="segmented-track-3d inline-flex items-center p-0.5 rounded-xl"
           >
             {(['quick', 'balanced', 'deep'] as EffortTierId[]).map((id) => {
               const active = tier === id;
@@ -280,15 +270,15 @@ export function ReasoningFlowShowcaseCard({
                     setUserSelected(true);
                     setTier(id);
                   }}
-                  className={`relative px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    active ? 'text-[var(--on)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                  className={`relative px-3 py-1 rounded-[9px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active ? 'text-[var(--tx)] font-semibold' : 'text-[var(--mut)] hover:text-[var(--tx)]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="landing-reasoning-tier"
                       transition={LIQUID_MORPH}
-                      className="absolute inset-0 rounded-full bg-[var(--ac)]"
+                      className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
                       aria-hidden="true"
                     />
                   )}
@@ -306,7 +296,7 @@ export function ReasoningFlowShowcaseCard({
         </div>
 
         {/* Crisp Vector Routing Graph with Curve-Hugging Signal Pulse */}
-        <div className="relative rounded-2xl bg-[var(--card)] border border-[var(--bd)]/80 px-3 py-4 overflow-hidden">
+        <div className="relative rounded-xl bg-[var(--card)] px-3 py-4 overflow-hidden">
           <svg
             viewBox="0 0 488 168"
             className="w-full h-[148px] sm:h-[172px]"
@@ -430,7 +420,7 @@ export function ReasoningFlowShowcaseCard({
                   className="py-2.5 flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono font-medium tabular-nums text-[var(--editorial-accent)] shrink-0">
+                    <span className="font-semibold tabular-nums text-[var(--editorial-accent)] shrink-0">
                       {step.index}
                     </span>
                     <span className="text-[var(--tx)] font-medium truncate">{step.text}</span>
@@ -475,18 +465,8 @@ export function LiveCodeShowcaseCard({
   lang: Language;
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const cardRef = useRef<HTMLElement | null>(null);
   const [preset, setPreset] = useState<SandboxPreset>('metrics');
   const isTr = lang === 'tr';
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
 
   const bars = preset === 'metrics' ? [38, 62, 54, 86, 74, 94] : [72, 46, 84, 58, 92, 66];
 
@@ -505,18 +485,16 @@ export function LiveCodeShowcaseCard({
 
   return (
     <motion.article
-      ref={cardRef}
-      onPointerMove={handlePointerMove}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 22 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
-      transition={{ duration: 0.56, delay: 0.08, ease: EDITORIAL_EASE }}
-      className="spotlight-card relative rounded-[24px] bg-[var(--card)] border border-[var(--bd)] overflow-hidden flex flex-col transition-colors duration-300 hover:border-[var(--tx)]/24"
+      transition={{ duration: 0.48, delay: 0.06, ease: EDITORIAL_EASE }}
+      className="relative rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)] overflow-hidden flex flex-col transition-colors duration-200 hover:border-[var(--tx)]/20"
     >
       {/* Interactive Mini Code & Live Render Stage */}
-      <div className="bg-[var(--surf)]/55 border-b border-[var(--bd)]/80 p-5 sm:p-6 space-y-4">
+      <div className="bg-[var(--surf)]/55 border-b border-[var(--bd)] p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--card)] border border-[var(--bd)]/85">
+          <div className="segmented-track-3d inline-flex items-center p-0.5 rounded-xl">
             {(
               [
                 { id: 'metrics' as const, label: isTr ? 'Grafik' : 'Chart' },
@@ -529,15 +507,15 @@ export function LiveCodeShowcaseCard({
                   key={opt.id}
                   type="button"
                   onClick={() => setPreset(opt.id)}
-                  className={`relative px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    active ? 'text-[var(--on)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                  className={`relative px-3 py-1 rounded-[9px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active ? 'text-[var(--tx)] font-semibold' : 'text-[var(--mut)] hover:text-[var(--tx)]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="landing-sandbox-preset"
                       transition={LIQUID_MORPH}
-                      className="absolute inset-0 rounded-full bg-[var(--ac)]"
+                      className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
                       aria-hidden="true"
                     />
                   )}
@@ -558,7 +536,7 @@ export function LiveCodeShowcaseCard({
         </div>
 
         {/* Clean Code Strip */}
-        <div className="rounded-xl bg-[var(--bg)] border border-[var(--bd)]/85 px-3.5 py-3 font-mono text-[11.5px] leading-[1.7] overflow-hidden">
+        <div className="rounded-xl bg-[var(--bg)] px-3.5 py-3 font-mono text-[11.5px] leading-[1.7] overflow-hidden">
           <AnimatePresence mode="wait">
             <motion.div
               key={preset}
@@ -587,7 +565,7 @@ export function LiveCodeShowcaseCard({
         </div>
 
         {/* Live Visual Output Frame */}
-        <div className="rounded-xl bg-[var(--card)] border border-[var(--bd)]/85 p-3.5 h-[92px] flex items-end justify-between gap-2 overflow-hidden">
+        <div className="rounded-xl bg-[var(--card)] p-3.5 h-[92px] flex items-end justify-between gap-2 overflow-hidden">
           {preset === 'metrics' ? (
             bars.map((val, idx) => (
               <div key={idx} className="flex-1 h-full flex flex-col justify-end">

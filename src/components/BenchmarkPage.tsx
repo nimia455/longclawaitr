@@ -97,6 +97,7 @@ const BENCHMARKS: BenchmarkSpec[] = [
     maxScale: 100,
     note: 'Pass@1 · Zaman sızıntısı olmayan güncel problemler',
     entries: [
+      { model: 'LongClaw UltraCode 1.1', shortName: 'UltraCode 1.1', provider: 'Longclaw', value: 81.4, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1.1' },
       { model: 'LongClaw UltraCode 1', shortName: 'UltraCode 1', provider: 'Longclaw', value: 74.8, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1' },
       { model: 'Claude Sonnet 4', shortName: 'Claude Sonnet 4', provider: 'Anthropic', value: 66.8, isCore: true },
       { model: 'DeepSeek V4', shortName: 'DeepSeek V4', provider: 'DeepSeek', value: 66.3, isCore: true },
@@ -118,9 +119,10 @@ const BENCHMARKS: BenchmarkSpec[] = [
     shortTitle: 'SWE-bench',
     subtitle: 'Gerçek açık kaynak kod depolarında hata tespiti ve yama üretimi',
     unit: '%',
-    maxScale: 65,
+    maxScale: 75,
     note: 'Agentless harness · 500 doğrulanmış GitHub görevi',
     entries: [
+      { model: 'LongClaw UltraCode 1.1', shortName: 'UltraCode 1.1', provider: 'Longclaw', value: 64.8, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1.1' },
       { model: 'LongClaw UltraCode 1', shortName: 'UltraCode 1', provider: 'Longclaw', value: 58.6, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1' },
       { model: 'Claude Sonnet 4', shortName: 'Claude Sonnet 4', provider: 'Anthropic', value: 51.4, isCore: true },
       { model: 'Longclaw Clawing 1.2 Ultra', shortName: 'Clawing 1.2 Ultra', provider: 'Longclaw', value: 48.3, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.2-ultra' },
@@ -145,6 +147,7 @@ const BENCHMARKS: BenchmarkSpec[] = [
     maxScale: 100,
     note: 'Zero-shot · Adım adım çözüm doğrulaması',
     entries: [
+      { model: 'LongClaw UltraCode 1.1', shortName: 'UltraCode 1.1', provider: 'Longclaw', value: 93.4, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1.1' },
       { model: 'DeepSeek V4', shortName: 'DeepSeek V4', provider: 'DeepSeek', value: 91.8, isCore: true },
       { model: 'Longclaw Clawing 1.2 Ultra', shortName: 'Clawing 1.2 Ultra', provider: 'Longclaw', value: 91.2, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.2-ultra' },
       { model: 'Gemini 3', shortName: 'Gemini 3', provider: 'Google', value: 90.5, isCore: true },
@@ -191,6 +194,7 @@ const BENCHMARKS: BenchmarkSpec[] = [
     maxScale: 100,
     note: 'Strict Prompt Accuracy · Günlük iş akışları için kritik metrik',
     entries: [
+      { model: 'LongClaw UltraCode 1.1', shortName: 'UltraCode 1.1', provider: 'Longclaw', value: 93.6, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1.1' },
       { model: 'LongClaw UltraCode 1', shortName: 'UltraCode 1', provider: 'Longclaw', value: 91.4, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1' },
       { model: 'Longclaw Clawing 1.2 Ultra', shortName: 'Clawing 1.2 Ultra', provider: 'Longclaw', value: 90.6, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.2-ultra' },
       { model: 'Longclaw Clawing 1.2 Pro', shortName: 'Clawing 1.2 Pro', provider: 'Longclaw', value: 89.9, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.2-pro' },
@@ -217,6 +221,7 @@ const BENCHMARKS: BenchmarkSpec[] = [
     entries: [
       { model: 'Longclaw Clawing 1.1 Low', shortName: 'Clawing 1.1 Low', provider: 'Longclaw', value: 184, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.1-low' },
       { model: 'Longclaw Clawing 1.2 Pro', shortName: 'Clawing 1.2 Pro', provider: 'Longclaw', value: 148, isLongclaw: true, isCore: true, modelId: 'longclaw-clawing-1.2-pro' },
+      { model: 'LongClaw UltraCode 1.1', shortName: 'UltraCode 1.1', provider: 'Longclaw', value: 134, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1.1' },
       { model: 'Gemini 3', shortName: 'Gemini 3', provider: 'Google', value: 132, isCore: true },
       { model: 'Longclaw Clawing 1.1', shortName: 'Clawing 1.1', provider: 'Longclaw', value: 126, isLongclaw: true, modelId: 'longclaw-clawing-1.1' },
       { model: 'LongClaw UltraCode 1', shortName: 'UltraCode 1', provider: 'Longclaw', value: 118, isLongclaw: true, isCore: true, modelId: 'longclaw-ultracode-1' },
@@ -249,6 +254,20 @@ interface SummaryRow {
 }
 
 const SUMMARY_ROWS: SummaryRow[] = [
+  {
+    model: 'LongClaw UltraCode 1.1',
+    shortName: 'UltraCode 1.1',
+    provider: 'Longclaw',
+    isLongclaw: true,
+    modelId: 'longclaw-ultracode-1.1',
+    trBench: 87.6,
+    mmluPro: 85.2,
+    liveCode: 81.4,
+    sweBench: 64.8,
+    math500: 93.4,
+    ifeval: 93.6,
+    speed: 134,
+  },
   {
     model: 'LongClaw UltraCode 1',
     shortName: 'UltraCode 1',
@@ -501,14 +520,14 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
 
   const highlights = [
     {
-      id: 'longclaw-ultracode-1' as ChatModelId,
-      name: 'UltraCode 1',
-      stat: '74.8%',
-      statLabel: 'LiveCodeBench #1 · 58.6% SWE',
+      id: 'longclaw-ultracode-1.1' as ChatModelId,
+      name: 'UltraCode 1.1',
+      stat: '81.4%',
+      statLabel: 'LiveCodeBench #1 · 64.8% SWE',
       desc:
         lang === 'tr'
-          ? 'Tamamen kodlama için geliştirildi: algoritma, sistem mimarisi, kök neden hata ayıklama ve doğrudan çalışır üretim kodu.'
-          : 'Built completely for coding: leads LiveCodeBench and SWE-bench with strict types, edge-case rigor, and first-try runnable output.',
+          ? 'UltraCode 1’in yeni nesli: daha derin sistem mimarisi, sıfır regresyon yamaları ve zihni tamamen kodlamaya ayıran özel VisionDepth.'
+          : 'Surpasses UltraCode 1 across every coding metric with deeper system architecture, zero-regression patches, and exclusive VisionDepth.',
     },
     {
       id: 'longclaw-clawing-1.2-ultra' as ChatModelId,

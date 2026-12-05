@@ -6,9 +6,7 @@ import {
   Code2,
   FileText,
   Globe,
-  Square,
   Terminal,
-  Volume2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BotActionReceipt, BotDiscussionTurn } from '../lib/firebase';
@@ -20,9 +18,6 @@ interface BotDiscussionCardProps {
   isLive?: boolean;
   statusLabel?: string | null;
   defaultOpen?: boolean;
-  speakingTurnId: string | null;
-  onPlayDebate: (turns: BotDiscussionTurn[]) => void;
-  onStopDebate: () => void;
 }
 
 const BOT_META: Record<
@@ -76,16 +71,10 @@ export function BotDiscussionCard({
   isLive = false,
   statusLabel,
   defaultOpen = true,
-  speakingTurnId,
-  onPlayDebate,
-  onStopDebate,
 }: BotDiscussionCardProps) {
   const [open, setOpen] = useState(defaultOpen);
   const isTr = lang === 'tr';
 
-  const isPlayingThisDebate = Boolean(
-    speakingTurnId && turns.some((t) => t.id === speakingTurnId)
-  );
   const effectiveOpen = isLive ? true : open;
 
   return (
@@ -116,45 +105,6 @@ export function BotDiscussionCard({
               <ChevronDown className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
             ))}
         </button>
-
-        {turns.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              if (isPlayingThisDebate) {
-                onStopDebate();
-              } else {
-                onPlayDebate(turns);
-              }
-            }}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
-              isPlayingThisDebate
-                ? 'bg-[var(--ac)] text-[var(--on)]'
-                : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]'
-            }`}
-            title={
-              isPlayingThisDebate
-                ? isTr
-                  ? 'Sesi hemen durdur'
-                  : 'Stop voice now'
-                : isTr
-                  ? 'Tartışmayı sesli dinle'
-                  : 'Listen to the debate'
-            }
-          >
-            {isPlayingThisDebate ? (
-              <>
-                <Square className="w-2.5 h-2.5 fill-current" />
-                <span>{isTr ? 'Sesi durdur' : 'Stop voice'}</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-3 h-3" />
-                <span>{isTr ? 'Dinle' : 'Listen'}</span>
-              </>
-            )}
-          </button>
-        )}
       </div>
 
       {/* Debate Turns & Concrete Work Receipts */}
@@ -180,16 +130,13 @@ export function BotDiscussionCard({
               ) : (
                 turns.map((turn) => {
                   const meta = BOT_META[turn.bot] || BOT_META.nova;
-                  const isSpeaking = speakingTurnId === turn.id;
                   return (
                     <motion.div
                       key={turn.id}
                       initial={{ opacity: 0, y: 5 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                      className={`pl-3 border-l-2 ${meta.railClass} transition-colors ${
-                        isSpeaking ? 'bg-[var(--card)]/70 py-1.5 pr-2.5 rounded-r-lg -ml-0.5' : ''
-                      }`}
+                      className={`pl-3 border-l-2 ${meta.railClass}`}
                     >
                       <div className="flex items-center gap-1.5 mb-0.5">
                         <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass} shrink-0`} />
@@ -199,16 +146,6 @@ export function BotDiscussionCard({
                         <span className="text-[11px] text-[var(--mut)]">
                           · {isTr ? meta.roleTr : meta.roleEn}
                         </span>
-                        {isSpeaking && (
-                          <span
-                            className="inline-flex items-end gap-[2px] h-3 ml-1"
-                            aria-label={isTr ? 'Konuşuyor' : 'Speaking'}
-                          >
-                            <span className="w-[2px] h-1.5 rounded-full bg-[var(--tx)] animate-pulse" />
-                            <span className="w-[2px] h-2.5 rounded-full bg-[var(--tx)] animate-pulse [animation-delay:110ms]" />
-                            <span className="w-[2px] h-1.5 rounded-full bg-[var(--tx)] animate-pulse [animation-delay:220ms]" />
-                          </span>
-                        )}
                       </div>
                       <p className="text-[13px] leading-relaxed text-[var(--tx)]/90">
                         {turn.text}
@@ -224,7 +161,7 @@ export function BotDiscussionCard({
                   {actions.map((act) => (
                     <div
                       key={act.id}
-                      className="flex items-center gap-2 text-[11.5px] text-[var(--mut)] font-mono"
+                      className="flex items-center gap-2 text-[11.5px] text-[var(--mut)]"
                     >
                       <ActionIcon kind={act.kind} />
                       <span className="text-[var(--tx)]/85 truncate">{act.label}</span>

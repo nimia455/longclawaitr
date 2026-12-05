@@ -1,5 +1,6 @@
 export type ChatModelId =
   | 'longclaw-auto'
+  | 'longclaw-ultracode-1.1'
   | 'longclaw-ultracode-1'
   | 'longclaw-clawing-1.2-ultra'
   | 'longclaw-clawing-1.2-pro'
@@ -8,6 +9,12 @@ export type ChatModelId =
   | 'longclaw-clawing-1-pro'
   | 'longclaw-clawing-1.1-low'
   | 'longclaw-clawing-1.1';
+
+export type ChatDepth = 'fast' | 'mid' | 'deep' | 'vision';
+
+export function isUltraCodeModel(id: ChatModelId | string | null | undefined): boolean {
+  return id === 'longclaw-ultracode-1.1' || id === 'longclaw-ultracode-1';
+}
 
 export interface ChatModelOption {
   id: ChatModelId;
@@ -32,13 +39,22 @@ export const CHAT_MODELS: ChatModelOption[] = [
     inFamily: true,
   },
   {
+    id: 'longclaw-ultracode-1.1',
+    name: 'LongClaw UltraCode 1.1',
+    shortName: 'UltraCode 1.1',
+    tagline: 'Yeni Nesil Kod',
+    description:
+      'UltraCode 1’in yeni nesil sürümü: daha keskin sistem mimarisi, sıfır regresyon yama hassasiyeti ve özel VisionDepth.',
+    inFamily: true,
+  },
+  {
     id: 'longclaw-ultracode-1',
     name: 'LongClaw UltraCode 1',
     shortName: 'UltraCode 1',
     tagline: 'Saf Kodlama',
     description:
-      'Yalnızca yazılım mühendisliği, hata ayıklama, algoritma ve üretime hazır kod için özel olarak geliştirildi.',
-    inFamily: true,
+      'İlk nesil UltraCode: yazılım mühendisliği, hata ayıklama, algoritma ve VisionDepth destekli üretim kodu.',
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.2-ultra',

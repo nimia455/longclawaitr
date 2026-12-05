@@ -140,6 +140,7 @@ function formatEndpointLabel(endpoint: RecentApiEvent['endpoint'], isTr: boolean
 function formatShortModelName(modelId: string, publicModel?: string): string {
   const publicNameMap: Record<string, string> = {
     'longclaw-auto': 'Longclaw Auto',
+    'longclaw-ultracode-1.1': 'LongClaw UltraCode 1.1',
     'longclaw-ultracode-1': 'LongClaw UltraCode 1',
     'longclaw-clawing-1.2-ultra': 'Longclaw Clawing 1.2 Ultra',
     'longclaw-clawing-1.2-pro': 'Longclaw Clawing 1.2 Pro',
@@ -344,7 +345,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
     }
     if (model.status === 'cooldown') {
       return (
-        <span className="text-xs font-medium text-amber-600 dark:text-amber-400 font-mono tabular-nums whitespace-nowrap shrink-0">
+        <span className="text-xs font-medium text-amber-600 dark:text-amber-400 tabular-nums whitespace-nowrap shrink-0">
           {model.cooldownRemainingSec > 0
             ? isTr
               ? `Beklemede · ${model.cooldownRemainingSec} sn`
@@ -417,13 +418,13 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
             {snapshot && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   {isTr
                     ? `Güncellendi ${formatEventTime(snapshot.updatedAt, locale)}`
                     : `Updated ${formatEventTime(snapshot.updatedAt, locale)}`}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   {isTr
                     ? `00:00 UTC sıfırlama (${formatResetCountdown(snapshot.secondsUntilReset, true)})`
                     : `Resets 00:00 UTC (${formatResetCountdown(snapshot.secondsUntilReset, false)})`}
@@ -480,10 +481,10 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
               <p className="text-[11px] font-medium text-[var(--mut)]">
                 {isTr ? 'Toplam token' : 'Total tokens'}
               </p>
-              <p className="font-mono tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
+              <p className="tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
                 {formatCompactNumber(snapshot.totals.totalTokens, locale)}
               </p>
-              <p className="font-mono tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
+              <p className="tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
                 {isTr
                   ? `Giriş ${formatCompactNumber(snapshot.totals.inputTokens, locale)} · Çıkış ${formatCompactNumber(snapshot.totals.outputTokens, locale)}`
                   : `In ${formatCompactNumber(snapshot.totals.inputTokens, locale)} · Out ${formatCompactNumber(snapshot.totals.outputTokens, locale)}`}
@@ -494,10 +495,10 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
               <p className="text-[11px] font-medium text-[var(--mut)]">
                 {isTr ? 'Bugünkü istek' : 'Requests today'}
               </p>
-              <p className="font-mono tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
+              <p className="tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
                 {snapshot.totals.requestsToday.toLocaleString(locale)}
               </p>
-              <p className="font-mono tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
+              <p className="tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
                 {isTr
                   ? `${snapshot.totals.requestsLastMinute} istek / dk`
                   : `${snapshot.totals.requestsLastMinute} req / min`}
@@ -511,10 +512,10 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
               <p className="text-[11px] font-medium text-[var(--mut)]">
                 {isTr ? 'Üretilen görsel' : 'Images generated'}
               </p>
-              <p className="font-mono tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
+              <p className="tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
                 {snapshot.totals.imagesToday.toLocaleString(locale)}
               </p>
-              <p className="font-mono tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
+              <p className="tabular-nums text-[11px] text-[var(--mut)] mt-0.5 truncate">
                 {snapshot.imageCooldown.active
                   ? isTr
                     ? `Bekleme: ${snapshot.imageCooldown.remainingSec} sn`
@@ -529,7 +530,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
               <p className="text-[11px] font-medium text-[var(--mut)]">
                 {isTr ? 'Model kotası' : 'Model availability'}
               </p>
-              <p className="font-mono tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
+              <p className="tabular-nums text-xl font-semibold tracking-tight text-[var(--tx)] mt-1">
                 {quotaHealthSummary.available} / {quotaHealthSummary.total}
               </p>
               <p className="text-[11px] text-[var(--mut)] mt-0.5 truncate">
@@ -625,7 +626,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                           {model.avgLatencyMs > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
+                              <span className="tabular-nums">
                                 {isTr
                                   ? `ort. ${model.avgLatencyMs} ms`
                                   : `avg ${model.avgLatencyMs} ms`}
@@ -638,7 +639,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                     </div>
 
                     {/* Numeric token & remaining quota telemetry row */}
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[11px] tabular-nums">
                       <div className="text-[var(--mut)]">
                         {model.unit === 'tokens' ? (
                           <span>
@@ -720,7 +721,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
               <h4 className="text-xs font-semibold text-[var(--tx)]">
                 {isTr ? 'Son gerçek zamanlı istekler' : 'Recent live activity'}
               </h4>
-              <span className="text-[11px] font-mono tabular-nums text-[var(--mut)]">
+              <span className="text-[11px] tabular-nums text-[var(--mut)]">
                 {snapshot.recentEvents.length}
               </span>
             </div>
@@ -764,7 +765,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                         key={evt.id}
                         className="hover:bg-[var(--surf)]/55 transition-colors"
                       >
-                        <td className="py-2 pr-3 font-mono tabular-nums text-[11px] text-[var(--mut)] whitespace-nowrap">
+                        <td className="py-2 pr-3 tabular-nums text-[11px] text-[var(--mut)] whitespace-nowrap">
                           {formatEventTime(evt.timestamp, locale)}
                         </td>
                         <td className="py-2 pr-3 min-w-0">
@@ -780,19 +781,19 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                             </span>
                           </div>
                         </td>
-                        <td className="py-2 px-3 font-mono tabular-nums text-right text-[var(--tx)] whitespace-nowrap">
+                        <td className="py-2 px-3 tabular-nums text-right text-[var(--tx)] whitespace-nowrap">
                           {evt.totalTokens > 0
                             ? evt.totalTokens.toLocaleString(locale)
                             : evt.neuronsUsed
                               ? `${evt.neuronsUsed} N`
                               : '—'}
                         </td>
-                        <td className="py-2 px-3 font-mono tabular-nums text-right text-[var(--mut)] whitespace-nowrap">
+                        <td className="py-2 px-3 tabular-nums text-right text-[var(--mut)] whitespace-nowrap">
                           {evt.latencyMs >= 1000
                             ? `${(evt.latencyMs / 1000).toFixed(1)}s`
                             : `${evt.latencyMs} ms`}
                         </td>
-                        <td className="py-2 pl-3 font-mono tabular-nums text-right whitespace-nowrap">
+                        <td className="py-2 pl-3 tabular-nums text-right whitespace-nowrap">
                           {evt.ok ? (
                             <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                               OK

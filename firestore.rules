@@ -56,6 +56,30 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidCustomMedalItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'description', 'icon', 'color', 'awardedAt'])
+        && item.keys().hasOnly(['id', 'name', 'description', 'icon', 'color', 'awardedAt'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 48
+        && item.description is string && item.description.size() <= 160
+        && item.icon is string && item.icon in [
+          'star', 'trophy', 'medal', 'crown', 'gem', 'rocket', 'zap', 'heart',
+          'shield', 'flame', 'sparkles', 'code', 'cpu', 'compass', 'globe', 'music',
+          'palette', 'feather', 'book', 'coffee', 'ghost', 'anchor', 'sun', 'moon'
+        ]
+        && item.color is string && item.color in [
+          'amber', 'sky', 'indigo', 'emerald', 'rose', 'orange', 'teal', 'violet', 'crimson', 'ink'
+        ]
+        && (item.awardedAt is int || item.awardedAt is float) && item.awardedAt >= 0;
+    }
+
+    function isValidCustomMedalsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || isValidCustomMedalItem(listVal[0]));
+    }
+
     // Validation for UserProfile
     function isValidUserProfile(data) {
       return data.keys().hasAll(['id', 'email', 'createdAt', 'updatedAt'])
@@ -67,9 +91,13 @@ service cloud.firestore {
           'phoneNumber',
           'emailVerified',
           'medals',
+          'customMedals',
           'terminated',
           'terminatedReason',
           'terminatedAt',
+          'bannedUntil',
+          'banReason',
+          'bannedAt',
           'adminNote',
           'activeChatId',
           'activeChatTitle',
@@ -84,9 +112,13 @@ service cloud.firestore {
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
         && (!('emailVerified' in data) || data.emailVerified is bool)
         && (!('medals' in data) || isValidMedalsList(data.medals))
+        && (!('customMedals' in data) || isValidCustomMedalsList(data.customMedals))
         && (!('terminated' in data) || data.terminated is bool)
         && (!('terminatedReason' in data) || (data.terminatedReason is string && data.terminatedReason.size() <= 300))
         && (!('terminatedAt' in data) || data.terminatedAt == null || data.terminatedAt is timestamp)
+        && (!('bannedUntil' in data) || data.bannedUntil == null || data.bannedUntil is timestamp)
+        && (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 300))
+        && (!('bannedAt' in data) || data.bannedAt == null || data.bannedAt is timestamp)
         && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500))
         && (!('activeChatId' in data) || (data.activeChatId is string && (data.activeChatId == '' || isValidId(data.activeChatId))))
         && (!('activeChatTitle' in data) || (data.activeChatTitle is string && data.activeChatTitle.size() <= 200))
@@ -97,10 +129,26 @@ service cloud.firestore {
 
     function hasNoAdminProfileFields(data) {
       return !('medals' in data)
+        && !('customMedals' in data)
         && !('terminated' in data)
         && !('terminatedReason' in data)
         && !('terminatedAt' in data)
+        && !('bannedUntil' in data)
+        && !('banReason' in data)
+        && !('bannedAt' in data)
         && !('adminNote' in data);
+    }
+
+    function isUserNotRestricted(userId) {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/users/$(userId))
+        || (
+          (!('terminated' in get(/databases/$(database)/documents/users/$(userId)).data)
+            || get(/databases/$(database)/documents/users/$(userId)).data.terminated != true)
+          && (!('bannedUntil' in get(/databases/$(database)/documents/users/$(userId)).data)
+            || get(/databases/$(database)/documents/users/$(userId)).data.bannedUntil == null
+            || get(/databases/$(database)/documents/users/$(userId)).data.bannedUntil <= request.time)
+        );
     }
 
     // Validation for ChatSession
@@ -111,7 +159,7 @@ service cloud.firestore {
         && data.userId is string && isValidId(data.userId)
         && data.title is string && data.title.size() <= 200
         && (data.mode in ['chat', 'sum', 'write'])
-        && (data.depth in ['fast', 'mid', 'deep'])
+        && (data.depth in ['fast', 'mid', 'deep', 'vision'])
         && (!('pin' in data) || data.pin is bool)
         && (!('messages' in data) || (data.messages is list && data.messages.size() <= 1000))
         && data.createdAt is timestamp
@@ -127,6 +175,54 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 32 && data.name.matches('^[a-z0-9][a-z0-9_\\-]{0,31}$')
         && (!('description' in data) || (data.description is string && data.description.size() <= 140))
         && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for ScheduledTask
+    function isValidScheduledTask(data) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'title',
+          'prompt',
+          'scheduleType',
+          'model',
+          'depth',
+          'status',
+          'nextRunAt',
+          'runCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'title',
+          'prompt',
+          'scheduleType',
+          'model',
+          'depth',
+          'status',
+          'nextRunAt',
+          'lastRunAt',
+          'lastChatId',
+          'runCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 2000
+        && (data.scheduleType in ['once', 'hourly', 'daily', 'weekdays', 'weekly'])
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 64
+        && (data.depth in ['fast', 'mid', 'deep', 'vision'])
+        && (data.status in ['active', 'paused', 'completed'])
+        && (data.nextRunAt is int || data.nextRunAt is float) && data.nextRunAt >= 0
+        && (!('lastRunAt' in data) || data.lastRunAt == null || ((data.lastRunAt is int || data.lastRunAt is float) && data.lastRunAt >= 0))
+        && (!('lastChatId' in data) || (data.lastChatId is string && (data.lastChatId == '' || isValidId(data.lastChatId))))
+        && (data.runCount is int || data.runCount is float) && data.runCount >= 0 && data.runCount <= 100000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -171,6 +267,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation for ModelMemoryConfig (/platform/model_memory)
+    function isValidModelMemoryItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'text', 'category', 'createdAt', 'createdBy'])
+        && item.keys().hasOnly(['id', 'text', 'category', 'createdAt', 'createdBy'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && item.text is string && item.text.size() >= 1 && item.text.size() <= 300
+        && item.category is string && item.category in ['identity', 'knowledge', 'behavior', 'rule']
+        && (item.createdAt is int || item.createdAt is float) && item.createdAt >= 0
+        && item.createdBy is string && item.createdBy.size() <= 128;
+    }
+
+    function isValidModelMemoryDoc(data) {
+      return data.keys().hasAll(['memories', 'updatedAt'])
+        && data.keys().hasOnly(['memories', 'updatedBy', 'updatedAt'])
+        && data.memories is list
+        && data.memories.size() <= 50
+        && (data.memories.size() == 0 || isValidModelMemoryItem(data.memories[0]))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 256))
+        && data.updatedAt is timestamp;
+    }
+
     // Validation for AdminRecord (/admins/{adminId})
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['uid', 'email', 'updatedAt'])
@@ -204,8 +322,8 @@ service cloud.firestore {
           // Action: Owner active-chat presence heartbeat
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['activeChatId', 'activeChatTitle', 'lastActiveAt', 'updatedAt']) && incoming().lastActiveAt == request.time)
           ||
-          // Action: Verified admin moderation (medals, termination, notes)
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['medals', 'terminated', 'terminatedReason', 'terminatedAt', 'adminNote', 'updatedAt']))
+          // Action: Verified admin moderation (medals, customMedals, timed bans, termination, notes)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['medals', 'customMedals', 'terminated', 'terminatedReason', 'terminatedAt', 'bannedUntil', 'banReason', 'bannedAt', 'adminNote', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
@@ -220,7 +338,8 @@ service cloud.firestore {
           && incoming().id == chatId
           && incoming().userId == userId
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
         allow update: if isOwner(userId)
           && isValidId(userId)
           && isValidId(chatId)
@@ -229,7 +348,8 @@ service cloud.firestore {
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'depth', 'pin', 'messages', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'depth', 'pin', 'messages', 'updatedAt'])
+          && isUserNotRestricted(userId);
         allow delete: if isValidId(userId) && isValidId(chatId) && (isOwner(userId) || isAdmin());
       }
 
@@ -256,16 +376,66 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'prompt', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(commandId) && (isOwner(userId) || isAdmin());
       }
+
+      // Scheduled chat tasks subcollection
+      match /scheduledTasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin());
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidScheduledTask(incoming())
+          && incoming().id == taskId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidScheduledTask(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isOwner(userId)
+              && isUserNotRestricted(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title',
+                'prompt',
+                'scheduleType',
+                'model',
+                'depth',
+                'status',
+                'nextRunAt',
+                'lastRunAt',
+                'lastChatId',
+                'runCount',
+                'updatedAt'
+              ])
+            )
+            ||
+            (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'nextRunAt', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(taskId) && (isOwner(userId) || isAdmin());
+      }
     }
 
-    // Global platform settings (single non-PII config doc)
+    // Global platform settings & model memory (non-PII docs)
     match /platform/{configId} {
-      allow get: if configId == 'config';
+      allow get: if configId == 'config' || configId == 'model_memory';
       allow list: if false;
       allow create, update: if isAdmin()
-        && configId == 'config'
-        && isValidPlatformConfig(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'config' && isValidPlatformConfig(incoming()))
+          || (configId == 'model_memory' && isValidModelMemoryDoc(incoming()))
+        );
       allow delete: if false;
     }
 

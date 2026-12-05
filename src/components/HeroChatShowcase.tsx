@@ -91,7 +91,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
         <button
           type="button"
           onClick={() => setRunning((r) => !r)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#141413] text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white text-[#141413] text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer"
         >
           {running ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-current" />}
           <span>
@@ -111,7 +111,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
             setElapsedMs(0);
           }}
           aria-label={lang === 'tr' ? 'Sıfırla' : 'Reset'}
-          className="w-7 h-7 rounded-full border border-white/15 text-white/75 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
+          className="w-7 h-7 rounded-md border border-white/15 text-white/75 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" />
         </button>
@@ -317,7 +317,7 @@ export function HeroChatShowcase({
     if (!match) return text;
     return (
       <>
-        <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded-md bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)] font-mono text-[12.5px] font-semibold align-baseline">
+        <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded-md bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)] text-[12.5px] font-semibold align-baseline">
           {match[1]}
         </span>
         <span>{match[2]}</span>
@@ -333,18 +333,18 @@ export function HeroChatShowcase({
       transition={{ duration: 0.6, delay: 0.18, ease: EDITORIAL_EASE }}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className={`${className} text-left rounded-[26px] bg-[var(--card)] border border-[var(--bd)] shadow-[0_18px_44px_-28px_rgba(23,22,20,0.16)] dark:shadow-[0_24px_56px_-28px_rgba(0,0,0,0.65)] overflow-hidden`}
+      className={`${className} text-left rounded-[22px] bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh)] overflow-hidden`}
     >
       {/* Top Window Chrome: Brand Identity + Interactive Scenario Switcher */}
-      <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--bd)]/80 bg-[var(--surf)]/45 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="px-4 sm:px-5 py-3 border-b border-[var(--bd)]/80 bg-[var(--surf)]/50 flex items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <LongclawLogo className="w-[19px] h-[19px] text-[var(--tx)] shrink-0" />
+          <LongclawLogo className="w-[18px] h-[18px] text-[var(--tx)] shrink-0" />
           <span className="truncate text-xs sm:text-[13px] font-semibold tracking-tight text-[var(--tx)]">
             {badgeLabel}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 p-0.5 rounded-full bg-[var(--surf)]/90 border border-[var(--bd)]/70 shrink-0">
+        <div className="segmented-track-3d flex items-center gap-0.5 p-0.5 rounded-xl shrink-0">
           {conversations.map((_, idx) => {
             const meta = scenarios[idx % scenarios.length];
             const Icon = meta.Icon;
@@ -356,9 +356,9 @@ export function HeroChatShowcase({
                   title={meta.label}
                   aria-label={meta.label}
                   onClick={() => setActiveIdx(idx)}
-                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[9px] transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'text-[var(--on)]'
+                      ? 'text-[var(--tx)] font-semibold'
                       : 'text-[var(--mut)] hover:text-[var(--tx)]'
                   }`}
                 >
@@ -366,7 +366,7 @@ export function HeroChatShowcase({
                     <motion.span
                       layoutId="hero-chat-scenario-pill"
                       transition={LIQUID_MORPH}
-                      className="absolute inset-0 rounded-full bg-[var(--ac)]"
+                      className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
                       aria-hidden="true"
                     />
                   )}
@@ -379,7 +379,7 @@ export function HeroChatShowcase({
       </div>
 
       {/* Main Conversation Stage */}
-      <div className="px-4 sm:px-6 pt-5 pb-4 min-h-[224px] sm:min-h-[236px] flex flex-col justify-between gap-4">
+      <div className="px-4 sm:px-6 pt-5 pb-4 min-h-[228px] sm:min-h-[244px] flex flex-col justify-between gap-4">
         <div className="space-y-4">
           {/* User Sent Message Bubble — tactile spring lift from bottom composer */}
           <div className="min-h-[44px] flex justify-end items-start">
@@ -391,7 +391,7 @@ export function HeroChatShowcase({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={prefersReducedMotion ? undefined : { opacity: 0, y: -10, scale: 0.97 }}
                   transition={LIQUID_SPRING}
-                  className="inline-block max-w-[88%] px-4 py-2.5 rounded-2xl rounded-br-sm bg-[var(--surf)] border border-[var(--bd)]/80 text-[14px] sm:text-[14.5px] font-medium text-[var(--tx)] leading-snug origin-bottom-right"
+                  className="bubble-3d-user inline-block max-w-[88%] px-4 py-2.5 rounded-[20px] rounded-br-[6px] text-[14px] sm:text-[14.5px] font-medium leading-snug origin-bottom-right"
                 >
                   {renderPromptText(sentQuestion)}
                 </motion.div>
@@ -410,10 +410,9 @@ export function HeroChatShowcase({
                 transition={{ duration: 0.28, ease: EDITORIAL_EASE }}
                 className="flex items-start gap-3"
               >
-                {/* Avatar with Crisp Orbital Ring while Thinking */}
-                <div className="relative w-8 h-8 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="w-7 h-7 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center">
-                    <LongclawLogo className="w-[16px] h-[16px] text-[var(--tx)]" />
+                <div className="relative w-7 h-7 flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center">
+                    <LongclawLogo className="w-[15px] h-[15px] text-[var(--tx)]" />
                   </div>
                   <AnimatePresence>
                     {stage === 'thinking' && !prefersReducedMotion && (
@@ -633,14 +632,14 @@ export function HeroChatShowcase({
 
               <motion.span
                 animate={{
-                  scale: sendRipple ? 0.86 : 1,
+                  scale: sendRipple ? 0.9 : 1,
                   opacity:
                     (stage === 'composing' || stage === 'launching') && composerText.length > 0
                       ? 1
                       : 0.78,
                 }}
                 transition={LIQUID_SPRING}
-                className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
                   (stage === 'composing' || stage === 'launching') && composerText.length > 0
                     ? 'bg-[var(--ac)] text-[var(--on)]'
                     : 'bg-[var(--surf)] text-[var(--tx)] group-hover:bg-[var(--ac)] group-hover:text-[var(--on)]'
@@ -652,57 +651,6 @@ export function HeroChatShowcase({
             </span>
           </button>
         </div>
-      </div>
-
-      {/* Subtle Bottom Hairline Progress Indicator */}
-      <div className="h-[2px] w-full bg-[var(--bd)]/35 overflow-hidden" aria-hidden="true">
-        {!prefersReducedMotion && (
-          <motion.div
-            key={`progress-${currentIdx}-${stage}`}
-            className="h-full bg-[var(--editorial-accent)]/75 origin-left"
-            initial={{
-              scaleX:
-                stage === 'composing'
-                  ? 0
-                  : stage === 'launching'
-                    ? 0.24
-                    : stage === 'thinking'
-                      ? 0.32
-                      : stage === 'streaming'
-                        ? 0.48
-                        : 0.72,
-            }}
-            animate={{
-              scaleX:
-                stage === 'composing'
-                  ? 0.24
-                  : stage === 'launching'
-                    ? 0.32
-                    : stage === 'thinking'
-                      ? 0.48
-                      : stage === 'streaming'
-                        ? 0.72
-                        : isPaused
-                          ? 0.72
-                          : 1,
-            }}
-            transition={{
-              duration:
-                stage === 'composing'
-                  ? 0.85
-                  : stage === 'launching'
-                    ? 0.18
-                    : stage === 'thinking'
-                      ? 0.78
-                      : stage === 'streaming'
-                        ? 1.1
-                        : isPaused
-                          ? 0.2
-                          : 4.8,
-              ease: 'linear',
-            }}
-          />
-        )}
       </div>
     </motion.div>
   );

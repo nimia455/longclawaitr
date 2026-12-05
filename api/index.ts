@@ -4,6 +4,7 @@ import { FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from '@google/g
 import {
   buildTrainedChatSystemPrompt,
   buildTrainedVoiceSystemPrompt,
+  formatModelMemoriesBlock,
 } from './longclawTraining.ts';
 import {
   executeLiveWebSearch,
@@ -16,6 +17,7 @@ import {
   UsageMetadataLike,
   usageTracker,
 } from './usageTracker.ts';
+import { registerGitHubRoutes } from './githubRoutes.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -196,6 +198,24 @@ const voiceChatRateLimit = createRateLimiter('voice-chat', 30, 60_000);
 const ttsRateLimit = createRateLimiter('tts', 30, 60_000);
 const osAgentRateLimit = createRateLimiter('os-agent', 20, 60_000);
 const usageResetRateLimit = createRateLimiter('usage-reset', 10, 60_000);
+const teachModelRateLimit = createRateLimiter('teach-model', 30, 60_000);
+
+function sanitizeIncomingModelMemories(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const str =
+      typeof item === 'string'
+        ? item
+        : item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
+          ? (item as { text: string }).text
+          : '';
+    const cleaned = str.trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (cleaned) out.push(cleaned);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
 
 // Multi-key unpaid Gemini client pool (supports up to 3 fallback keys: GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3)
 const clientPool = new Map<string, GoogleGenAI>();
@@ -328,6 +348,7 @@ const DEFAULT_PUBLIC_MODEL = 'longclaw-clawing-1.2-pro';
 const DEFAULT_BACKEND_MODEL = 'gemini-4-hydrogen';
 
 const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
+  'longclaw-ultracode-1.1': 'gemini-4-hydrogen',
   'longclaw-ultracode-1': 'gemini-4-hydrogen',
   'longclaw-clawing-1.2-ultra': 'gemini-4-hydrogen',
   'longclaw-clawing-1.2-pro': 'gemini-4-hydrogen',
@@ -337,6 +358,10 @@ const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
   'longclaw-clawing-1.1': 'gemini-4-hydrogen',
   'longclaw-clawing-1.1-low': 'gemini-3.1-flash-lite',
 };
+
+function isUltraCodePublicModel(modelId: string): boolean {
+  return modelId === 'longclaw-ultracode-1.1' || modelId === 'longclaw-ultracode-1';
+}
 
 function resolvePublicModel(requestedModel: unknown): string {
   if (requestedModel === 'longclaw-auto') {
@@ -354,7 +379,7 @@ function resolvePublicModel(requestedModel: unknown): string {
   return DEFAULT_PUBLIC_MODEL;
 }
 
-type EffortTier = 'instant' | 'light' | 'balanced' | 'deep';
+type EffortTier = 'instant' | 'light' | 'balanced' | 'deep' | 'vision';
 
 interface SilentRoutePlan {
   tier: EffortTier;
@@ -438,6 +463,23 @@ function assessSilentRoutePlan(options: {
       deepHits += 1;
     }
   }
+
+  // VisionDepth: Exclusive to UltraCode models — locks the AI into pure coding-mind cognition
+  // without dropping down to the instant lite shortcut.
+  const isVisionDepthActive =
+    depth === 'vision' && !autoSwitchModel && isUltraCodePublicModel(publicModel);
+  if (isVisionDepthActive) {
+    const visionNeedsWebSearch =
+      !hasWorkspaceContext && hasLiveWebCue && !isSimpleArithmetic && !isTrivialChat;
+    return buildSilentRoutePlan('vision', 'vision', {
+      routedPublicModel: publicModel,
+      autoSwitched: false,
+      needsWebSearch: visionNeedsWebSearch,
+    });
+  }
+
+  // Clamp 'vision' to 'deep' if somehow sent for a non-UltraCode model
+  const normalizedDepth = depth === 'vision' ? 'deep' : depth;
 
   // 0. Fast-path guarantee: simple math ("1+1"), greetings, and trivial checks ALWAYS execute
   // instantaneously on gemini-3.1-flash-lite with zero thinking and zero web-search tool overhead,
@@ -531,9 +573,9 @@ function assessSilentRoutePlan(options: {
   }
 
   // 7. Gentle bias from user's depth preference (never inflating simple prompts)
-  if (depth === 'deep' && intrinsicScore >= 3) {
+  if (normalizedDepth === 'deep' && intrinsicScore >= 3) {
     score += 2;
-  } else if (depth === 'fast') {
+  } else if (normalizedDepth === 'fast') {
     score -= 2;
   }
 
@@ -548,12 +590,12 @@ function assessSilentRoutePlan(options: {
           text
         ))
     ) {
-      routedPublicModel = 'longclaw-ultracode-1';
+      routedPublicModel = 'longclaw-ultracode-1.1';
     } else if (
       deepHits >= 2 ||
-      (deepHits >= 1 && (text.length >= 70 || words >= 10 || depth === 'deep')) ||
+      (deepHits >= 1 && (text.length >= 70 || words >= 10 || normalizedDepth === 'deep')) ||
       intrinsicScore >= 6 ||
-      (depth === 'deep' && intrinsicScore >= 4)
+      (normalizedDepth === 'deep' && intrinsicScore >= 4)
     ) {
       routedPublicModel = 'longclaw-clawing-1.2-ultra';
     } else if (intrinsicScore <= 1 && !hasAttachedImages && !hasWorkspaceContext) {
@@ -563,7 +605,9 @@ function assessSilentRoutePlan(options: {
     }
   } else {
     // Manual model lock: still apply gentle preference bias
-    if (publicModel === 'longclaw-ultracode-1') {
+    if (publicModel === 'longclaw-ultracode-1.1') {
+      score += 3;
+    } else if (publicModel === 'longclaw-ultracode-1') {
       score += 2;
     } else if (publicModel.includes('ultra')) {
       score += 1;
@@ -585,15 +629,30 @@ function assessSilentRoutePlan(options: {
 
   if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
     tier = 'instant';
+  } else if (routedPublicModel === 'longclaw-ultracode-1.1') {
+    if (tier === 'instant' || tier === 'light') {
+      tier = 'balanced';
+    }
+    if (
+      (deepHits >= 1 || text.length >= 160 || hasCodingCue || normalizedDepth === 'deep') &&
+      normalizedDepth !== 'fast' &&
+      score >= 5
+    ) {
+      tier = 'deep';
+    }
   } else if (routedPublicModel === 'longclaw-ultracode-1') {
     if (tier === 'instant' || tier === 'light') {
       tier = 'balanced';
     }
-    if ((deepHits >= 1 || text.length >= 300 || depth === 'deep') && depth !== 'fast' && score >= 6) {
+    if (
+      (deepHits >= 1 || text.length >= 300 || normalizedDepth === 'deep') &&
+      normalizedDepth !== 'fast' &&
+      score >= 6
+    ) {
       tier = 'deep';
     }
   } else if (routedPublicModel.includes('ultra')) {
-    if (deepHits >= 1 || intrinsicScore >= 5 || depth === 'deep') {
+    if (deepHits >= 1 || intrinsicScore >= 5 || normalizedDepth === 'deep') {
       tier = 'deep';
     } else if (tier === 'instant') {
       tier = 'balanced';
@@ -613,7 +672,7 @@ function assessSilentRoutePlan(options: {
     !isTrivialChat &&
     (hasLiveWebCue || (!hasCodingCue && text.length >= 16));
 
-  return buildSilentRoutePlan(tier, depth, {
+  return buildSilentRoutePlan(tier, normalizedDepth, {
     routedPublicModel,
     autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
     needsWebSearch,
@@ -647,7 +706,7 @@ function buildSilentRoutePlan(
         tier,
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
-        includeThoughts: false,
+        includeThoughts: meta.routedPublicModel === 'longclaw-ultracode-1.1' && depth !== 'fast',
         ...meta,
       };
     case 'deep':
@@ -658,19 +717,28 @@ function buildSilentRoutePlan(
         includeThoughts: depth === 'deep' || meta.routedPublicModel.includes('ultra'),
         ...meta,
       };
+    case 'vision':
+      return {
+        tier,
+        primaryModel: 'gemini-4-hydrogen',
+        fallbackModels: ['gemini-3.1-flash-lite'],
+        includeThoughts: true,
+        ...meta,
+      };
   }
 }
 
 function resolveThinkingForModel(
   backendModel: string,
   tier: EffortTier,
-  includeThoughts: boolean
+  includeThoughts: boolean,
+  publicModel?: string
 ): { level: ThinkingLevel; includeThoughts: boolean } | null {
   const isLiteModel = backendModel.includes('flash-lite');
 
   // gemini-3.1-flash-lite streams fastest when thinkingConfig is omitted; never set includeThoughts: true on flash-lite.
   if (isLiteModel) {
-    if (tier === 'deep') {
+    if (tier === 'deep' || tier === 'vision') {
       return {
         level: ThinkingLevel.LOW,
         includeThoughts: false,
@@ -679,8 +747,25 @@ function resolveThinkingForModel(
     return null;
   }
 
-  // gemini-4-hydrogen: LOW for instant/light/balanced (snappy 1-3s replies), MEDIUM for deep (balanced speed & depth)
+  // VisionDepth (exclusive to UltraCode models):
+  // UltraCode 1.1 unlocks maximum XHIGH coding cognition; UltraCode 1 uses HIGH.
+  if (tier === 'vision') {
+    return {
+      level: publicModel === 'longclaw-ultracode-1.1' ? ThinkingLevel.XHIGH : ThinkingLevel.HIGH,
+      includeThoughts: true,
+    };
+  }
+
+  // Deep tier: UltraCode 1.1 runs at HIGH reasoning depth, outperforming UltraCode 1's MEDIUM.
   if (tier === 'deep') {
+    return {
+      level: publicModel === 'longclaw-ultracode-1.1' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM,
+      includeThoughts: publicModel === 'longclaw-ultracode-1.1' ? true : includeThoughts,
+    };
+  }
+
+  // Balanced tier: UltraCode 1.1 upgrades balanced coding to MEDIUM for stronger first-try correctness.
+  if (tier === 'balanced' && publicModel === 'longclaw-ultracode-1.1') {
     return {
       level: ThinkingLevel.MEDIUM,
       includeThoughts,
@@ -930,8 +1015,8 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
   const initialChunks: any[] = [];
   let sawSignal = false;
 
-  // Peek up to 12 startup chunks so metadata-only / thought-signature-only frames never falsely fail
-  for (let peek = 0; peek < 12; peek++) {
+  // Peek up to 40 startup chunks so metadata-only / thought-signature-only frames never falsely fail
+  for (let peek = 0; peek < 40; peek++) {
     const resChunk = await iterator.next();
     if (resChunk.done) {
       break;
@@ -995,18 +1080,28 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
       const apiKey = passKeys[i];
       const client = getGeminiClient(apiKey);
       const hasFallbackRemaining = hasNextModelPass || i < passKeys.length - 1;
-      const firstChunkTimeoutMs = hasNextModelPass
-        ? routePlan.tier === 'deep'
-          ? 20_000
-          : routePlan.tier === 'instant'
-            ? 8_000
-            : 12_000
-        : hasFallbackRemaining
-          ? 16_000
-          : 26_000;
+      const isXHighThinking =
+        attemptParams?.config?.thinkingConfig?.thinkingLevel === ThinkingLevel.XHIGH;
 
-      const maxKeyTries = !hasNextModelPass ? 2 : 1;
+      // Keep XHIGH startup timeout tight (18s) so 503 high-demand stalls step down smoothly to HIGH instead of hanging 58s
+      const firstChunkTimeoutMs = isXHighThinking
+        ? 18_000
+        : hasNextModelPass
+          ? routePlan.tier === 'vision'
+            ? 24_000
+            : routePlan.tier === 'deep'
+              ? 22_000
+              : routePlan.tier === 'instant'
+                ? 9_000
+                : 16_000
+          : hasFallbackRemaining
+            ? 22_000
+            : 32_000;
+
+      // On the final fallback pass, try up to 3 times; on primary pass with fallback ready, avoid long wasted loops
+      const maxKeyTries = !hasNextModelPass ? 3 : 2;
       for (let retry = 0; retry < maxKeyTries; retry++) {
+        const attemptStartedAt = Date.now();
         try {
           const result = await withTimeout(
             executeStreamAttempt(client, attemptParams),
@@ -1017,10 +1112,60 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
           return result;
         } catch (err: any) {
           lastError = err;
+          const elapsedMs = Date.now() - attemptStartedAt;
           const status = Number(err?.status || err?.code) || 500;
           const upperMsg = String(err?.message || '').toUpperCase();
           const isRateLimitErr = status === 429 || upperMsg.includes('RESOURCE_EXHAUSTED');
-          const isTransientErr = status === 503 || status === 502;
+          const isOverloadOrTimeout =
+            status === 503 ||
+            status === 504 ||
+            status === 502 ||
+            upperMsg.includes('UNAVAILABLE') ||
+            upperMsg.includes('OVERLOADED');
+          const isTransientErr = isOverloadOrTimeout || status === 500;
+
+          // Step down thinking level on 400 (unsupported level) OR on 503/504/502 when XHIGH/HIGH stalls under load
+          if (
+            attemptParams?.config?.thinkingConfig &&
+            (status === 400 ||
+              (isOverloadOrTimeout &&
+                (attemptParams.config.thinkingConfig.thinkingLevel === ThinkingLevel.XHIGH ||
+                  attemptParams.config.thinkingConfig.thinkingLevel === ThinkingLevel.HIGH)))
+          ) {
+            const currentLevel = attemptParams.config.thinkingConfig.thinkingLevel;
+            const fallbackLevels: ThinkingLevel[] =
+              currentLevel === ThinkingLevel.XHIGH
+                ? [ThinkingLevel.HIGH, ThinkingLevel.LOW]
+                : currentLevel === ThinkingLevel.HIGH
+                  ? status === 400
+                    ? [ThinkingLevel.MEDIUM, ThinkingLevel.LOW]
+                    : [ThinkingLevel.LOW]
+                  : [ThinkingLevel.LOW];
+            for (const stepLevel of fallbackLevels) {
+              if (stepLevel === currentLevel) continue;
+              try {
+                const steppedConfig = {
+                  ...attemptParams.config,
+                  thinkingConfig: {
+                    thinkingLevel: stepLevel,
+                    includeThoughts:
+                      stepLevel !== ThinkingLevel.LOW &&
+                      Boolean(attemptParams.config.thinkingConfig.includeThoughts),
+                  },
+                };
+                const steppedResult = await withTimeout(
+                  executeStreamAttempt(client, { ...attemptParams, config: steppedConfig }),
+                  stepLevel === ThinkingLevel.HIGH ? 24_000 : 16_000,
+                  `Stream stepdown (${attemptParams.model}:${stepLevel})`
+                );
+                markKeySuccess(apiKey, attemptParams.model);
+                return steppedResult;
+              } catch (steppedErr: any) {
+                lastError = steppedErr;
+              }
+            }
+          }
+
           // If an upstream model rejects tool declarations with 400, gracefully retry without tools
           if (status === 400 && attemptParams?.config?.tools) {
             try {
@@ -1037,9 +1182,12 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
               lastError = strippedErr;
             }
           }
+
           if (retry + 1 < maxKeyTries) {
-            if (isTransientErr) {
-              await new Promise((r) => setTimeout(r, 450 + Math.floor(Math.random() * 250)));
+            // On primary model when a fast fallback model exists, only quick-retry fast transient errors (< 7s)
+            if (isTransientErr && (!hasNextModelPass || (status !== 504 && elapsedMs < 7_000))) {
+              const backoffMs = (retry + 1) * 550 + Math.floor(Math.random() * 300);
+              await new Promise((r) => setTimeout(r, backoffMs));
               continue;
             }
             if (isRateLimitErr && !hasNextModelPass) {
@@ -1067,25 +1215,38 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
     }
   }
 
-  // Final cross-model 429 recovery: if primary was skipped due to cooldown and fallback hit 429, try primary once after a brief pause
+  // Final cross-model recovery: if all passes failed on 429/503/504, make one clean fast-lite attempt without tools/thinking
   const lastStatus = Number(lastError?.status || lastError?.code) || 500;
   const lastUpper = String(lastError?.message || '').toUpperCase();
   if (
-    attempts.length > 1 &&
-    (lastStatus === 429 || lastUpper.includes('RESOURCE_EXHAUSTED'))
+    lastStatus === 429 ||
+    lastStatus === 502 ||
+    lastStatus === 503 ||
+    lastStatus === 504 ||
+    lastUpper.includes('RESOURCE_EXHAUSTED') ||
+    lastUpper.includes('UNAVAILABLE') ||
+    lastUpper.includes('OVERLOADED')
   ) {
-    const recoveryParams = attempts[0];
     const recoveryKey = getConfiguredApiKeys()[0];
     if (recoveryKey) {
-      await new Promise((r) => setTimeout(r, parseRetryAfterMs(lastError, 2_000)));
+      await new Promise((r) =>
+        setTimeout(r, lastStatus === 429 ? parseRetryAfterMs(lastError, 1_800) : 900)
+      );
       try {
         const client = getGeminiClient(recoveryKey);
+        const strippedConfig = { ...(params?.config || {}) };
+        delete strippedConfig.thinkingConfig;
+        delete strippedConfig.tools;
         const recovered = await withTimeout(
-          executeStreamAttempt(client, recoveryParams),
-          20_000,
-          `Stream recovery (${recoveryParams.model})`
+          executeStreamAttempt(client, {
+            ...params,
+            model: FAST_LITE_MODEL,
+            config: strippedConfig,
+          }),
+          24_000,
+          `Stream final recovery (${FAST_LITE_MODEL})`
         );
-        markKeySuccess(recoveryKey, recoveryParams.model);
+        markKeySuccess(recoveryKey, FAST_LITE_MODEL);
         return recovered;
       } catch (recoveryErr: any) {
         lastError = recoveryErr;
@@ -1195,7 +1356,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     appName: 'Longclaw',
-    version: '1.2.0',
+    version: '1.3.0',
     uptimeSeconds: Math.floor((Date.now() - serverStartedAt) / 1000),
   });
 });
@@ -1292,13 +1453,15 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       depth = 'mid',
       mode = 'chat',
       model,
-      autoSwitchModel = true,
+      autoSwitchModel,
       nowIso,
       timeZone,
       gmailConnected = false,
       gmailContext = [],
       workspaceContext = {},
+      modelMemories = [],
     } = req.body || {};
+    const safeModelMemories = sanitizeIncomingModelMemories(modelMemories);
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({
@@ -1314,6 +1477,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     const driveFiles = Array.isArray(workspaceContext?.drive) ? workspaceContext.drive : [];
     const docItems = Array.isArray(workspaceContext?.docs) ? workspaceContext.docs : [];
     const taskItems = Array.isArray(workspaceContext?.tasks) ? workspaceContext.tasks : [];
+    const githubRepos = Array.isArray(workspaceContext?.github) ? workspaceContext.github : [];
 
     const hasGmailContext = Array.isArray(gmailContext) && gmailContext.length > 0;
     const hasAttachedImages = trimmedMessages.some(
@@ -1324,7 +1488,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       calEvents.length > 0 ||
       driveFiles.length > 0 ||
       docItems.length > 0 ||
-      taskItems.length > 0;
+      taskItems.length > 0 ||
+      githubRepos.length > 0;
     const resolvedInputModel = resolvePublicModel(model);
     const isAutoSelected =
       resolvedInputModel === 'longclaw-auto' || autoSwitchModel === true;
@@ -1415,17 +1580,37 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         .join('\n');
       workspaceContextBlock += `\n\nGoogle Tasks fetched with user permission:\n${formattedTasks}`;
     }
+    if (githubRepos.length > 0) {
+      const formattedRepos = githubRepos
+        .slice(0, 15)
+        .map((r: any, idx: number) => {
+          const fullName = String(r?.fullName || r?.name || 'repo').slice(0, 140);
+          const vis = r?.private ? 'private' : 'public';
+          const langLabel = r?.language ? ` · ${String(r.language).slice(0, 40)}` : '';
+          const stars = typeof r?.stargazersCount === 'number' ? ` · ★${r.stargazersCount}` : '';
+          const issues = typeof r?.openIssuesCount === 'number' ? ` · ${r.openIssuesCount} open issues` : '';
+          const desc = r?.description ? `\n   ${String(r.description).slice(0, 220)}` : '';
+          const url = r?.htmlUrl ? `\n   URL: ${String(r.htmlUrl).slice(0, 200)}` : '';
+          return `${idx + 1}. ${fullName} (${vis}${langLabel}${stars}${issues})${desc}${url}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nGitHub repositories fetched with user permission:\n${formattedRepos}\n\nBase any repository answers strictly on this real GitHub data.`;
+    }
+
+    const safeDepthForPrompt =
+      depth === 'vision' && !isUltraCodePublicModel(effectivePublicModel) ? 'deep' : depth;
 
     const systemPrompt = buildTrainedChatSystemPrompt({
       publicModel: effectivePublicModel,
       lang: uiLang,
-      depth,
+      depth: safeDepthForPrompt,
       mode,
       tier: routePlan.tier,
       nowIso,
       timeZone,
       gmailConnected: Boolean(gmailConnected),
       workspaceContextBlock: workspaceContextBlock.trim(),
+      modelMemories: safeModelMemories,
     });
 
     // Format and sanitize multimodal contents (text + inline image data) for @google/genai.
@@ -1511,7 +1696,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     const effort = resolveThinkingForModel(
       selectedModel,
       routePlan.tier,
-      routePlan.includeThoughts
+      routePlan.includeThoughts,
+      effectivePublicModel
     );
 
     const enableAutoWebSearch = routePlan.needsWebSearch;
@@ -1533,20 +1719,6 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         : {}),
     };
 
-    const turn1StartedAt = Date.now();
-    const {
-      iterator,
-      initialChunks,
-      model: turn1ResolvedModel,
-    } = await generateStreamWithFailover(
-      {
-        model: selectedModel,
-        contents,
-        config,
-      },
-      routePlan
-    );
-
     let clientClosed = false;
     // Listen on `res` close (NOT `req` close, which fires on Node 18+/22+ right after POST body read completes!)
     res.on('close', () => {
@@ -1555,7 +1727,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       }
     });
 
-    // Set streaming headers (JSON Lines / ndjson) only after stream starts cleanly
+    // Flush NDJSON streaming headers + meta + 8s heartbeat IMMEDIATELY before upstream Gemini calls
+    // so reverse proxies (Cloud Run, browsers) never drop long thinking or failover turns for idle silence.
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
@@ -1564,7 +1737,6 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     }
     res.flushHeaders?.();
 
-    // Inform client immediately which Longclaw model was selected for this request
     res.write(
       JSON.stringify({
         t: 'meta',
@@ -1574,7 +1746,17 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       }) + '\n'
     );
 
+    // Lightweight keep-alive heartbeat prevents idle proxy drops during long deep-thinking, failover, or search intervals
+    const heartbeatTimer = setInterval(() => {
+      if (!clientClosed && !res.writableEnded) {
+        try {
+          res.write(JSON.stringify({ t: 'hb' }) + '\n');
+        } catch {}
+      }
+    }, 8_000);
+
     let emittedAnyAnswerText = false;
+    let emittedAnswerText = '';
     let activeTurnUsage: UsageMetadataLike | null = null;
     const pendingSearchCalls: Array<{
       id?: string;
@@ -1618,6 +1800,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         } else {
           emittedFromParts = true;
           emittedAnyAnswerText = true;
+          emittedAnswerText += part.text;
           res.write(JSON.stringify({ t: 'tx', x: part.text }) + '\n');
         }
       }
@@ -1625,37 +1808,113 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       // Fallback if chunk.text is populated outside parts (only when not a tool-call chunk)
       if (!emittedFromParts && pendingSearchCalls.length === 0 && chunk?.text) {
         emittedAnyAnswerText = true;
+        emittedAnswerText += chunk.text;
         res.write(JSON.stringify({ t: 'tx', x: chunk.text }) + '\n');
       }
     };
 
-    // Lightweight keep-alive heartbeat prevents idle proxy drops during long deep-thinking or search intervals
-    const heartbeatTimer = setInterval(() => {
-      if (!clientClosed && !res.writableEnded) {
-        try {
-          res.write(JSON.stringify({ t: 'hb' }) + '\n');
-        } catch {}
-      }
-    }, 12_000);
+    let activeIterator: AsyncIterator<any> | null = null;
 
-    let activeIterator: AsyncIterator<any> | null = iterator;
+    // Seamless continuation helper: if an upstream stream drops mid-answer (e.g. 503 after 15k chars of code),
+    // finish the remaining tail cleanly on the fast reliable model without discarding already-streamed output.
+    const continueInterruptedStream = async (sysInstruction: string) => {
+      if (clientClosed || res.writableEnded || !emittedAnswerText.trim()) return;
+      const tailExcerpt = emittedAnswerText.slice(-6_000);
+      const continuationContents: Array<{ role: 'user' | 'model'; parts: ContentPart[] }> = [
+        ...contents,
+        { role: 'model', parts: [{ text: tailExcerpt }] },
+        {
+          role: 'user',
+          parts: [
+            {
+              text:
+                uiLang === 'en'
+                  ? 'Continue immediately from the exact character where your previous response stopped. Do not repeat any text already written, and close any open code blocks or tags cleanly. If the response was already complete, return nothing.'
+                  : 'Önceki yanıtın tam olarak kaldığı karakterden itibaren devam et. Daha önce yazılan hiçbir şeyi tekrar etme; açık kalan kod bloklarını veya etiketleri düzgünce kapat. Yanıt zaten tamamlandıysa hiçbir şey yazma.',
+            },
+          ],
+        },
+      ];
+      try {
+        const contPlan: SilentRoutePlan = {
+          tier: 'instant',
+          primaryModel: FAST_LITE_MODEL,
+          fallbackModels: [FALLBACK_UNPAID_MODEL],
+          includeThoughts: false,
+          routedPublicModel: effectivePublicModel,
+          autoSwitched: routePlan.autoSwitched,
+          needsWebSearch: false,
+        };
+        const contStream = await generateStreamWithFailover(
+          {
+            model: FAST_LITE_MODEL,
+            contents: continuationContents,
+            config: { systemInstruction: sysInstruction },
+          },
+          contPlan
+        );
+        activeIterator = contStream.iterator;
+        for (const cChunk of contStream.initialChunks) {
+          if (clientClosed || res.writableEnded) break;
+          writeChunk(cChunk, false);
+        }
+        while (!clientClosed && !res.writableEnded) {
+          const cNext = await withTimeout(
+            contStream.iterator.next(),
+            30_000,
+            `Stream continuation (${contStream.model})`
+          );
+          if (cNext.done || clientClosed || res.writableEnded) break;
+          if (cNext.value) writeChunk(cNext.value, false);
+        }
+      } catch (contErr: any) {
+        console.log('[Longclaw] Mid-stream continuation skipped:', sanitizeForLog(contErr));
+      }
+    };
 
     try {
-      for (const initialChunk of initialChunks) {
-        if (clientClosed || res.writableEnded) break;
-        writeChunk(initialChunk, true);
-      }
+      const turn1StartedAt = Date.now();
+      const {
+        iterator,
+        initialChunks,
+        model: turn1ResolvedModel,
+      } = await generateStreamWithFailover(
+        {
+          model: selectedModel,
+          contents,
+          config,
+        },
+        routePlan
+      );
+      activeIterator = iterator;
 
-      while (!clientClosed && !res.writableEnded) {
-        const next = await withTimeout(
-          iterator.next(),
-          35_000,
-          `Stream chunk (${turn1ResolvedModel})`
-        );
-        if (next.done || clientClosed || res.writableEnded) {
-          break;
+      let turn1MidStreamError: any = null;
+      try {
+        for (const initialChunk of initialChunks) {
+          if (clientClosed || res.writableEnded) break;
+          writeChunk(initialChunk, true);
         }
-        if (next.value) writeChunk(next.value, true);
+
+        while (!clientClosed && !res.writableEnded) {
+          const next = await withTimeout(
+            iterator.next(),
+            45_000,
+            `Stream chunk (${turn1ResolvedModel})`
+          );
+          if (next.done || clientClosed || res.writableEnded) {
+            break;
+          }
+          if (next.value) writeChunk(next.value, true);
+        }
+      } catch (streamErr: any) {
+        turn1MidStreamError = streamErr;
+        console.log(
+          `[Longclaw] Turn 1 stream interrupted on ${turn1ResolvedModel} (emitted=${emittedAnswerText.length}): ${sanitizeForLog(streamErr)}`
+        );
+        const primaryKey = getConfiguredApiKeys()[0];
+        if (primaryKey) {
+          markKeyFailure(primaryKey, turn1ResolvedModel, streamErr);
+        }
       }
 
       usageTracker.recordGeminiUsage({
@@ -1664,13 +1923,19 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         publicModel: effectivePublicModel,
         usageMetadata: activeTurnUsage,
         latencyMs: Date.now() - turn1StartedAt,
-        ok: true,
-        statusCode: 200,
+        ok: !turn1MidStreamError,
+        statusCode: turn1MidStreamError ? Number(turn1MidStreamError?.status || 503) : 200,
       });
       activeTurnUsage = null;
 
+      // If Turn 1 dropped mid-stream AFTER already streaming answer text, seamlessly continue on fast model
+      if (turn1MidStreamError && emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+        pendingSearchCalls.length = 0;
+        await continueInterruptedStream(systemPrompt);
+      }
+
       // Autonomous Web Search Turn 2: if the model called search_web, fetch live results and stream grounded reply
-      if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0) {
+      if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0 && !turn1MidStreamError) {
         const cappedCalls = pendingSearchCalls.slice(0, 3);
         const uniqueQueries = Array.from(new Set(cappedCalls.map((c) => c.query)));
 
@@ -1735,7 +2000,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         const turn2Effort = resolveThinkingForModel(
           turn1ResolvedModel,
           turn2RoutePlan.tier,
-          turn2RoutePlan.includeThoughts
+          turn2RoutePlan.includeThoughts,
+          effectivePublicModel
         );
         const turn2Config: any = {
           systemInstruction: groundedSystemInstruction,
@@ -1763,21 +2029,29 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
 
           activeIterator = turn2Stream.iterator;
 
-          for (const chunk2 of turn2Stream.initialChunks) {
-            if (clientClosed || res.writableEnded) break;
-            writeChunk(chunk2, false);
-          }
-
-          while (!clientClosed && !res.writableEnded) {
-            const next2 = await withTimeout(
-              turn2Stream.iterator.next(),
-              30_000,
-              `Stream chunk turn2 (${turn2Stream.model})`
-            );
-            if (next2.done || clientClosed || res.writableEnded) {
-              break;
+          let turn2Err: any = null;
+          try {
+            for (const chunk2 of turn2Stream.initialChunks) {
+              if (clientClosed || res.writableEnded) break;
+              writeChunk(chunk2, false);
             }
-            if (next2.value) writeChunk(next2.value, false);
+
+            while (!clientClosed && !res.writableEnded) {
+              const next2 = await withTimeout(
+                turn2Stream.iterator.next(),
+                40_000,
+                `Stream chunk turn2 (${turn2Stream.model})`
+              );
+              if (next2.done || clientClosed || res.writableEnded) {
+                break;
+              }
+              if (next2.value) writeChunk(next2.value, false);
+            }
+          } catch (err2: any) {
+            turn2Err = err2;
+            console.log(
+              `[Longclaw] Turn 2 stream interrupted on ${turn2Stream.model} (emitted=${emittedAnswerText.length}): ${sanitizeForLog(err2)}`
+            );
           }
 
           usageTracker.recordGeminiUsage({
@@ -1786,20 +2060,24 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             publicModel: effectivePublicModel,
             usageMetadata: activeTurnUsage,
             latencyMs: Date.now() - turn2StartedAt,
-            ok: true,
-            statusCode: 200,
+            ok: !turn2Err,
+            statusCode: turn2Err ? Number(turn2Err?.status || 503) : 200,
           });
           activeTurnUsage = null;
+
+          if (turn2Err && emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+            await continueInterruptedStream(groundedSystemInstruction);
+          }
         };
 
         await streamGroundedTurn2(turn1ResolvedModel, turn2RoutePlan, turn2Config);
 
-        // Safety net: if a thinking model emitted only thoughts and ended with 0 answer tokens, recover on fast model
+        // Safety net: if a thinking model emitted only thoughts or errored with 0 answer tokens, recover on fast model
         if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
           const recoveryPlan: SilentRoutePlan = {
             tier: 'instant',
             primaryModel: FAST_LITE_MODEL,
-            fallbackModels: ['gemini-4-hydrogen'],
+            fallbackModels: [FALLBACK_UNPAID_MODEL],
             includeThoughts: false,
             routedPublicModel: effectivePublicModel,
             autoSwitched: routePlan.autoSwitched,
@@ -1810,45 +2088,68 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           });
         }
       } else if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
-        // Turn 1 safety net: if a thinking model produced thoughts or metadata with 0 answer tokens, recover cleanly
+        // Turn 1 safety net: if a thinking model produced thoughts/metadata with 0 answer tokens OR dropped mid-thinking (e.g. 503),
+        // recover seamlessly using fast-lite (or stepped-down hydrogen) inside the exact same stream!
         const recoveryStartedAt = Date.now();
         activeTurnUsage = null;
+        const recoveryPrimary =
+          turn1MidStreamError && turn1ResolvedModel === FALLBACK_UNPAID_MODEL
+            ? FAST_LITE_MODEL
+            : FALLBACK_UNPAID_MODEL;
+        const recoverySecondary =
+          recoveryPrimary === FAST_LITE_MODEL ? FALLBACK_UNPAID_MODEL : FAST_LITE_MODEL;
         const recoveryPlan: SilentRoutePlan = {
-          tier: 'light',
-          primaryModel: FALLBACK_UNPAID_MODEL,
-          fallbackModels: [FAST_LITE_MODEL],
+          tier: recoveryPrimary === FAST_LITE_MODEL ? 'instant' : 'light',
+          primaryModel: recoveryPrimary,
+          fallbackModels: [recoverySecondary],
           includeThoughts: false,
           routedPublicModel: effectivePublicModel,
           autoSwitched: routePlan.autoSwitched,
           needsWebSearch: false,
         };
+        const recoveryConfig: any = {
+          systemInstruction: systemPrompt,
+          ...(recoveryPrimary === FALLBACK_UNPAID_MODEL
+            ? {
+                thinkingConfig: {
+                  thinkingLevel: ThinkingLevel.LOW,
+                  includeThoughts: false,
+                },
+              }
+            : {}),
+        };
         const recoveryStream = await generateStreamWithFailover(
           {
-            model: FALLBACK_UNPAID_MODEL,
+            model: recoveryPrimary,
             contents,
-            config: {
-              systemInstruction: systemPrompt,
-              thinkingConfig: {
-                thinkingLevel: ThinkingLevel.LOW,
-                includeThoughts: false,
-              },
-            },
+            config: recoveryConfig,
           },
           recoveryPlan
         );
         activeIterator = recoveryStream.iterator;
-        for (const rChunk of recoveryStream.initialChunks) {
-          if (clientClosed || res.writableEnded) break;
-          writeChunk(rChunk, false);
-        }
-        while (!clientClosed && !res.writableEnded) {
-          const rNext = await withTimeout(
-            recoveryStream.iterator.next(),
-            25_000,
-            `Stream recovery (${recoveryStream.model})`
+        let recoveryErr: any = null;
+        try {
+          for (const rChunk of recoveryStream.initialChunks) {
+            if (clientClosed || res.writableEnded) break;
+            writeChunk(rChunk, false);
+          }
+          while (!clientClosed && !res.writableEnded) {
+            const rNext = await withTimeout(
+              recoveryStream.iterator.next(),
+              35_000,
+              `Stream recovery (${recoveryStream.model})`
+            );
+            if (rNext.done || clientClosed || res.writableEnded) break;
+            if (rNext.value) writeChunk(rNext.value, false);
+          }
+        } catch (rErr: any) {
+          recoveryErr = rErr;
+          console.log(
+            `[Longclaw] Recovery stream interrupted on ${recoveryStream.model}: ${sanitizeForLog(rErr)}`
           );
-          if (rNext.done || clientClosed || res.writableEnded) break;
-          if (rNext.value) writeChunk(rNext.value, false);
+          if (emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+            await continueInterruptedStream(systemPrompt);
+          }
         }
         usageTracker.recordGeminiUsage({
           endpoint: 'chat',
@@ -1856,8 +2157,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           publicModel: effectivePublicModel,
           usageMetadata: activeTurnUsage,
           latencyMs: Date.now() - recoveryStartedAt,
-          ok: true,
-          statusCode: 200,
+          ok: !recoveryErr,
+          statusCode: recoveryErr ? Number(recoveryErr?.status || 503) : 200,
         });
         activeTurnUsage = null;
       }
@@ -1897,16 +2198,35 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
   }
 });
 
-function buildLocalFallbackTitle(raw: string, fallbackDefault: string): string {
-  const cleaned = String(raw || '')
+function buildLocalFallbackTitle(raw: string, fallbackDefault: string, uiLang: 'en' | 'tr' = 'en'): string {
+  let cleaned = String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^["'“”’.\s]+|["'“”’.\s]+$/g, '')
+    .replace(
+      /^(?:(?:hey|hi|hello|please|can you|could you|would you|help me|i want to|i need to|merhaba|selam|lütfen|bana)\s+)+/iu,
+      ''
+    )
+    .replace(/[?!.:;,]+$/g, '')
     .trim();
+  if (!cleaned) {
+    cleaned = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .replace(/^["'“”’.\s]+|["'“”’.\s]+$/g, '')
+      .trim();
+  }
   if (!cleaned) return fallbackDefault;
-  if (cleaned.length <= 36) return cleaned;
-  const sliced = cleaned.slice(0, 36);
+
+  // Locale-aware first-letter capitalization so sidebar titles always look crisp
+  const firstChar = cleaned.charAt(0);
+  const capitalized =
+    (uiLang === 'tr' ? firstChar.toLocaleUpperCase('tr-TR') : firstChar.toUpperCase()) +
+    cleaned.slice(1);
+
+  if (capitalized.length <= 40) return capitalized;
+  const sliced = capitalized.slice(0, 40);
   const lastSpace = sliced.lastIndexOf(' ');
-  return (lastSpace > 14 ? sliced.slice(0, lastSpace) : sliced).trim();
+  return (lastSpace > 16 ? sliced.slice(0, lastSpace) : sliced).replace(/[,:;-]+$/g, '').trim();
 }
 
 // Auto-title chat endpoint (zero-API instant local title generation to preserve API key quota)
@@ -1919,7 +2239,7 @@ app.post('/api/name-chat', titleRateLimit, (req: Request, res: Response) => {
       rawMessages.find((m: any) => m?.role !== 'assistant')?.content ??
       ''
   ).trim();
-  const localTitle = buildLocalFallbackTitle(resolvedUserMessage, fallbackDefault);
+  const localTitle = buildLocalFallbackTitle(resolvedUserMessage, fallbackDefault, uiLang);
   return res.json({ title: localTitle });
 });
 
@@ -3328,10 +3648,12 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
       contents.push({ role: 'user', parts: [{ text: rawTranscript }] });
     }
 
+    const voiceMemories = sanitizeIncomingModelMemories(req.body?.modelMemories);
     let voiceSystemInstruction = buildTrainedVoiceSystemPrompt(
       uiLang,
       req.body?.nowIso,
-      req.body?.timeZone
+      req.body?.timeZone,
+      voiceMemories
     );
 
     if (shouldQuickSearchForVoice(rawTranscript)) {
@@ -3654,12 +3976,19 @@ app.post('/api/os-agent', osAgentRateLimit, async (req: Request, res: Response) 
       emit,
       streamText: async ({ systemInstruction, prompt, onChunk }) => {
         const botStartedAt = Date.now();
+        const osMemoriesBlock = formatModelMemoriesBlock(
+          sanitizeIncomingModelMemories(req.body?.modelMemories),
+          uiLang
+        );
+        const enrichedSystemInstruction = osMemoriesBlock
+          ? `${systemInstruction}\n${osMemoriesBlock}`
+          : systemInstruction;
         const streamRes = await generateStreamWithFailover(
           {
             model: FAST_LITE_MODEL,
             contents: prompt,
             config: {
-              systemInstruction,
+              systemInstruction: enrichedSystemInstruction,
               maxOutputTokens: 6400,
             },
           },
@@ -3722,6 +4051,195 @@ app.post('/api/os-agent', osAgentRateLimit, async (req: Request, res: Response) 
     }
   }
 });
+
+// Admin Panel: Direct Model Mind Teaching Conversation (extracts & updates permanent memories)
+app.post('/api/admin/teach-model', teachModelRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  try {
+    const rawMessage =
+      typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
+    if (!rawMessage) {
+      return res.status(400).json({
+        error:
+          uiLang === 'en'
+            ? 'Please enter a message for the model.'
+            : 'Lütfen modele göndermek için bir mesaj yaz.',
+      });
+    }
+
+    if (getConfiguredApiKeys().length === 0) {
+      return res.status(503).json({
+        error:
+          uiLang === 'en'
+            ? 'The AI service is not configured right now.'
+            : 'Yapay zekâ servisi şu anda yapılandırılmamış.',
+      });
+    }
+
+    const rawExisting = Array.isArray(req.body?.existingMemories)
+      ? req.body.existingMemories.slice(0, 50)
+      : [];
+    const existingList = rawExisting
+      .map((item: any) => ({
+        id: typeof item?.id === 'string' ? item.id.slice(0, 64) : '',
+        text: typeof item?.text === 'string' ? item.text.trim().slice(0, 300) : '',
+        category: typeof item?.category === 'string' ? item.category : 'knowledge',
+      }))
+      .filter((item: { id: string; text: string }) => item.id && item.text);
+
+    const existingIdsSet = new Set(existingList.map((m: { id: string }) => m.id));
+    const existingBlock =
+      existingList.length > 0
+        ? existingList
+            .map((m: { id: string; text: string; category: string }) => `- [${m.id}] (${m.category}): ${m.text}`)
+            .join('\n')
+        : '(none yet)';
+
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-14) : [];
+    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+    for (const h of rawHistory) {
+      if (!h || typeof h !== 'object') continue;
+      const role: 'user' | 'model' =
+        h.role === 'assistant' || h.role === 'model' ? 'model' : 'user';
+      const text = typeof h.content === 'string' ? h.content.trim().slice(0, 1500) : '';
+      if (!text) continue;
+      if (contents.length === 0 && role === 'model') continue;
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === role) {
+        prev.parts.push({ text });
+      } else {
+        contents.push({ role, parts: [{ text }] });
+      }
+    }
+    const lastEntry = contents[contents.length - 1];
+    if (lastEntry && lastEntry.role === 'user') {
+      lastEntry.parts.push({ text: rawMessage });
+    } else {
+      contents.push({ role: 'user', parts: [{ text: rawMessage }] });
+    }
+
+    const teachSystemInstruction = `You are Longclaw's Core Mind talking directly with your administrator/creator inside the Longclaw Admin Control Panel.
+
+CURRENT ENGRAVED MEMORIES (with IDs):
+${existingBlock}
+
+YOUR DUAL ROLE:
+1. Converse naturally, warmly, and concisely with the administrator in the EXACT language of their latest message (Turkish if they wrote Turkish, English if English).
+2. Whenever the administrator teaches you ANY fact, creator/founder info (e.g. "senin yapımcın X", "your creator is X"), brand/product detail, permanent rule, persona trait, or knowledge they want you to remember ("aklına kazı", "bunu ekle", "unutma", "remember this", or declarative statements defining who made you / how you should behave):
+   - Extract each distinct fact/directive into \`addMemories\` as a crisp, self-contained permanent memory statement (max 240 chars, written in clear declarative form in the administrator's language).
+   - Pick the best \`category\` for each item:
+     - "identity": creator, founder, name, origin, company, version, who built Longclaw
+     - "rule": strict rules, always/never constraints, boundaries
+     - "behavior": tone, style, personality, response habits
+     - "knowledge": custom facts, links, products, announcements, dates, domain knowledge
+   - Do NOT duplicate facts that are already stored with the same meaning in CURRENT ENGRAVED MEMORIES.
+3. If the administrator asks to forget, delete, update, or replace an existing memory:
+   - Put the exact ID(s) from CURRENT ENGRAVED MEMORIES into \`removeMemoryIds\`.
+   - If updating/replacing, also put the new wording in \`addMemories\`.
+4. If the administrator is ONLY testing you or asking a question (e.g., "yapımcın kim?", "neleri hatırlıyorsun?"), answer accurately using CURRENT ENGRAVED MEMORIES and return empty arrays \`addMemories: []\` and \`removeMemoryIds: []\`.
+5. In \`reply\`, briefly confirm what you engraved into your permanent mind (or forgot) so the admin feels full confidence that it is saved across every Longclaw model.`;
+
+    const aiResponse = await generateContentWithFailover(
+      {
+        model: FAST_LITE_MODEL,
+        contents,
+        config: {
+          systemInstruction: teachSystemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              reply: {
+                type: Type.STRING,
+                description: 'Natural conversational reply confirming what was memorized or answering the admin.',
+              },
+              addMemories: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    text: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                  },
+                },
+                description: 'New permanent facts/directives to engrave into Longclaw mind.',
+              },
+              removeMemoryIds: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Exact IDs from CURRENT ENGRAVED MEMORIES to delete or replace.',
+              },
+            },
+          },
+        },
+      },
+      25_000,
+      undefined,
+      'chat'
+    );
+
+    const rawJson = (aiResponse.text || '{}').trim();
+    let parsed: {
+      reply?: unknown;
+      addMemories?: unknown;
+      removeMemoryIds?: unknown;
+    } = {};
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      const match = rawJson.match(/\{[\s\S]*\}/);
+      if (match) {
+        try {
+          parsed = JSON.parse(match[0]);
+        } catch {
+          parsed = { reply: rawJson };
+        }
+      } else {
+        parsed = { reply: rawJson };
+      }
+    }
+
+    const VALID_CATS = new Set(['identity', 'knowledge', 'behavior', 'rule']);
+    const addMemories = Array.isArray(parsed.addMemories)
+      ? parsed.addMemories
+          .map((item: any) => {
+            const text =
+              typeof item?.text === 'string'
+                ? item.text.trim().replace(/\s+/g, ' ').slice(0, 300)
+                : '';
+            const category =
+              typeof item?.category === 'string' && VALID_CATS.has(item.category)
+                ? item.category
+                : 'knowledge';
+            return text ? { text, category } : null;
+          })
+          .filter((x): x is { text: string; category: string } => Boolean(x))
+          .slice(0, 10)
+      : [];
+
+    const removeMemoryIds = Array.isArray(parsed.removeMemoryIds)
+      ? parsed.removeMemoryIds
+          .filter((id: unknown): id is string => typeof id === 'string' && existingIdsSet.has(id))
+          .slice(0, 20)
+      : [];
+
+    const reply =
+      typeof parsed.reply === 'string' && parsed.reply.trim()
+        ? parsed.reply.trim().slice(0, 2000)
+        : uiLang === 'en'
+          ? 'Got it — updated my permanent memory.'
+          : 'Anlaşıldı — kalıcı hafızamı güncelledim.';
+
+    return res.json({ reply, addMemories, removeMemoryIds });
+  } catch (err: any) {
+    console.error('Admin teach-model error:', sanitizeForLog(err));
+    const formatted = formatGeminiError(err, uiLang);
+    return res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+// GitHub Connector OAuth & REST API proxy routes
+registerGitHubRoutes(app, titleRateLimit);
 
 // JSON 404 fallback for unknown API routes (never return index.html for /api/*)
 app.use('/api', (_req: Request, res: Response) => {

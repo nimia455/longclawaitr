@@ -4,22 +4,18 @@ import {
   motion,
   useInView,
   useReducedMotion,
-  useScroll,
-  useSpring,
-  useTransform,
 } from 'motion/react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines } from 'lucide-react';
 import { LongclawLogo, ModelLogo } from './Icons';
 import type { ChatModelId } from '../lib/models';
 import type { Language } from '../lib/i18n';
+import heroAlpineLight from '../assets/images/hero_peak_massive_light_1795892666318.jpg';
+import heroAlpineDark from '../assets/images/hero_peak_massive_dark_1795892667014.jpg';
 import {
   EDITORIAL_EASE,
   EDITORIAL_VIEWPORT,
   LIQUID_MORPH,
-  LIQUID_SCROLL_SPRING,
   LIQUID_SPRING,
-  LIQUID_TAP,
-  useIsCoarsePointer,
 } from '../lib/motion';
 
 type MiniEyeShape = 'round' | 'oval' | 'square';
@@ -111,7 +107,7 @@ export function VoiceEyesMiniShowcase({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
       transition={{ duration: 0.52, delay: 0.12, ease: EDITORIAL_EASE }}
-      className="relative rounded-[24px] bg-[var(--card)] border border-[var(--bd)] p-6 sm:p-7 flex flex-col justify-between gap-6 overflow-hidden transition-colors duration-300 hover:border-[var(--tx)]/24"
+      className="relative rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)] p-6 sm:p-7 flex flex-col justify-between gap-6 overflow-hidden transition-colors duration-200 hover:border-[var(--tx)]/20"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1.5">
@@ -126,14 +122,14 @@ export function VoiceEyesMiniShowcase({
           type="button"
           onClick={onTryVoice}
           aria-label={isTr ? 'Sesli sohbeti dene' : 'Try voice chat'}
-          className="w-9 h-9 rounded-full border border-[var(--bd)] bg-[var(--surf)]/75 hover:bg-[var(--ac)] hover:text-[var(--on)] hover:border-transparent text-[var(--tx)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          className="w-8.5 h-8.5 rounded-xl border border-[var(--bd)] bg-[var(--surf)]/75 hover:bg-[var(--ac)] hover:text-[var(--on)] hover:border-transparent text-[var(--tx)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
         >
           <AudioLines className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Sculptural Mini Eye Stage (pure pupil-less geometry, tap to smile) */}
-      <div className="rounded-2xl bg-[var(--surf)]/60 border border-[var(--bd)]/75 py-7 px-4 flex flex-col items-center justify-center gap-5">
+      {/* Sculptural Mini Eye Stage (flush warm surface, zero nested border clutter) */}
+      <div className="rounded-xl bg-[var(--surf)]/70 py-7 px-4 flex flex-col items-center justify-center gap-5">
         <button
           type="button"
           onClick={triggerPlayfulSmile}
@@ -182,7 +178,7 @@ export function VoiceEyesMiniShowcase({
         <div
           role="tablist"
           aria-label={isTr ? 'Göz şekli seç' : 'Choose eye shape'}
-          className="inline-flex items-center p-1 rounded-full bg-[var(--card)] border border-[var(--bd)]/80"
+          className="inline-flex items-center p-0.5 rounded-lg bg-[var(--card)] border border-[var(--bd)]"
         >
           {options.map((opt) => {
             const active = shape === opt.id;
@@ -193,7 +189,7 @@ export function VoiceEyesMiniShowcase({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setShape(opt.id)}
-                className={`relative px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`relative px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   active ? 'text-[var(--on)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
                 }`}
               >
@@ -201,7 +197,7 @@ export function VoiceEyesMiniShowcase({
                   <motion.span
                     layoutId="landing-mini-eye-shape"
                     transition={LIQUID_MORPH}
-                    className="absolute inset-0 rounded-full bg-[var(--ac)]"
+                    className="absolute inset-0 rounded-md bg-[var(--ac)]"
                     aria-hidden="true"
                   />
                 )}
@@ -220,6 +216,7 @@ const MODEL_QUALITATIVE_PROFILES: Record<
   { speed: number; depth: number; creativity: number }
 > = {
   'longclaw-auto': { speed: 95, depth: 96, creativity: 94 },
+  'longclaw-ultracode-1.1': { speed: 89, depth: 100, creativity: 100 },
   'longclaw-ultracode-1': { speed: 84, depth: 99, creativity: 99 },
   'longclaw-clawing-1.2-ultra': { speed: 64, depth: 98, creativity: 96 },
   'longclaw-clawing-1.2-pro': { speed: 84, depth: 88, creativity: 90 },
@@ -254,24 +251,15 @@ export function ModelFamilyLedger({
 }) {
   const prefersReducedMotion = useReducedMotion();
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const dossierRef = useRef<HTMLDivElement | null>(null);
   const active = models[selectedIdx] || models[0];
   const isTr = lang === 'tr';
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const el = dossierRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
 
   const activeProfile = active
     ? MODEL_QUALITATIVE_PROFILES[active.id] || { speed: 80, depth: 80, creativity: 80 }
     : { speed: 80, depth: 80, creativity: 80 };
 
-  const isUltraCode = active?.id === 'longclaw-ultracode-1';
+  const isUltraCode =
+    active?.id === 'longclaw-ultracode-1.1' || active?.id === 'longclaw-ultracode-1';
   const profileAxes = [
     { label: isTr ? 'Yanıt hızı' : 'Response speed', value: activeProfile.speed },
     {
@@ -316,19 +304,19 @@ export function ModelFamilyLedger({
                 <motion.span
                   layoutId="landing-model-ledger-active"
                   transition={LIQUID_MORPH}
-                  className="absolute inset-0 rounded-2xl bg-[var(--card)] border border-[var(--bd)]"
+                  className="absolute inset-0 rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)]"
                   aria-hidden="true"
                 />
               )}
               <div className="relative z-10 flex items-center gap-3.5 min-w-0">
                 <span
-                  className={`text-xs font-mono font-medium tabular-nums w-5 shrink-0 transition-colors ${
+                  className={`text-xs font-semibold tabular-nums w-5 shrink-0 transition-colors ${
                     isSelected ? 'text-[var(--editorial-accent)]' : 'text-[var(--mut)]'
                   }`}
                 >
                   0{idx + 1}
                 </span>
-                <div className="w-9 h-9 rounded-xl bg-[var(--surf)] border border-[var(--bd)]/80 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[var(--surf)] flex items-center justify-center shrink-0">
                   <ModelLogo modelId={m.id} className="w-4 h-4 shrink-0" />
                 </div>
                 <div className="min-w-0">
@@ -352,9 +340,7 @@ export function ModelFamilyLedger({
 
       {/* Right: Spacious Model Specification Dossier */}
       <div
-        ref={dossierRef}
-        onPointerMove={handlePointerMove}
-        className="spotlight-card lg:col-span-7 relative rounded-[24px] bg-[var(--card)] border border-[var(--bd)] p-7 sm:p-10 flex flex-col justify-between gap-8 overflow-hidden"
+        className="lg:col-span-7 relative rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)] p-7 sm:p-10 flex flex-col justify-between gap-8 overflow-hidden"
       >
         <AnimatePresence mode="wait">
           {active && (
@@ -406,7 +392,7 @@ export function ModelFamilyLedger({
                   <div key={axis.label} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-[var(--tx)]/85">{axis.label}</span>
-                      <span className="font-mono text-[11px] tabular-nums text-[var(--mut)]">
+                      <span className="text-[11.5px] font-medium tabular-nums text-[var(--mut)]">
                         {axis.value}
                       </span>
                     </div>
@@ -455,7 +441,7 @@ function renderSlashHighlight(text: string) {
   return (
     <>
       “
-      <span className="font-mono text-[14px] font-semibold text-[var(--editorial-accent)] mr-1">
+      <span className="text-[14px] font-semibold text-[var(--editorial-accent)] mr-1">
         {match[1]}
       </span>
       <span>{match[2]}”</span>
@@ -521,7 +507,7 @@ export function InteractiveDayChapters({
                 />
               )}
               <div className="relative z-10 space-y-1">
-                <span className="block text-xs font-mono tabular-nums text-[var(--editorial-accent)] font-medium">
+                <span className="block text-xs tabular-nums text-[var(--editorial-accent)] font-semibold">
                   {item.time}
                 </span>
                 <p className="text-sm font-semibold tracking-tight text-[var(--tx)] leading-snug line-clamp-1">
@@ -534,7 +520,7 @@ export function InteractiveDayChapters({
       </div>
 
       {/* Focused Editorial Dialogue Stage */}
-      <div className="rounded-[24px] bg-[var(--card)] border border-[var(--bd)] p-6 sm:p-10">
+      <div className="rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh-card)] p-6 sm:p-10">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeIdx}
@@ -545,28 +531,28 @@ export function InteractiveDayChapters({
             className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start"
           >
             <div className="lg:col-span-4 space-y-2">
-              <div className="flex items-center gap-2 text-xs text-[var(--mut)] font-mono tabular-nums font-medium">
+              <div className="flex items-center gap-2 text-xs text-[var(--mut)] tabular-nums font-medium">
                 <span className="text-[var(--editorial-accent)] font-semibold">{current.time}</span>
                 <span aria-hidden="true">·</span>
                 <span>
                   0{activeIdx + 1} / 0{items.length}
                 </span>
               </div>
-              <h3 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--tx)] text-balance">
+              <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.02em] text-[var(--tx)] text-balance">
                 {current.title}
               </h3>
             </div>
 
             <div className="lg:col-span-8 space-y-4">
-              <div className="rounded-2xl bg-[var(--surf)]/75 border border-[var(--bd)]/75 px-5 py-4">
+              <div className="rounded-xl bg-[var(--surf)]/80 px-5 py-4">
                 <p className="text-[15px] sm:text-base font-medium text-[var(--tx)] leading-relaxed">
                   {renderSlashHighlight(current.prompt)}
                 </p>
               </div>
 
               <div className="flex items-start gap-3.5 px-1">
-                <div className="w-7 h-7 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center shrink-0 mt-0.5">
-                  <LongclawLogo className="w-4 h-4 text-[var(--tx)]" />
+                <div className="w-7 h-7 rounded-xl bg-[var(--surf)] flex items-center justify-center shrink-0 mt-0.5">
+                  <LongclawLogo className="w-3.5 h-3.5 text-[var(--tx)]" />
                 </div>
                 <p className="text-[15px] text-[var(--mut)] leading-[1.78] whitespace-pre-line">
                   {current.answer}
@@ -577,13 +563,13 @@ export function InteractiveDayChapters({
         </AnimatePresence>
 
         {/* Quiet Step Controls */}
-        <div className="mt-8 pt-5 border-t border-[var(--bd)]/75 flex items-center justify-between gap-4">
+        <div className="mt-8 pt-5 border-t border-[var(--bd)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-1.5" aria-hidden="true">
             {items.map((_, i) => (
               <span
                 key={i}
                 className={`h-1 rounded-full transition-all duration-300 ${
-                  i === activeIdx ? 'w-7 bg-[var(--ac)]' : 'w-2 bg-[var(--bd)]'
+                  i === activeIdx ? 'w-7 bg-[var(--editorial-accent)]' : 'w-2 bg-[var(--bd)]'
                 }`}
               />
             ))}
@@ -594,7 +580,7 @@ export function InteractiveDayChapters({
               type="button"
               onClick={stepPrev}
               aria-label={isTr ? 'Önceki adım' : 'Previous moment'}
-              className="w-9 h-9 rounded-full border border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8.5 h-8.5 rounded-lg border border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -602,7 +588,7 @@ export function InteractiveDayChapters({
               type="button"
               onClick={stepNext}
               aria-label={isTr ? 'Sonraki adım' : 'Next moment'}
-              className="w-9 h-9 rounded-full border border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8.5 h-8.5 rounded-lg border border-[var(--bd)] bg-[var(--bg)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
@@ -614,8 +600,8 @@ export function InteractiveDayChapters({
 }
 
 /**
- * Photo-Free Architectural Horizon Closing Band
- * Scroll-driven concentric astrolabe rings and serene contour horizon matching Light & Dark themes.
+ * Editorial Closing Band
+ * Calm, authoritative closing statement with crisp 1px architectural framing (zero decorative SVG gimmicks).
  */
 export function HorizonClosingBand({
   title,
@@ -631,135 +617,52 @@ export function HorizonClosingBand({
   onStart: () => void;
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const isCoarsePointer = useIsCoarsePointer();
-  const disableScrollMotion = Boolean(prefersReducedMotion) || isCoarsePointer;
-  const bandRef = useRef<HTMLDivElement | null>(null);
-  const { scrollYProgress } = useScroll({
-    target: bandRef,
-    offset: ['start end', 'end start'],
-  });
-  const rawRot = useTransform(scrollYProgress, [0, 1], disableScrollMotion ? [0, 0] : [-18, 22]);
-  const smoothRot = useSpring(rawRot, LIQUID_SCROLL_SPRING);
-  const rawCounterRot = useTransform(
-    scrollYProgress,
-    [0, 1],
-    disableScrollMotion ? [0, 0] : [16, -20]
-  );
-  const smoothCounterRot = useSpring(rawCounterRot, LIQUID_SCROLL_SPRING);
   const isDark = theme === 'dark';
 
   return (
     <motion.div
-      ref={bandRef}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
-      transition={{ duration: 0.56, ease: EDITORIAL_EASE }}
-      className="relative mt-20 rounded-[28px] border border-[var(--bd)] bg-[var(--card)] overflow-hidden"
+      transition={{ duration: 0.48, ease: EDITORIAL_EASE }}
+      className="relative mt-20 rounded-[24px] border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)] px-6 sm:px-12 py-14 sm:py-18 overflow-hidden"
     >
-      {/* Tonal Atmospheric Horizon Wash */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: isDark
-            ? 'radial-gradient(75% 85% at 50% 0%, rgba(255, 255, 255, 0.08) 0%, rgba(0, 0, 0, 0) 74%)'
-            : 'radial-gradient(75% 85% at 50% 0%, rgba(0, 0, 0, 0.05) 0%, rgba(255, 255, 255, 0) 74%)',
-        }}
-      />
-
-      {/* Subtle Architectural Dot Field */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.22] dark:opacity-[0.14]"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 1px 1px, var(--bd) 1px, transparent 0)',
-          backgroundSize: '28px 28px',
-        }}
-      />
-
-      {/* Scroll-Driven Geometric Astrolabe & Contour Horizon */}
-      <svg
-        viewBox="0 0 900 320"
-        preserveAspectRatio="xMidYMid slice"
-        className="pointer-events-none absolute inset-0 w-full h-full"
-        aria-hidden="true"
-      >
-        <motion.g style={{ transformOrigin: '450px 160px', rotate: smoothRot }}>
-          <circle
-            cx="450"
-            cy="160"
-            r="118"
-            fill="none"
-            stroke="var(--tx)"
-            strokeOpacity={isDark ? 0.16 : 0.13}
-            strokeWidth="1"
-            strokeDasharray="4 8"
-          />
-          <circle
-            cx="450"
-            cy="160"
-            r="210"
-            fill="none"
-            stroke="var(--tx)"
-            strokeOpacity={isDark ? 0.09 : 0.08}
-            strokeWidth="0.9"
-          />
-        </motion.g>
-
-        <motion.g style={{ transformOrigin: '450px 160px', rotate: smoothCounterRot }}>
-          <circle
-            cx="450"
-            cy="160"
-            r="164"
-            fill="none"
-            stroke="var(--ac)"
-            strokeOpacity={isDark ? 0.24 : 0.18}
-            strokeWidth="1.1"
-            strokeDasharray="10 12"
-          />
-        </motion.g>
-
-        {/* Quiet Horizon Contour Sweep */}
-        <path
-          d="M-20 264 C 210 218, 360 286, 560 242 C 710 208, 810 256, 920 226"
-          fill="none"
-          stroke="var(--bd)"
-          strokeWidth="1.1"
+      <div className="pointer-events-none absolute inset-0 select-none" aria-hidden="true">
+        <img
+          src={isDark ? heroAlpineDark : heroAlpineLight}
+          alt=""
+          className={`w-full h-full object-cover object-center transition-opacity duration-500 ${
+            isDark ? 'opacity-35' : 'opacity-25'
+          }`}
         />
-        <path
-          d="M-20 286 C 240 246, 410 302, 620 264 C 760 238, 830 274, 920 250"
-          fill="none"
-          stroke="var(--ac)"
-          strokeOpacity={isDark ? 0.18 : 0.14}
-          strokeWidth="1"
-          strokeDasharray="3 7"
+        <div
+          className="absolute inset-0"
+          style={{
+            background: isDark
+              ? 'radial-gradient(65% 65% at 50% 50%, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.56) 100%)'
+              : 'radial-gradient(65% 65% at 50% 50%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.62) 100%)',
+          }}
         />
-      </svg>
-
-      <div className="relative z-10 px-6 sm:px-12 py-16 sm:py-22 text-center max-w-2xl mx-auto">
-        <div className="inline-flex items-center justify-center mb-5">
-          <LongclawLogo className="w-9 h-9 text-[var(--tx)]" />
+      </div>
+      <div className="relative z-10 max-w-2xl mx-auto text-center">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[var(--card)]/90 border border-[var(--bd)] mb-5">
+          <LongclawLogo className="w-6 h-6 text-[var(--tx)]" />
         </div>
-        <h3 className="font-display text-2xl sm:text-4xl font-medium tracking-[-0.025em] text-[var(--tx)] text-balance">
+        <h3 className="font-display text-2xl sm:text-4xl font-normal tracking-[-0.028em] text-[var(--tx)] text-balance">
           {title}
         </h3>
         <p className="mt-3.5 text-[15px] sm:text-base text-[var(--mut)] leading-relaxed max-w-lg mx-auto">
           {subtitle}
         </p>
         <div className="mt-8 flex justify-center">
-          <motion.button
+          <button
             type="button"
             onClick={onStart}
-            whileHover={prefersReducedMotion ? undefined : { y: -1.5, scale: 1.01 }}
-            whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-            transition={LIQUID_TAP}
-            className="group inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[var(--ac)] text-[var(--on)] hover:opacity-92 font-medium text-sm cursor-pointer whitespace-nowrap"
+            className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl font-medium text-sm cursor-pointer whitespace-nowrap"
           >
             <span>{ctaLabel}</span>
-            <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
-          </motion.button>
+            <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+          </button>
         </div>
       </div>
     </motion.div>

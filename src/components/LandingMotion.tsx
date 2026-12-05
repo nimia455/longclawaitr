@@ -127,24 +127,14 @@ export function ParallaxShowcaseCard({
   );
   const imageY = useSpring(rawImageY, LIQUID_SCROLL_SPRING);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
-
   return (
     <motion.article
       ref={cardRef}
-      onPointerMove={handlePointerMove}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 24, scale: 0.985 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
       transition={{ duration: 0.56, delay, ease: EDITORIAL_EASE }}
-      className="spotlight-card surface-3d group relative rounded-3xl overflow-hidden flex flex-col transition-colors duration-300 hover:border-[var(--tx)]/20"
+      className="surface-3d group relative rounded-2xl overflow-hidden flex flex-col transition-colors duration-200 hover:border-[var(--tx)]/20"
     >
       <div className="relative aspect-[16/10] bg-[var(--surf)] overflow-hidden">
         <motion.div
@@ -215,40 +205,20 @@ export function SpotlightModelCard({
   index: number;
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const cardRef = useRef<HTMLDivElement | null>(null);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
 
   return (
     <motion.div
-      ref={cardRef}
-      onPointerMove={handlePointerMove}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.975 }}
-      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={prefersReducedMotion ? undefined : { y: -3 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+      whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
       transition={{
         opacity: { duration: 0.42, delay: index * 0.055, ease: EDITORIAL_EASE },
         y: { duration: 0.46, delay: index * 0.055, ease: EDITORIAL_EASE },
-        scale: { duration: 0.46, delay: index * 0.055, ease: EDITORIAL_EASE },
       }}
-      className="spotlight-card surface-3d group relative rounded-2xl hover:border-[var(--tx)]/22 p-5 sm:p-6 space-y-2.5 overflow-hidden transition-colors duration-200"
+      className="surface-3d group relative rounded-2xl hover:border-[var(--tx)]/22 p-5 sm:p-6 space-y-2.5 overflow-hidden transition-colors duration-200"
     >
-      {/* Crisp top hairline accent sweep on hover */}
-      <span
-        className="pointer-events-none absolute inset-x-5 top-0 h-[1.5px] bg-[var(--editorial-accent)]/70 origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out"
-        aria-hidden="true"
-      />
-
       <div className="relative z-10 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-[var(--surf)]/85 border border-[var(--bd)]/80 flex items-center justify-center shrink-0 transition-transform duration-300 ease-out group-hover:scale-105 group-hover:-rotate-6">
+        <div className="w-9 h-9 rounded-xl bg-[var(--surf)]/85 border border-[var(--bd)]/80 flex items-center justify-center shrink-0">
           <ModelLogo modelId={modelId} className="w-5 h-5 shrink-0" />
         </div>
         <div className="min-w-0">
@@ -275,7 +245,7 @@ function renderSlashHighlight(text: string) {
   return (
     <>
       “
-      <span className="font-mono text-[13.5px] font-semibold text-[var(--editorial-accent)] mr-1">
+      <span className="text-[13.5px] font-semibold text-[var(--editorial-accent)] mr-1">
         {match[1]}
       </span>
       <span>{match[2]}”</span>
@@ -356,7 +326,7 @@ export function ScrollTimeline({
               transition={{ duration: 0.46, delay: 0.05, ease: EDITORIAL_EASE }}
               className="md:col-span-4 space-y-1.5"
             >
-              <span className="block font-mono text-xs tabular-nums text-[var(--editorial-accent)] font-medium">
+              <span className="block text-xs tabular-nums text-[var(--editorial-accent)] font-medium">
                 {item.time}
               </span>
               <h3 className="font-soft text-lg font-semibold text-[var(--tx)] tracking-tight">
@@ -444,86 +414,25 @@ export function ScrollMotifClosingCta({
   onClick: () => void;
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const { scrollYProgress } = useScroll({
-    target: stageRef,
-    offset: ['start end', 'end start'],
-  });
-  const rawRotate = useTransform(
-    scrollYProgress,
-    [0, 1],
-    prefersReducedMotion ? [0, 0] : [-18, 22]
-  );
-  const smoothRotate = useSpring(rawRotate, LIQUID_SCROLL_SPRING);
-  const rawCounterRotate = useTransform(
-    scrollYProgress,
-    [0, 1],
-    prefersReducedMotion ? [0, 0] : [16, -20]
-  );
-  const smoothCounterRotate = useSpring(rawCounterRotate, LIQUID_SCROLL_SPRING);
 
   return (
     <motion.div
-      ref={stageRef}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
-      transition={{ duration: 0.52, ease: EDITORIAL_EASE }}
-      className="relative mt-16 py-12 px-6 rounded-[28px] border border-[var(--bd)]/80 bg-[var(--card)]/75 overflow-hidden text-center"
+      transition={{ duration: 0.45, ease: EDITORIAL_EASE }}
+      className="relative mt-16 py-10 px-6 rounded-2xl border border-[var(--bd)] bg-[var(--surf)] text-center"
     >
-      {/* Subtle architectural concentric ring geometry driven by scroll */}
-      <svg
-        viewBox="0 0 600 180"
-        className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-[0.14] dark:opacity-[0.18]"
-        aria-hidden="true"
-      >
-        <motion.g
-          style={{
-            transformOrigin: '260px 90px',
-            rotate: smoothRotate,
-          }}
-        >
-          <circle
-            cx="260"
-            cy="90"
-            r="68"
-            fill="none"
-            stroke="var(--tx)"
-            strokeWidth="1"
-            strokeDasharray="4 6"
-          />
-          <circle cx="260" cy="90" r="102" fill="none" stroke="var(--tx)" strokeWidth="0.75" />
-        </motion.g>
-        <motion.g
-          style={{
-            transformOrigin: '340px 90px',
-            rotate: smoothCounterRotate,
-          }}
-        >
-          <circle
-            cx="340"
-            cy="90"
-            r="68"
-            fill="none"
-            stroke="var(--editorial-accent)"
-            strokeWidth="1"
-            strokeDasharray="4 6"
-          />
-          <circle cx="340" cy="90" r="102" fill="none" stroke="var(--tx)" strokeWidth="0.75" />
-        </motion.g>
-      </svg>
-
       <div className="relative z-10 flex justify-center">
         <motion.button
           type="button"
           onClick={onClick}
-          whileHover={prefersReducedMotion ? undefined : { y: -2, scale: 1.015 }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.975 }}
+          whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
           transition={LIQUID_TAP}
-          className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full font-medium text-sm cursor-pointer whitespace-nowrap"
+          className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-medium text-sm cursor-pointer whitespace-nowrap"
         >
           <span>{label}</span>
-          <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-1" />
+          <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
         </motion.button>
       </div>
     </motion.div>

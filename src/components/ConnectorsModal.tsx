@@ -18,6 +18,13 @@ import {
   CheckCircle2,
   Circle,
   ExternalLink,
+  GitBranch,
+  GitPullRequest,
+  Lock,
+  Star,
+  BookOpen,
+  KeyRound,
+  Copy,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -27,6 +34,7 @@ import {
   MODAL_SHEET_EXIT,
 } from '../lib/motion';
 import {
+  GitHubIcon,
   GmailIcon,
   GoogleCalendarIcon,
   GoogleDocsIcon,
@@ -34,6 +42,23 @@ import {
   GoogleIcon,
   GoogleTasksIcon,
 } from './Icons';
+import {
+  CreateGitHubIssuePayload,
+  GitHubIssueItem,
+  GitHubPullItem,
+  GitHubRepoItem,
+  GitHubUserProfile,
+  connectGitHubOAuth,
+  connectGitHubWithToken,
+  createGitHubIssue,
+  disconnectGitHub,
+  getGitHubOAuthConfig,
+  getGitHubReadme,
+  listGitHubIssues,
+  listGitHubPulls,
+  listGitHubRepos,
+} from '../lib/github';
+import { copyTextReliable } from '../lib/clipboard';
 import {
   GmailDraftPayload,
   GmailMessageSummary,
@@ -74,7 +99,8 @@ export type PendingWorkspaceMutation =
   | { type: 'gmail_draft'; payload: GmailDraftPayload }
   | { type: 'calendar_create'; payload: CreateCalendarEventPayload }
   | { type: 'task_create'; payload: CreateGoogleTaskPayload }
-  | { type: 'task_toggle'; task: GoogleTaskItem; nextCompleted: boolean };
+  | { type: 'task_toggle'; task: GoogleTaskItem; nextCompleted: boolean }
+  | { type: 'github_issue_create'; payload: CreateGitHubIssuePayload };
 
 interface GmailConfirmActionDialogProps {
   action: PendingGmailAction | null;
@@ -180,6 +206,16 @@ export function WorkspaceConfirmMutationDialog({
           confirmLabel: isTr ? 'Onayla ve Güncelle' : 'Confirm & Update',
           busyLabel: isTr ? 'Güncelleniyor...' : 'Updating...',
         };
+      case 'github_issue_create':
+        return {
+          icon: <GitHubIcon className="w-6 h-6 shrink-0 mt-0.5 text-[var(--tx)]" />,
+          title: isTr ? 'Bu GitHub issue kaydı oluşturulsun mu?' : 'Create this GitHub issue?',
+          desc: isTr
+            ? `Onayladığında ${action.payload.owner}/${action.payload.repo} deposunda yeni bir issue açılacaktır.`
+            : `Once confirmed, a new issue will be opened in ${action.payload.owner}/${action.payload.repo}.`,
+          confirmLabel: isTr ? 'Onayla ve Oluştur' : 'Confirm & Create',
+          busyLabel: isTr ? 'Oluşturuluyor...' : 'Creating...',
+        };
     }
   };
 
@@ -205,13 +241,13 @@ export function WorkspaceConfirmMutationDialog({
             exit={{ opacity: 0, scale: 0.985, y: 8, transition: MODAL_SHEET_EXIT }}
             role="alertdialog"
             aria-modal="true"
-            className="surface-3d-elevated w-full max-w-[460px] max-h-[88dvh] overflow-y-auto text-[var(--tx)] rounded-3xl p-5 sm:p-6 space-y-4"
+            className="surface-3d-elevated w-full max-w-[460px] max-h-[88dvh] overflow-y-auto text-[var(--tx)] rounded-2xl p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
               {meta.icon}
               <div className="flex-1 min-w-0">
-                <h4 className="font-display text-lg font-semibold leading-snug">
+                <h4 className="font-display text-lg font-normal leading-snug">
                   {meta.title}
                 </h4>
                 <p className="text-xs text-[var(--mut)] mt-1 leading-relaxed">{meta.desc}</p>
@@ -285,6 +321,22 @@ export function WorkspaceConfirmMutationDialog({
               {action.type === 'task_toggle' && (
                 <p className="text-[14px] font-semibold text-[var(--tx)]">{action.task.title}</p>
               )}
+
+              {action.type === 'github_issue_create' && (
+                <>
+                  <p className="text-[11px] font-medium text-[var(--mut)]">
+                    {action.payload.owner}/{action.payload.repo}
+                  </p>
+                  <p className="text-[14px] font-semibold text-[var(--tx)]">
+                    {action.payload.title}
+                  </p>
+                  {action.payload.body && (
+                    <p className="text-[var(--tx)]/85 whitespace-pre-wrap pt-1 max-h-40 overflow-y-auto">
+                      {action.payload.body}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -325,10 +377,14 @@ interface ConnectorsModalProps {
   lang: Language;
   workspaceConnected: boolean;
   workspaceEmail: string | null;
+  githubConnected: boolean;
+  githubUser: GitHubUserProfile | null;
   connectorToggles: WorkspaceConnectorToggles;
   onToggleConnector: (id: ConnectorId, enabled: boolean) => void;
   onWorkspaceConnected: (email: string) => void;
   onWorkspaceDisconnected: () => void;
+  onGitHubConnected: (user: GitHubUserProfile) => void;
+  onGitHubDisconnected: () => void;
   onAttachContextToChat: (formattedSnippet: string) => void;
   onClose: () => void;
 }
@@ -388,10 +444,14 @@ export function ConnectorsModal({
   lang,
   workspaceConnected,
   workspaceEmail,
+  githubConnected,
+  githubUser,
   connectorToggles,
   onToggleConnector,
   onWorkspaceConnected,
   onWorkspaceDisconnected,
+  onGitHubConnected,
+  onGitHubDisconnected,
   onAttachContextToChat,
   onClose,
 }: ConnectorsModalProps) {
@@ -446,7 +506,28 @@ export function ConnectorsModal({
   const [newTaskDue, setNewTaskDue] = useState('');
   const [newTaskNotes, setNewTaskNotes] = useState('');
 
-  // Mandatory explicit confirmation state for ALL mutating Workspace API calls
+  // GitHub state
+  const [githubOAuthConfig, setGitHubOAuthConfig] = useState<{
+    oauthConfigured: boolean;
+    callbackUrl: string;
+  } | null>(null);
+  const [githubConnecting, setGitHubConnecting] = useState(false);
+  const [githubPatInput, setGitHubPatInput] = useState('');
+  const [showGitHubPatForm, setShowGitHubPatForm] = useState(false);
+  const [copiedCallbackUrl, setCopiedCallbackUrl] = useState(false);
+  const [githubQuery, setGitHubQuery] = useState('');
+  const [githubRepos, setGitHubRepos] = useState<GitHubRepoItem[]>([]);
+  const [loadingGitHubRepos, setLoadingGitHubRepos] = useState(false);
+  const [selectedRepoFullName, setSelectedRepoFullName] = useState<string | null>(null);
+  const [repoSubTab, setRepoSubTab] = useState<'readme' | 'issues' | 'pulls'>('issues');
+  const [repoIssues, setRepoIssues] = useState<Record<string, GitHubIssueItem[]>>({});
+  const [repoPulls, setRepoPulls] = useState<Record<string, GitHubPullItem[]>>({});
+  const [repoReadmes, setRepoReadmes] = useState<Record<string, string>>({});
+  const [loadingRepoDetail, setLoadingRepoDetail] = useState(false);
+  const [newIssueTitle, setNewIssueTitle] = useState('');
+  const [newIssueBody, setNewIssueBody] = useState('');
+
+  // Mandatory explicit confirmation state for ALL mutating Workspace & GitHub API calls
   const [pendingMutation, setPendingMutation] = useState<PendingWorkspaceMutation | null>(null);
   const [executingMutation, setExecutingMutation] = useState(false);
 
@@ -559,8 +640,84 @@ export function ConnectorsModal({
     }
   }, [workspaceConnected, handleSessionError]);
 
+  const handleGitHubError = useCallback(
+    (err: any) => {
+      if (err?.code === 'GITHUB_TOKEN_EXPIRED' || err?.code === 'GITHUB_AUTH_REQUIRED') {
+        onGitHubDisconnected();
+        setErrorMsg(
+          isTr
+            ? 'GitHub oturumunun süresi doldu. Lütfen tekrar bağlan.'
+            : 'Your GitHub session expired. Please reconnect.'
+        );
+      } else {
+        setErrorMsg(err?.message || (isTr ? 'GitHub bağlantısı başarısız.' : 'GitHub request failed.'));
+      }
+    },
+    [onGitHubDisconnected, isTr]
+  );
+
+  const loadGitHubRepos = useCallback(
+    async (qOverride?: string) => {
+      if (!githubConnected) return;
+      setLoadingGitHubRepos(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : githubQuery;
+        const repos = await listGitHubRepos({ query: q, perPage: 30 });
+        setGitHubRepos(repos);
+      } catch (err) {
+        handleGitHubError(err);
+      } finally {
+        setLoadingGitHubRepos(false);
+      }
+    },
+    [githubConnected, githubQuery, handleGitHubError]
+  );
+
+  const loadRepoDetail = useCallback(
+    async (repo: GitHubRepoItem, tab: 'readme' | 'issues' | 'pulls') => {
+      if (!githubConnected) return;
+      const key = repo.fullName;
+      setLoadingRepoDetail(true);
+      setErrorMsg(null);
+      try {
+        if (tab === 'issues') {
+          const list = await listGitHubIssues(repo.owner, repo.name);
+          setRepoIssues((prev) => ({ ...prev, [key]: list }));
+        } else if (tab === 'pulls') {
+          const list = await listGitHubPulls(repo.owner, repo.name);
+          setRepoPulls((prev) => ({ ...prev, [key]: list }));
+        } else {
+          const rd = await getGitHubReadme(repo.owner, repo.name);
+          setRepoReadmes((prev) => ({ ...prev, [key]: rd.content }));
+        }
+      } catch (err) {
+        handleGitHubError(err);
+      } finally {
+        setLoadingRepoDetail(false);
+      }
+    },
+    [githubConnected, handleGitHubError]
+  );
+
   useEffect(() => {
-    if (!isOpen || !workspaceConnected) return;
+    if (!isOpen) return;
+    if (activeConnector === 'github') {
+      setStatusMsg(null);
+      setErrorMsg(null);
+      if (!githubConnected) {
+        getGitHubOAuthConfig()
+          .then((cfg) => {
+            setGitHubOAuthConfig(cfg);
+            if (!cfg.oauthConfigured) setShowGitHubPatForm(true);
+          })
+          .catch(() => {});
+      } else {
+        void loadGitHubRepos();
+      }
+      return;
+    }
+    if (!workspaceConnected) return;
     setStatusMsg(null);
     setErrorMsg(null);
     if (activeConnector === 'gmail' && gmailSubTab === 'inbox') {
@@ -574,7 +731,7 @@ export function ConnectorsModal({
     } else if (activeConnector === 'tasks') {
       void loadTasks();
     }
-  }, [isOpen, workspaceConnected, activeConnector, gmailSubTab, calendarSubTab]);
+  }, [isOpen, workspaceConnected, githubConnected, activeConnector, gmailSubTab, calendarSubTab]);
 
   const handleConnect = async () => {
     setErrorMsg(null);
@@ -603,6 +760,63 @@ export function ConnectorsModal({
     setErrorMsg(null);
     setStatusMsg(null);
     onWorkspaceDisconnected();
+  };
+
+  const handleConnectGitHubOAuth = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setGitHubConnecting(true);
+    try {
+      const { user } = await connectGitHubOAuth();
+      onGitHubConnected(user);
+      setStatusMsg(
+        isTr ? `GitHub (@${user.login}) bağlandı.` : `Connected to GitHub as @${user.login}.`
+      );
+    } catch (err: any) {
+      if (err?.code !== 'github/popup-closed-by-user') {
+        setErrorMsg(err?.message || (isTr ? 'GitHub bağlantısı başarısız.' : 'GitHub sign-in failed.'));
+        if (err?.code === 'GITHUB_OAUTH_NOT_CONFIGURED') {
+          setShowGitHubPatForm(true);
+        }
+      }
+    } finally {
+      setGitHubConnecting(false);
+    }
+  };
+
+  const handleConnectGitHubPat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = githubPatInput.trim();
+    if (!cleaned) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setGitHubConnecting(true);
+    try {
+      const { user } = await connectGitHubWithToken(cleaned);
+      setGitHubPatInput('');
+      onGitHubConnected(user);
+      setStatusMsg(
+        isTr ? `GitHub (@${user.login}) bağlandı.` : `Connected to GitHub as @${user.login}.`
+      );
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || (isTr ? 'GitHub token doğrulanamadı.' : 'Could not verify GitHub token.')
+      );
+    } finally {
+      setGitHubConnecting(false);
+    }
+  };
+
+  const handleDisconnectGitHub = async () => {
+    await disconnectGitHub();
+    setGitHubRepos([]);
+    setSelectedRepoFullName(null);
+    setRepoIssues({});
+    setRepoPulls({});
+    setRepoReadmes({});
+    setErrorMsg(null);
+    setStatusMsg(null);
+    onGitHubDisconnected();
   };
 
   const handleExpandDoc = async (docFile: DriveFileItem) => {
@@ -688,10 +902,30 @@ export function ConnectorsModal({
           );
           break;
         }
+        case 'github_issue_create': {
+          const created = await createGitHubIssue(pendingMutation.payload);
+          const repoKey = `${pendingMutation.payload.owner}/${pendingMutation.payload.repo}`;
+          setRepoIssues((prev) => ({
+            ...prev,
+            [repoKey]: [created, ...(prev[repoKey] || [])],
+          }));
+          setNewIssueTitle('');
+          setNewIssueBody('');
+          setStatusMsg(
+            isTr
+              ? `GitHub issue #${created.number} oluşturuldu.`
+              : `GitHub issue #${created.number} created.`
+          );
+          break;
+        }
       }
       setPendingMutation(null);
     } catch (err) {
-      handleSessionError(err);
+      if (pendingMutation.type === 'github_issue_create') {
+        handleGitHubError(err);
+      } else {
+        handleSessionError(err);
+      }
       setPendingMutation(null);
     } finally {
       setExecutingMutation(false);
@@ -742,6 +976,14 @@ export function ConnectorsModal({
         : 'Review your to-do lists, add new tasks, and mark items complete with your confirmation.',
       icon: <GoogleTasksIcon className="w-5 h-5 shrink-0" />,
     },
+    {
+      id: 'github',
+      name: 'GitHub',
+      desc: isTr
+        ? 'Depolarını, açık issue ve PR kayıtlarını ile README içeriklerini doğrudan sohbete bağla; onayınla yeni issue aç.'
+        : 'Browse your repositories, open issues, pull requests, and READMEs, bring them into chat, or open issues with confirmation.',
+      icon: <GitHubIcon className="w-5 h-5 shrink-0 text-[var(--tx)]" />,
+    },
   ];
 
   const activeMeta = connectorsMeta.find((c) => c.id === activeConnector) || connectorsMeta[0];
@@ -765,26 +1007,30 @@ export function ConnectorsModal({
               initial={{ opacity: 0, scale: 0.985, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0, transition: MODAL_SHEET_ENTER }}
               exit={{ opacity: 0, scale: 0.985, y: 8, transition: MODAL_SHEET_EXIT }}
-              className="surface-3d-elevated w-full max-w-[640px] max-h-[90dvh] flex flex-col text-[var(--tx)] rounded-3xl sm:rounded-[28px] overflow-hidden"
+              className="surface-3d-elevated w-full max-w-[640px] max-h-[90dvh] flex flex-col text-[var(--tx)] rounded-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
               <div className="px-5 pt-5 pb-4 sm:px-7 sm:pt-6 border-b border-[var(--bd)]/70 flex items-start justify-between gap-3 shrink-0">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                    <h3 className="font-display text-xl sm:text-2xl font-semibold tracking-tight">
+                    <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.02em]">
                       {cText.title}
                     </h3>
                     <span
                       className={`text-xs ${
-                        workspaceConnected
+                        (activeConnector === 'github' ? githubConnected : workspaceConnected)
                           ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                           : 'text-[var(--mut)]'
                       }`}
                     >
-                      {workspaceConnected && workspaceEmail
-                        ? `· ${workspaceEmail}`
-                        : `· 5 ${isTr ? 'Google aracı' : 'Google tools'}`}
+                      {activeConnector === 'github'
+                        ? githubConnected && githubUser
+                          ? `· @${githubUser.login}`
+                          : `· GitHub`
+                        : workspaceConnected && workspaceEmail
+                          ? `· ${workspaceEmail}`
+                          : `· 6 ${isTr ? 'bağlayıcı' : 'connectors'}`}
                     </span>
                   </div>
                   <p className="text-xs sm:text-[13px] text-[var(--mut)] mt-1 leading-relaxed">
@@ -793,17 +1039,29 @@ export function ConnectorsModal({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {workspaceConnected && (
-                    <button
-                      type="button"
-                      onClick={handleDisconnect}
-                      title={cText.disconnect}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{cText.disconnect}</span>
-                    </button>
-                  )}
+                  {activeConnector === 'github'
+                    ? githubConnected && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnectGitHub()}
+                          title={cText.disconnect}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{cText.disconnect}</span>
+                        </button>
+                      )
+                    : workspaceConnected && (
+                        <button
+                          type="button"
+                          onClick={handleDisconnect}
+                          title={cText.disconnect}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{cText.disconnect}</span>
+                        </button>
+                      )}
                   <button
                     type="button"
                     onClick={onClose}
@@ -815,12 +1073,15 @@ export function ConnectorsModal({
                 </div>
               </div>
 
-              {/* 5-Connector Selector Bar — Open Underline Tabs */}
+              {/* 6-Connector Selector Bar — Open Underline Tabs */}
               <div className="px-5 sm:px-7 border-b border-[var(--bd)]/70 shrink-0 overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-5 w-max">
                   {connectorsMeta.map((conn) => {
                     const isSelected = activeConnector === conn.id;
-                    const isOn = workspaceConnected && connectorToggles[conn.id];
+                    const isOn =
+                      conn.id === 'github'
+                        ? githubConnected && connectorToggles.github
+                        : workspaceConnected && connectorToggles[conn.id];
                     return (
                       <button
                         key={conn.id}
@@ -864,7 +1125,7 @@ export function ConnectorsModal({
                       </div>
                     </div>
 
-                    {workspaceConnected && (
+                    {(activeConnector === 'github' ? githubConnected : workspaceConnected) && (
                       <button
                         type="button"
                         role="switch"
@@ -888,8 +1149,8 @@ export function ConnectorsModal({
                     )}
                   </div>
 
-                  {/* Single Official Google Sign-In button connecting all 5 connectors */}
-                  {!workspaceConnected && (
+                  {/* Google Workspace Sign-In CTA (for the 5 Google connectors) */}
+                  {activeConnector !== 'github' && !workspaceConnected && (
                     <div className="pt-1 space-y-3">
                       <button
                         type="button"
@@ -912,6 +1173,133 @@ export function ConnectorsModal({
                     </div>
                   )}
 
+                  {/* GitHub Sign-In CTA (OAuth Popup + Personal Access Token) */}
+                  {activeConnector === 'github' && !githubConnected && (
+                    <div className="pt-1 space-y-3.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {githubOAuthConfig?.oauthConfigured && (
+                          <button
+                            type="button"
+                            disabled={githubConnecting}
+                            onClick={() => void handleConnectGitHubOAuth()}
+                            className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-full bg-[#24292F] text-white hover:bg-[#1b1f23] active:scale-[0.99] shadow-xs text-sm font-medium transition-all cursor-pointer disabled:opacity-60"
+                          >
+                            {githubConnecting ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <GitHubIcon className="w-4.5 h-4.5 shrink-0" />
+                            )}
+                            <span>
+                              {githubConnecting
+                                ? isTr
+                                  ? 'GitHub’a bağlanılıyor...'
+                                  : 'Connecting GitHub...'
+                                : isTr
+                                  ? 'GitHub ile Giriş Yap'
+                                  : 'Sign in with GitHub'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowGitHubPatForm((v) => !v)}
+                          className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                            githubOAuthConfig?.oauthConfigured
+                              ? 'bg-[var(--surf)] text-[var(--tx)] hover:bg-[var(--bd)]/60'
+                              : 'bg-[var(--ac)] text-[var(--on)] hover:opacity-90'
+                          }`}
+                        >
+                          <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {isTr ? 'Personal Access Token ile Bağlan' : 'Connect with Access Token'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {showGitHubPatForm && (
+                        <form
+                          onSubmit={handleConnectGitHubPat}
+                          className="rounded-2xl border border-[var(--bd)] bg-[var(--surf)]/55 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[var(--tx)]">
+                              {isTr ? 'GitHub Personal Access Token' : 'GitHub Personal Access Token'}
+                            </span>
+                            <a
+                              href="https://github.com/settings/tokens"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-2"
+                            >
+                              <span>{isTr ? 'Token oluştur' : 'Create token'}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="password"
+                              value={githubPatInput}
+                              onChange={(e) => setGitHubPatInput(e.target.value)}
+                              placeholder="ghp_... / github_pat_..."
+                              autoComplete="off"
+                              className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--bd)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={githubConnecting || !githubPatInput.trim()}
+                              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+                            >
+                              {githubConnecting ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isTr ? 'Bağlan' : 'Connect'}</span>
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[var(--mut)] leading-relaxed">
+                            {isTr
+                              ? 'Token yalnızca sunucu belleğinde bu oturum boyunca tutulur; tarayıcı depolamasına kaydedilmez. Depoları ve issue/PR kayıtlarını okumak için "repo" veya "public_repo" izni yeterlidir.'
+                              : 'Your token is validated on the server and held strictly in session memory—never saved to browser storage. Grant "repo" (or "public_repo") scope.'}
+                          </p>
+                        </form>
+                      )}
+
+                      {githubOAuthConfig && !githubOAuthConfig.oauthConfigured && (
+                        <div className="rounded-xl border border-[var(--bd)]/75 bg-[var(--surf)]/35 px-3.5 py-2.5 space-y-1.5">
+                          <p className="text-[11px] font-medium text-[var(--tx)]">
+                            {isTr
+                              ? 'Tek tıkla OAuth girişi için callback adresi:'
+                              : 'For one-click GitHub OAuth sign-in, set callback URL:'}
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <span className="flex-1 text-[11px] text-[var(--mut)] truncate select-all">
+                              {githubOAuthConfig.callbackUrl}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const ok = await copyTextReliable(githubOAuthConfig.callbackUrl);
+                                if (ok) {
+                                  setCopiedCallbackUrl(true);
+                                  window.setTimeout(() => setCopiedCallbackUrl(false), 1800);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] cursor-pointer shrink-0"
+                            >
+                              {copiedCallbackUrl ? (
+                                <Check className="w-3 h-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedCallbackUrl ? (isTr ? 'Kopyalandı' : 'Copied') : (isTr ? 'Kopyala' : 'Copy')}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {errorMsg && (
                     <div className="flex items-start gap-2 text-xs text-red-500 bg-red-500/8 border border-red-500/20 rounded-2xl px-3.5 py-2.5">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -928,7 +1316,7 @@ export function ConnectorsModal({
                 </div>
 
                 {/* Connected Connector Workspaces */}
-                {workspaceConnected && (
+                {activeConnector !== 'github' && workspaceConnected && (
                   <div className="pt-4 border-t border-[var(--bd)]/70 space-y-4">
                     {/* 1. GMAIL */}
                     {activeConnector === 'gmail' && (
@@ -1723,6 +2111,324 @@ export function ConnectorsModal({
                             })}
                           </div>
                         )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 6. GITHUB CONNECTED WORKSPACE */}
+                {activeConnector === 'github' && githubConnected && (
+                  <div className="pt-4 border-t border-[var(--bd)]/70 space-y-4">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void loadGitHubRepos(githubQuery);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={githubQuery}
+                          onChange={(e) => setGitHubQuery(e.target.value)}
+                          placeholder={
+                            isTr ? 'Depolarında ara...' : 'Filter repositories...'
+                          }
+                          className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={loadingGitHubRepos}
+                        className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {cText.searchButton}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingGitHubRepos}
+                        onClick={() => void loadGitHubRepos()}
+                        title={cText.refreshTitle}
+                        className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 ${loadingGitHubRepos ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </form>
+
+                    {loadingGitHubRepos && githubRepos.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>
+                          {isTr ? 'GitHub depoları yükleniyor...' : 'Loading GitHub repositories...'}
+                        </span>
+                      </div>
+                    ) : githubRepos.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)]">
+                        {isTr ? 'Eşleşen depo bulunamadı.' : 'No matching repositories found.'}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--bd)]/60">
+                        {githubRepos.map((repo) => {
+                          const isExpanded = selectedRepoFullName === repo.fullName;
+                          const issues = repoIssues[repo.fullName];
+                          const pulls = repoPulls[repo.fullName];
+                          const readme = repoReadmes[repo.fullName];
+                          return (
+                            <div key={repo.id} className="py-3 first:pt-1">
+                              <div className="flex items-start justify-between gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isExpanded) {
+                                      setSelectedRepoFullName(null);
+                                    } else {
+                                      setSelectedRepoFullName(repo.fullName);
+                                      void loadRepoDetail(repo, repoSubTab);
+                                    }
+                                  }}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    {repo.private && (
+                                      <Lock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                                    )}
+                                    <span className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                      {repo.fullName}
+                                    </span>
+                                  </div>
+                                  {repo.description && (
+                                    <p className="text-xs text-[var(--mut)] mt-0.5 line-clamp-1">
+                                      {repo.description}
+                                    </p>
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--mut)] mt-1">
+                                    {repo.language && <span>{repo.language}</span>}
+                                    <span className="inline-flex items-center gap-1">
+                                      <Star className="w-3 h-3" />
+                                      {repo.stargazersCount}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <GitBranch className="w-3 h-3" />
+                                      {repo.defaultBranch}
+                                    </span>
+                                    <span>{formatShortDate(repo.updatedAt, lang)}</span>
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onAttachContextToChat(
+                                        `[GitHub · ${repo.fullName}]\nVisibility: ${repo.private ? 'Private' : 'Public'} · Branch: ${repo.defaultBranch}${repo.language ? ` · Language: ${repo.language}` : ''} · Stars: ${repo.stargazersCount}\nURL: ${repo.htmlUrl}${repo.description ? `\nDescription: ${repo.description}` : ''}\n\n`
+                                      );
+                                      onClose();
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium cursor-pointer"
+                                  >
+                                    {cText.attachToChat}
+                                  </button>
+                                  <a
+                                    href={repo.htmlUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={isTr ? 'GitHub’da aç' : 'Open on GitHub'}
+                                    className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                </div>
+                              </div>
+
+                              {isExpanded && (
+                                <div className="mt-3 pt-3 border-t border-[var(--bd)]/50 space-y-3">
+                                  <div className="flex items-center gap-4 border-b border-[var(--bd)]/60 text-xs font-medium">
+                                    {(
+                                      [
+                                        { id: 'issues', label: isTr ? 'Issue’lar' : 'Issues' },
+                                        { id: 'pulls', label: isTr ? 'Pull Request’ler' : 'Pull Requests' },
+                                        { id: 'readme', label: 'README' },
+                                      ] as const
+                                    ).map((tab) => (
+                                      <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setRepoSubTab(tab.id);
+                                          void loadRepoDetail(repo, tab.id);
+                                        }}
+                                        className={`pb-2 border-b-2 transition-colors cursor-pointer ${
+                                          repoSubTab === tab.id
+                                            ? 'border-[var(--editorial-accent)] text-[var(--tx)]'
+                                            : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
+                                        }`}
+                                      >
+                                        {tab.label}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  {loadingRepoDetail ? (
+                                    <div className="py-5 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>{isTr ? 'Yükleniyor...' : 'Loading...'}</span>
+                                    </div>
+                                  ) : repoSubTab === 'issues' ? (
+                                    <div className="space-y-3">
+                                      {/* Inline Create Issue Form (uses confirmation dialog) */}
+                                      <div className="space-y-2 pb-2.5 border-b border-[var(--bd)]/50">
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                          <input
+                                            type="text"
+                                            value={newIssueTitle}
+                                            onChange={(e) => setNewIssueTitle(e.target.value)}
+                                            placeholder={
+                                              isTr ? 'Yeni issue başlığı...' : 'New issue title...'
+                                            }
+                                            className="flex-1 px-3 py-2 rounded-xl bg-[var(--surf)]/80 text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (!newIssueTitle.trim()) return;
+                                              setPendingMutation({
+                                                type: 'github_issue_create',
+                                                payload: {
+                                                  owner: repo.owner,
+                                                  repo: repo.name,
+                                                  title: newIssueTitle.trim(),
+                                                  body: newIssueBody.trim() || undefined,
+                                                },
+                                              });
+                                            }}
+                                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0"
+                                          >
+                                            <Plus className="w-3.5 h-3.5" />
+                                            <span>{isTr ? 'Issue Aç' : 'New Issue'}</span>
+                                          </button>
+                                        </div>
+                                        <input
+                                          type="text"
+                                          value={newIssueBody}
+                                          onChange={(e) => setNewIssueBody(e.target.value)}
+                                          placeholder={
+                                            isTr ? 'Açıklama (isteğe bağlı)' : 'Description (optional)'
+                                          }
+                                          className="w-full px-3 py-1.5 rounded-xl bg-[var(--surf)]/55 text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                                        />
+                                      </div>
+
+                                      {!issues || issues.length === 0 ? (
+                                        <p className="text-xs text-[var(--mut)] py-2">
+                                          {isTr ? 'Açık issue yok.' : 'No open issues.'}
+                                        </p>
+                                      ) : (
+                                        <div className="space-y-2 max-h-52 overflow-y-auto">
+                                          {issues.map((iss) => (
+                                            <div
+                                              key={iss.id}
+                                              className="flex items-start justify-between gap-2 text-xs py-1.5"
+                                            >
+                                              <div className="min-w-0 flex-1">
+                                                <p className="font-medium text-[var(--tx)] truncate">
+                                                  #{iss.number} {iss.title}
+                                                </p>
+                                                <p className="text-[11px] text-[var(--mut)]">
+                                                  @{iss.author} · {formatShortDate(iss.updatedAt, lang)}
+                                                </p>
+                                              </div>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  onAttachContextToChat(
+                                                    `[GitHub Issue · ${repo.fullName}#${iss.number}]\nTitle: ${iss.title}\nAuthor: @${iss.author}\nURL: ${iss.htmlUrl}\n\n${iss.body || '(No description)'}\n\n`
+                                                  );
+                                                  onClose();
+                                                }}
+                                                className="px-2.5 py-1 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[11px] font-medium text-[var(--tx)] cursor-pointer shrink-0"
+                                              >
+                                                {cText.attachToChat}
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : repoSubTab === 'pulls' ? (
+                                    !pulls || pulls.length === 0 ? (
+                                      <p className="text-xs text-[var(--mut)] py-2">
+                                        {isTr ? 'Açık pull request yok.' : 'No open pull requests.'}
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-2 max-h-52 overflow-y-auto">
+                                        {pulls.map((pr) => (
+                                          <div
+                                            key={pr.id}
+                                            className="flex items-start justify-between gap-2 text-xs py-1.5"
+                                          >
+                                            <div className="min-w-0 flex-1">
+                                              <p className="font-medium text-[var(--tx)] truncate inline-flex items-center gap-1.5 max-w-full">
+                                                <GitPullRequest className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                                <span className="truncate">
+                                                  #{pr.number} {pr.title}
+                                                </span>
+                                              </p>
+                                              <p className="text-[11px] text-[var(--mut)]">
+                                                {pr.headRef} → {pr.baseRef} · @{pr.author}
+                                              </p>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                onAttachContextToChat(
+                                                  `[GitHub PR · ${repo.fullName}#${pr.number}]\nTitle: ${pr.title}\nBranch: ${pr.headRef} -> ${pr.baseRef}\nAuthor: @${pr.author}\nURL: ${pr.htmlUrl}\n\n${pr.body || '(No description)'}\n\n`
+                                                );
+                                                onClose();
+                                              }}
+                                              className="px-2.5 py-1 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[11px] font-medium text-[var(--tx)] cursor-pointer shrink-0"
+                                            >
+                                              {cText.attachToChat}
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )
+                                  ) : (
+                                    <div className="space-y-2.5">
+                                      {readme ? (
+                                        <>
+                                          <div className="text-xs leading-relaxed text-[var(--tx)]/90 whitespace-pre-wrap bg-[var(--surf)]/60 rounded-xl p-3 max-h-48 overflow-y-auto">
+                                            {readme.slice(0, 2400)}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              onAttachContextToChat(
+                                                `[GitHub README · ${repo.fullName}]\n\n${readme.slice(0, 5000)}\n\n`
+                                              );
+                                              onClose();
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer"
+                                          >
+                                            <BookOpen className="w-3.5 h-3.5" />
+                                            <span>{cText.attachToChat}</span>
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <p className="text-xs text-[var(--mut)] py-2">
+                                          {isTr ? 'README bulunamadı.' : 'No README found.'}
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

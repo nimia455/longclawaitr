@@ -275,6 +275,8 @@ export interface Translations {
     depthMidTitle: string;
     depthDeep: string;
     depthDeepTitle: string;
+    depthVision: string;
+    depthVisionTitle: string;
     exportMarkdownTitle: string;
     emailUnverifiedBanner: (email: string) => string;
     emailVerificationSent: string;
@@ -440,10 +442,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         description:
           'İsteğini okuyup basit sorulara anında, kodlama ve derin analizlere en güçlü modelle yanıt verir.',
       },
+      'longclaw-ultracode-1.1': {
+        tagline: 'Yeni Nesil Kod',
+        description:
+          'UltraCode 1’den daha güçlü sistem mimarisi, sıfır regresyon yama hassasiyeti ve özel VisionDepth derinliği.',
+      },
       'longclaw-ultracode-1': {
         tagline: 'Saf Kodlama',
         description:
-          'Tamamen kodlama için geliştirildi: mimari, algoritma, hata ayıklama ve doğrudan çalışır üretim kodu.',
+          'İlk nesil UltraCode: mimari, algoritma, hata ayıklama ve VisionDepth destekli üretim kodu.',
       },
       'longclaw-clawing-1.2-ultra': {
         tagline: 'Derin Analiz',
@@ -990,6 +997,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       depthMidTitle: 'Orta mod: Dengeli düşünme eforu ve akıl yürütme',
       depthDeep: 'Derin',
       depthDeepTitle: 'Derin mod: Yüksek düşünme eforu ve kapsamlı analiz',
+      depthVision: 'VisionDepth',
+      depthVisionTitle:
+        'VisionDepth (UltraCode’a özel): Yapay zekânın zihnini tamamen kodlama, mimari ve derleyici düzeyinde doğrulamaya odaklar',
       exportMarkdownTitle: 'Sohbeti Markdown olarak kopyala',
       emailUnverifiedBanner: (email) => `E-posta adresiniz (${email}) henüz doğrulanmadı.`,
       emailVerificationSent:
@@ -1161,10 +1171,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         description:
           'Reads each prompt and automatically picks the fastest or strongest model for the task.',
       },
+      'longclaw-ultracode-1.1': {
+        tagline: 'Next-Gen Coding',
+        description:
+          'Surpasses UltraCode 1 with deeper system architecture, zero-regression patch precision, and exclusive VisionDepth.',
+      },
       'longclaw-ultracode-1': {
         tagline: 'Built for Coding',
         description:
-          'Built completely for coding: architecture, algorithms, root-cause debugging, and production-ready code.',
+          'First-gen UltraCode: architecture, algorithms, root-cause debugging, and VisionDepth-ready production code.',
       },
       'longclaw-clawing-1.2-ultra': {
         tagline: 'Deep Reasoning',
@@ -1709,6 +1724,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       depthMidTitle: 'Balanced mode: Everyday reasoning and balanced effort',
       depthDeep: 'Deep',
       depthDeepTitle: 'Deep mode: Comprehensive analysis with high thinking effort',
+      depthVision: 'VisionDepth',
+      depthVisionTitle:
+        'VisionDepth (UltraCode exclusive): Dedicates the AI’s entire mind to coding, architecture, and compiler-grade verification',
       exportMarkdownTitle: 'Copy chat as Markdown',
       emailUnverifiedBanner: (email) => `Your email address (${email}) is not verified yet.`,
       emailVerificationSent: 'Verification link sent again. Please check your inbox.',

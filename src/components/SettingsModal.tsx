@@ -34,7 +34,7 @@ import {
 import { Language } from '../lib/i18n';
 import { LegalDocType } from './LegalModal';
 import { ApiUsageSection } from './ApiUsageSection';
-import { MedalId } from '../lib/medals';
+import { CustomMedal, MedalId } from '../lib/medals';
 import { MedalIconsRow } from './MedalIconsRow';
 
 export type FontPreference =
@@ -90,6 +90,7 @@ interface SettingsModalProps {
   onExportAllChats?: () => void;
   chatCount?: number;
   userMedals?: MedalId[];
+  userCustomMedals?: CustomMedal[];
   onOpenLegal?: (type: LegalDocType) => void;
   onClose: () => void;
 }
@@ -114,6 +115,7 @@ export function SettingsModal({
   onExportAllChats,
   chatCount = 0,
   userMedals = [],
+  userCustomMedals = [],
   onOpenLegal,
   onClose,
 }: SettingsModalProps) {
@@ -371,13 +373,13 @@ export function SettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1, transition: MODAL_SHEET_ENTER }}
             exit={{ opacity: 0, y: 8, scale: 0.985, transition: MODAL_SHEET_EXIT }}
             onClick={(e) => e.stopPropagation()}
-            className="surface-3d-elevated w-full max-w-[740px] max-h-[86dvh] rounded-3xl flex flex-col overflow-hidden text-[var(--tx)]"
+            className="surface-3d-elevated w-full max-w-[740px] max-h-[86dvh] rounded-2xl flex flex-col overflow-hidden text-[var(--tx)]"
           >
             {/* Header */}
             <div className="px-5 sm:px-6 pt-5 pb-0 border-b border-[var(--bd)] shrink-0">
               <div className="flex items-center justify-between gap-3 pb-4">
                 <div>
-                  <h2 className="font-display text-2xl font-medium tracking-tight">
+                  <h2 className="font-display text-2xl font-normal tracking-[-0.02em]">
                     {isTr ? 'Ayarlar' : 'Settings'}
                   </h2>
                   <p className="text-xs text-[var(--mut)] mt-0.5">
@@ -390,7 +392,7 @@ export function SettingsModal({
                   type="button"
                   onClick={onClose}
                   aria-label={isTr ? 'Kapat' : 'Close'}
-                  className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                  className="w-8.5 h-8.5 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -446,7 +448,7 @@ export function SettingsModal({
                     {/* User Profile Update Form */}
                     <form onSubmit={handleSaveProfile} className="space-y-4">
                       <div className="flex items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-[var(--ac)] text-[var(--on)] flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-1 ring-[var(--bd)]">
+                        <div className="w-12 h-12 rounded-xl bg-[var(--ac)] text-[var(--on)] flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-1 ring-[var(--bd)]">
                           {/^https?:\/\/.+/i.test(profilePhotoUrl.trim()) && !avatarPreviewError ? (
                             <img
                               src={profilePhotoUrl.trim()}
@@ -466,7 +468,12 @@ export function SettingsModal({
                                 user?.displayName ||
                                 (isTr ? 'Profil bilgileri' : 'Your profile')}
                             </h3>
-                            <MedalIconsRow medals={userMedals} lang={lang} size="sm" />
+                            <MedalIconsRow
+                              medals={userMedals}
+                              customMedals={userCustomMedals}
+                              lang={lang}
+                              size="sm"
+                            />
                           </div>
                           <p className="text-xs text-[var(--mut)] truncate mt-0.5">
                             {user?.email ||
@@ -491,7 +498,7 @@ export function SettingsModal({
                             }}
                             placeholder={isTr ? 'Adın soyadın' : 'Your name'}
                             maxLength={100}
-                            className="well-3d w-full rounded-xl px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
+                            className="well-3d w-full rounded-lg px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
                           />
                         </div>
 
@@ -510,7 +517,7 @@ export function SettingsModal({
                             }}
                             placeholder="https://..."
                             maxLength={1000}
-                            className="well-3d w-full rounded-xl px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
+                            className="well-3d w-full rounded-lg px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
                           />
                         </div>
                       </div>
@@ -538,7 +545,7 @@ export function SettingsModal({
                         <button
                           type="submit"
                           disabled={savingProfile}
-                          className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium cursor-pointer disabled:opacity-45 shrink-0"
+                          className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-45 shrink-0"
                         >
                           {savingProfile ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -587,8 +594,8 @@ export function SettingsModal({
                           <label className="block text-[11px] font-medium text-[var(--mut)] mb-1">
                             {isTr ? 'Komut adı' : 'Command name'}
                           </label>
-                          <div className="well-3d flex items-center rounded-xl px-3 h-9.5 focus-within:border-[var(--tx)]/45 transition-colors">
-                            <span className="font-mono text-sm text-[var(--mut)] select-none mr-0.5">
+                          <div className="well-3d flex items-center rounded-lg px-3 h-9.5 focus-within:border-[var(--tx)]/45 transition-colors">
+                            <span className="text-sm text-[var(--mut)] select-none mr-0.5">
                               /
                             </span>
                             <input
@@ -600,7 +607,7 @@ export function SettingsModal({
                               }}
                               placeholder={isTr ? 'ornek-komut' : 'email'}
                               maxLength={32}
-                              className="w-full bg-transparent border-0 outline-none text-sm font-mono text-[var(--tx)] placeholder:text-[var(--mut)]/65"
+                              className="w-full bg-transparent border-0 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65"
                             />
                           </div>
                         </div>
@@ -619,7 +626,7 @@ export function SettingsModal({
                                 : 'e.g. Draft a concise reply'
                             }
                             maxLength={140}
-                            className="well-3d w-full rounded-xl px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
+                            className="well-3d w-full rounded-lg px-3 h-9.5 outline-none text-sm text-[var(--tx)] placeholder:text-[var(--mut)]/65 focus:border-[var(--tx)]/45 transition-colors"
                           />
                         </div>
                       </div>
@@ -648,7 +655,7 @@ export function SettingsModal({
                               : 'Write a clear, concise email based on these notes:\n{input}'
                           }
                           maxLength={2000}
-                          className="well-3d w-full rounded-xl px-3 py-2.5 outline-none text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)]/65 resize-none focus:border-[var(--tx)]/45 transition-colors"
+                          className="well-3d w-full rounded-lg px-3 py-2.5 outline-none text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)]/65 resize-none focus:border-[var(--tx)]/45 transition-colors"
                         />
                       </div>
 
@@ -674,7 +681,7 @@ export function SettingsModal({
                         <button
                           type="submit"
                           disabled={saving}
-                          className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium cursor-pointer disabled:opacity-45"
+                          className="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-45"
                         >
                           {editingId ? (
                             <>
@@ -697,7 +704,7 @@ export function SettingsModal({
                         <h3 className="text-sm font-semibold">
                           {isTr ? 'Senin komutların' : 'Your commands'}
                         </h3>
-                        <span className="text-[11px] text-[var(--mut)]">
+                        <span className="text-[11px] tabular-nums text-[var(--mut)]">
                           {customCommands.length}
                         </span>
                       </div>
@@ -716,7 +723,7 @@ export function SettingsModal({
                                 className="py-2.5 flex items-center justify-between gap-3"
                               >
                                 <div className="min-w-0">
-                                  <span className="font-mono text-xs font-semibold text-[var(--tx)]">
+                                  <span className="text-xs font-semibold text-[var(--tx)]">
                                     /{tpl.name}
                                   </span>
                                   <p className="text-xs text-[var(--mut)] truncate mt-0.5">
@@ -727,7 +734,7 @@ export function SettingsModal({
                                   type="button"
                                   disabled={saving}
                                   onClick={() => void handleQuickAddStarter(tpl)}
-                                  className="btn-3d-soft px-3 py-1.5 rounded-full text-xs font-medium shrink-0 cursor-pointer"
+                                  className="btn-3d-soft px-3 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
                                 >
                                   {isTr ? 'Ekle' : 'Add'}
                                 </button>
@@ -744,7 +751,7 @@ export function SettingsModal({
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-baseline gap-2 flex-wrap">
-                                  <span className="font-mono text-xs font-semibold text-[var(--tx)]">
+                                  <span className="text-xs font-semibold text-[var(--tx)]">
                                     /{cmd.name}
                                   </span>
                                   {cmd.description && (
@@ -798,7 +805,7 @@ export function SettingsModal({
                             key={cmd.id}
                             className="flex items-baseline justify-between gap-3 py-1.5 border-b border-[var(--bd)]/55 text-xs"
                           >
-                            <span className="font-mono font-medium text-[var(--tx)] shrink-0">
+                            <span className="font-medium text-[var(--tx)] shrink-0">
                               /{cmd.name}
                             </span>
                             <span className="text-[var(--mut)] truncate text-right">
@@ -847,7 +854,7 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={onToggleTheme}
-                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium cursor-pointer"
+                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer"
                       >
                         {theme === 'dark' ? (
                           <>
@@ -878,7 +885,7 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={() => onChangeLang(lang === 'tr' ? 'en' : 'tr')}
-                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium cursor-pointer"
+                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer"
                       >
                         <Globe className="w-3.5 h-3.5" />
                         <span>{lang === 'tr' ? 'Switch to English' : 'Türkçeye geç'}</span>
@@ -1016,7 +1023,7 @@ export function SettingsModal({
                                         key={opt.id}
                                         type="button"
                                         onClick={() => onChangeFontPref(opt.id)}
-                                        className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                                        className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                                           active
                                             ? 'border-[var(--tx)] bg-[var(--surf)] text-[var(--tx)]'
                                             : 'border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)]/65 text-[var(--tx)]'
@@ -1071,7 +1078,7 @@ export function SettingsModal({
                           onClose();
                           onOpenConnectors();
                         }}
-                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium shrink-0 cursor-pointer"
+                        className="btn-3d-soft inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
                       >
                         <ConnectorsIcon className="w-3.5 h-3.5" />
                         <span>{isTr ? 'Yönet' : 'Manage'}</span>
@@ -1090,13 +1097,18 @@ export function SettingsModal({
                               {user.displayName ? `${user.displayName} · ` : ''}
                               {user.email || ''}
                             </p>
-                            <MedalIconsRow medals={userMedals} lang={lang} size="xs" />
+                            <MedalIconsRow
+                              medals={userMedals}
+                              customMedals={userCustomMedals}
+                              lang={lang}
+                              size="xs"
+                            />
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setActiveTab('profile')}
-                          className="btn-3d-soft px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 cursor-pointer"
+                          className="btn-3d-soft px-3.5 py-1.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer"
                         >
                           {isTr ? 'Profili düzenle' : 'Edit profile'}
                         </button>
@@ -1120,7 +1132,7 @@ export function SettingsModal({
                           type="button"
                           disabled={chatCount === 0}
                           onClick={onExportAllChats}
-                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{isTr ? 'Dışa aktar' : 'Export JSON'}</span>
@@ -1162,7 +1174,7 @@ export function SettingsModal({
                             className="flex items-center justify-between gap-3 py-1"
                           >
                             <span className="text-[var(--mut)]">{item.label}</span>
-                            <kbd className="px-2 py-0.5 rounded-md border border-[var(--bd)] bg-[var(--surf)] font-mono text-[11px] text-[var(--tx)] shrink-0">
+                            <kbd className="px-2 py-0.5 rounded-md border border-[var(--bd)] bg-[var(--surf)] font-sans tabular-nums font-medium text-[11px] text-[var(--tx)] shrink-0">
                               {item.keys}
                             </kbd>
                           </div>
