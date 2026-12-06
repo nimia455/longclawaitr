@@ -215,16 +215,19 @@ const MODEL_QUALITATIVE_PROFILES: Record<
   ChatModelId,
   { speed: number; depth: number; creativity: number }
 > = {
-  'longclaw-auto': { speed: 95, depth: 96, creativity: 94 },
+  'longclaw-auto': { speed: 97, depth: 99, creativity: 97 },
   'longclaw-ultracode-1.1': { speed: 89, depth: 100, creativity: 100 },
   'longclaw-ultracode-1': { speed: 84, depth: 99, creativity: 99 },
-  'longclaw-clawing-1.2-ultra': { speed: 64, depth: 98, creativity: 96 },
-  'longclaw-clawing-1.2-pro': { speed: 84, depth: 88, creativity: 90 },
-  'longclaw-clawing-1.1-ultra': { speed: 68, depth: 92, creativity: 86 },
-  'longclaw-clawing-1.1-pro': { speed: 82, depth: 80, creativity: 82 },
-  'longclaw-clawing-1-pro': { speed: 80, depth: 74, creativity: 78 },
-  'longclaw-clawing-1.1-low': { speed: 97, depth: 62, creativity: 74 },
-  'longclaw-clawing-1.1': { speed: 90, depth: 70, creativity: 80 },
+  'longclaw-clawing-1.3-ultra': { speed: 78, depth: 100, creativity: 99 },
+  'longclaw-clawing-1.3-pro': { speed: 92, depth: 96, creativity: 96 },
+  'longclaw-clawing-1.3-low': { speed: 99, depth: 82, creativity: 86 },
+  'longclaw-clawing-1.2-ultra': { speed: 64, depth: 86, creativity: 84 },
+  'longclaw-clawing-1.2-pro': { speed: 84, depth: 78, creativity: 80 },
+  'longclaw-clawing-1.1-ultra': { speed: 68, depth: 74, creativity: 76 },
+  'longclaw-clawing-1.1-pro': { speed: 82, depth: 68, creativity: 72 },
+  'longclaw-clawing-1-pro': { speed: 80, depth: 64, creativity: 68 },
+  'longclaw-clawing-1.1-low': { speed: 95, depth: 56, creativity: 64 },
+  'longclaw-clawing-1.1': { speed: 88, depth: 62, creativity: 70 },
 };
 
 /**

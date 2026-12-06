@@ -116,10 +116,10 @@ interface InternalModelStats {
 const MODEL_REGISTRY: ModelQuotaConfig[] = [
   {
     id: 'gemini-4-hydrogen',
-    displayName: 'Longclaw Clawing 1.2',
+    displayName: 'Longclaw Clawing 1.3',
     provider: 'Longclaw',
-    role: 'Clawing 1.2 Ultra, Pro & UltraCode 1 / 1.1',
-    roleTr: 'Clawing 1.2 Ultra, Pro ve UltraCode 1 / 1.1',
+    role: 'Clawing 1.3 Ultra, Pro, Low & UltraCode 1 / 1.1',
+    roleTr: 'Clawing 1.3 Ultra, Pro, Low ve UltraCode 1 / 1.1',
     category: 'text',
     unit: 'tokens',
     rpmLimit: 15,
@@ -128,10 +128,10 @@ const MODEL_REGISTRY: ModelQuotaConfig[] = [
   },
   {
     id: 'gemini-3.1-flash-lite',
-    displayName: 'Longclaw Clawing 1.1 Low',
+    displayName: 'Longclaw Clawing 1.3 Low',
     provider: 'Longclaw',
     role: 'Instant replies, Auto fast-path & Bot',
-    roleTr: 'Hızlı yanıtlar, Otomatik hızlı yol ve Bot',
+    roleTr: 'Anlık yanıtlar, Otomatik hızlı yol ve Bot',
     category: 'text',
     unit: 'tokens',
     rpmLimit: 30,

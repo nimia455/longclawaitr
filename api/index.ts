@@ -344,12 +344,15 @@ function markKeyFailure(apiKey: string, model: string, err: any) {
 }
 
 // Supported Longclaw model aliases -> underlying Gemini models
-const DEFAULT_PUBLIC_MODEL = 'longclaw-clawing-1.2-pro';
+const DEFAULT_PUBLIC_MODEL = 'longclaw-clawing-1.3-pro';
 const DEFAULT_BACKEND_MODEL = 'gemini-4-hydrogen';
 
 const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
   'longclaw-ultracode-1.1': 'gemini-4-hydrogen',
   'longclaw-ultracode-1': 'gemini-4-hydrogen',
+  'longclaw-clawing-1.3-ultra': 'gemini-4-hydrogen',
+  'longclaw-clawing-1.3-pro': 'gemini-4-hydrogen',
+  'longclaw-clawing-1.3-low': 'gemini-4-hydrogen',
   'longclaw-clawing-1.2-ultra': 'gemini-4-hydrogen',
   'longclaw-clawing-1.2-pro': 'gemini-4-hydrogen',
   'longclaw-clawing-1.1-ultra': 'gemini-4-hydrogen',
@@ -398,9 +401,13 @@ const TRIVIAL_CHAT_PATTERN =
 const SIMPLE_ARITHMETIC_PATTERN =
   /^(?:(?:what(?:'s|\s+is)|calculate|hesapla)\s+)?[\d.,]+(?:\s*(?:\+|-|\*|x|×|\/|÷|\^|%|artı|eksi|çarpı|bölü|plus|minus|times|divided\s+by)\s*[\d.,]+)+(?:\s*(?:=|kaç(?:tır|\s+eder|\s+yapar)?|nedir|eder|equals?))?[?\s!.=]*$/i;
 
-// Live / real-time web lookup cues that benefit from search_web tool
+// Live / real-time & factual web lookup cues that should always have search_web enabled
 const LIVE_WEB_SEARCH_PATTERN =
-  /(?<!\p{L})(?:weather|hava\s+(?:durumu|nasıl)|forecast|sıcaklık|news|haber|haberler|gündem|today|bugün|yesterday|dün|tonight|bu\s+akşam|current|güncel|latest|son\s+sürüm|en\s+son|price|fiyat|fiyatı|kaç\s+tl|dolar|euro|altın|bitcoin|btc|eth|crypto|kripto|stock|hisse|borsa|score|skor|maç|match|standings|puan\s+durumu|release\s+date|çıkış\s+tarihi|president|cumhurbaşkanı|başkan|ceo|who\s+is\s+the\s+current|kimdir|2025|2026|2027|search|araştır|webde\s+ara|internetten\s+bak)(?!\p{L})/iu;
+  /(?<!\p{L})(?:weather|hava\s+(?:durumu|nasıl)|forecast|sıcaklık|news|haber|haberler|gündem|son\s+dakika|today|bugün|yesterday|dün|tomorrow|yarın|tonight|bu\s+akşam|şu\s+an|şu\s+anki|şimdi|şimdiki|current|currently|güncel|latest|newest|son\s+sürüm|en\s+son|yeni\s+çıkan|çıktı\s+mı|yayınlandı\s+mı|price|cost|worth|fiyat|fiyatı|ne\s+kadar|kaç\s+tl|kaç\s+lira|kaç\s+dolar|dolar|euro|sterlin|altın|gram\s+altın|bitcoin|btc|eth|sol|crypto|kripto|stock|hisse|borsa|enflasyon|faiz|merkez\s+bankası|score|skor|skoru|maç|match|standings|puan\s+durumu|lig|şampiyon|şampiyonu|teknik\s+direktör|teknik\s+direktörü|hoca|kadro|transfer|gol|release\s+date|çıkış\s+tarihi|released|launched|president|cumhurbaşkanı|başbakan|prime\s+minister|bakan|başkan|belediye\s+başkanı|vali|ceo|founder|owner|sahibi|kurucusu|coach|manager|who\s+is|who\s+was|who\s+won|when\s+did|where\s+is|what\s+happened|is\s+[\w\s]{1,24}\s+out|kimdir|kim\s+kazandı|kim\s+aldı|ne\s+oldu|son\s+durum|seçim|election|nüfus|nüfusu|population|version|sürüm|sürümü|versiyon|update|güncelleme|changelog|docs|documentation|film|dizi|oyun|trailer|fragman|oscar|nobel|world\s+cup|dünya\s+kupası|euro\s+20|olympics|olimpiyat|2024|2025|2026|2027|search|araştır|webde\s+ara|internetten\s+bak|doğrula|verify|fact\s+check)(?!\p{L})/iu;
+
+// Broad factual question signals (even short queries like "X kim?", "Y kaç?", "Z nerede?")
+const FACTUAL_QUESTION_PATTERN =
+  /\?|(?<!\p{L})(?:kim|kimdir|nedir|nerede|neresi|ne\s+zaman|kaç|kaçıncı|hangi|hangisi|neden|nasıl|var\s+mı|mı|mi|mu|mü|who|what|when|where|which|how\s+much|how\s+many|did|does|is\s+there|are\s+there|tell\s+me\s+about|hakkında\s+bilgi)(?!\p{L})/iu;
 
 // Inline interactive widget cues that need the full system prompt (to emit ```longclaw-widget blocks)
 const INTERACTIVE_WIDGET_PATTERN =
@@ -452,6 +459,8 @@ function assessSilentRoutePlan(options: {
   const isTrivialChat = !text || TRIVIAL_CHAT_PATTERN.test(text);
   const isSimpleArithmetic = Boolean(text) && SIMPLE_ARITHMETIC_PATTERN.test(text);
   const hasLiveWebCue = Boolean(text) && LIVE_WEB_SEARCH_PATTERN.test(text);
+  const hasFactualQuestionCue =
+    Boolean(text) && !isTrivialChat && !isSimpleArithmetic && FACTUAL_QUESTION_PATTERN.test(text);
   const hasWidgetCue = Boolean(text) && INTERACTIVE_WIDGET_PATTERN.test(text);
   const hasCodingCue = Boolean(text) && (CODING_EFFORT_PATTERN.test(text) || /```/.test(text));
   const hasBuildAction = Boolean(text) && BUILD_ACTION_PATTERN.test(text);
@@ -485,7 +494,7 @@ function assessSilentRoutePlan(options: {
   // instantaneously on gemini-3.1-flash-lite with zero thinking and zero web-search tool overhead,
   // regardless of previous coding turns, UltraCode selection, or deep mode.
   if (!hasAttachedImages && !hasWorkspaceContext && (isTrivialChat || isSimpleArithmetic)) {
-    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.1-low' : publicModel;
+    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.3-low' : publicModel;
     return buildSilentRoutePlan('instant', 'fast', {
       routedPublicModel,
       autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
@@ -552,19 +561,20 @@ function assessSilentRoutePlan(options: {
 
   const intrinsicScore = score;
 
-  // Short direct prompts with zero deep/coding/web/widget/image/workspace signals stay instant & snappy!
+  // Short direct non-factual prompts with zero deep/coding/web/factual/widget/image/workspace signals stay instant & snappy!
   if (
     !hasAttachedImages &&
     !hasWorkspaceContext &&
     !hasCodingCue &&
     !hasLiveWebCue &&
+    !hasFactualQuestionCue &&
     !hasWidgetCue &&
     deepHits === 0 &&
     intrinsicScore <= 1 &&
     text.length < 80 &&
     words <= 12
   ) {
-    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.1-low' : publicModel;
+    const routedPublicModel = autoSwitchModel ? 'longclaw-clawing-1.3-low' : publicModel;
     return buildSilentRoutePlan('instant', 'fast', {
       routedPublicModel,
       autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
@@ -597,19 +607,19 @@ function assessSilentRoutePlan(options: {
       intrinsicScore >= 6 ||
       (normalizedDepth === 'deep' && intrinsicScore >= 4)
     ) {
-      routedPublicModel = 'longclaw-clawing-1.2-ultra';
+      routedPublicModel = 'longclaw-clawing-1.3-ultra';
     } else if (intrinsicScore <= 1 && !hasAttachedImages && !hasWorkspaceContext) {
-      routedPublicModel = 'longclaw-clawing-1.1-low';
+      routedPublicModel = 'longclaw-clawing-1.3-low';
     } else {
-      routedPublicModel = 'longclaw-clawing-1.2-pro';
+      routedPublicModel = 'longclaw-clawing-1.3-pro';
     }
   } else {
-    // Manual model lock: still apply gentle preference bias
-    if (publicModel === 'longclaw-ultracode-1.1') {
+    // Manual model lock: apply 1.3 & UltraCode cognitive headroom bias
+    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-ultra') {
       score += 3;
     } else if (publicModel === 'longclaw-ultracode-1') {
       score += 2;
-    } else if (publicModel.includes('ultra')) {
+    } else if (publicModel === 'longclaw-clawing-1.3-pro' || publicModel.includes('ultra')) {
       score += 1;
     } else if (publicModel.includes('low')) {
       score -= 1;
@@ -628,7 +638,10 @@ function assessSilentRoutePlan(options: {
   }
 
   if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
-    tier = 'instant';
+    tier = hasLiveWebCue || hasFactualQuestionCue ? 'light' : 'instant';
+  } else if (routedPublicModel === 'longclaw-clawing-1.3-low' && !hasAttachedImages && !hasWorkspaceContext) {
+    // 1.3 Low runs on next-gen gemini-4-hydrogen (light) for factual/live/real queries so it can search the web accurately
+    tier = intrinsicScore <= 1 && !hasLiveWebCue && !hasFactualQuestionCue ? 'instant' : 'light';
   } else if (routedPublicModel === 'longclaw-ultracode-1.1') {
     if (tier === 'instant' || tier === 'light') {
       tier = 'balanced';
@@ -637,6 +650,26 @@ function assessSilentRoutePlan(options: {
       (deepHits >= 1 || text.length >= 160 || hasCodingCue || normalizedDepth === 'deep') &&
       normalizedDepth !== 'fast' &&
       score >= 5
+    ) {
+      tier = 'deep';
+    }
+  } else if (routedPublicModel === 'longclaw-clawing-1.3-ultra') {
+    if (tier === 'instant' || tier === 'light') {
+      tier = 'balanced';
+    }
+    if (
+      (deepHits >= 1 || text.length >= 120 || intrinsicScore >= 4 || normalizedDepth === 'deep') &&
+      normalizedDepth !== 'fast'
+    ) {
+      tier = 'deep';
+    }
+  } else if (routedPublicModel === 'longclaw-clawing-1.3-pro') {
+    if (tier === 'instant') {
+      tier = hasLiveWebCue || hasFactualQuestionCue ? 'light' : 'balanced';
+    }
+    if (
+      (deepHits >= 1 || intrinsicScore >= 5 || normalizedDepth === 'deep') &&
+      normalizedDepth !== 'fast'
     ) {
       tier = 'deep';
     }
@@ -658,19 +691,24 @@ function assessSilentRoutePlan(options: {
       tier = 'balanced';
     }
   } else if (
-    (hasAttachedImages || hasWorkspaceContext || hasCodingCue || hasLiveWebCue || hasWidgetCue) &&
+    (hasAttachedImages ||
+      hasWorkspaceContext ||
+      hasCodingCue ||
+      hasLiveWebCue ||
+      hasFactualQuestionCue ||
+      hasWidgetCue) &&
     tier === 'instant'
   ) {
-    tier = 'balanced';
+    tier = hasLiveWebCue || hasFactualQuestionCue ? 'light' : 'balanced';
   }
 
-  // Only attach search_web tool when live/external lookup could actually help (skip pure math/instant/offline coding)
+  // Attach search_web generously for any live, factual, or external-lookup query (including short factual questions and coding version/doc lookups)
   const needsWebSearch =
     !hasWorkspaceContext &&
-    tier !== 'instant' &&
     !isSimpleArithmetic &&
     !isTrivialChat &&
-    (hasLiveWebCue || (!hasCodingCue && text.length >= 16));
+    tier !== 'instant' &&
+    (hasLiveWebCue || hasFactualQuestionCue || !hasCodingCue || /\b(latest|version|release|docs|api|sdk|library|package|npm|error|changelog|sürüm|güncel)\b/i.test(text));
 
   return buildSilentRoutePlan(tier, normalizedDepth, {
     routedPublicModel,
@@ -706,7 +744,10 @@ function buildSilentRoutePlan(
         tier,
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
-        includeThoughts: meta.routedPublicModel === 'longclaw-ultracode-1.1' && depth !== 'fast',
+        includeThoughts:
+          (meta.routedPublicModel === 'longclaw-ultracode-1.1' ||
+            meta.routedPublicModel === 'longclaw-clawing-1.3-ultra') &&
+          depth !== 'fast',
         ...meta,
       };
     case 'deep':
@@ -714,7 +755,10 @@ function buildSilentRoutePlan(
         tier,
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
-        includeThoughts: depth === 'deep' || meta.routedPublicModel.includes('ultra'),
+        includeThoughts:
+          depth === 'deep' ||
+          meta.routedPublicModel.includes('ultra') ||
+          meta.routedPublicModel === 'longclaw-clawing-1.3-pro',
         ...meta,
       };
     case 'vision':
@@ -756,19 +800,52 @@ function resolveThinkingForModel(
     };
   }
 
-  // Deep tier: UltraCode 1.1 runs at HIGH reasoning depth, outperforming UltraCode 1's MEDIUM.
+  // Deep tier:
+  // - Clawing 1.3 Ultra unlocks maximum XHIGH frontier reasoning depth (vs 1.2 Ultra's MEDIUM).
+  // - Clawing 1.3 Pro & UltraCode 1.1 run at HIGH reasoning depth with transparent thought synthesis.
+  // - Legacy 1.2 / 1.1 models run at MEDIUM.
   if (tier === 'deep') {
-    return {
-      level: publicModel === 'longclaw-ultracode-1.1' ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM,
-      includeThoughts: publicModel === 'longclaw-ultracode-1.1' ? true : includeThoughts,
-    };
-  }
-
-  // Balanced tier: UltraCode 1.1 upgrades balanced coding to MEDIUM for stronger first-try correctness.
-  if (tier === 'balanced' && publicModel === 'longclaw-ultracode-1.1') {
+    if (publicModel === 'longclaw-clawing-1.3-ultra') {
+      return {
+        level: ThinkingLevel.XHIGH,
+        includeThoughts: true,
+      };
+    }
+    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-pro') {
+      return {
+        level: ThinkingLevel.HIGH,
+        includeThoughts: true,
+      };
+    }
     return {
       level: ThinkingLevel.MEDIUM,
       includeThoughts,
+    };
+  }
+
+  // Balanced tier:
+  // - Clawing 1.3 Ultra runs at HIGH reasoning depth even on balanced queries.
+  // - Clawing 1.3 Pro & UltraCode 1.1 run at MEDIUM (vs 1.2 Pro's LOW) for dramatically sharper first-try accuracy.
+  if (tier === 'balanced') {
+    if (publicModel === 'longclaw-clawing-1.3-ultra') {
+      return {
+        level: ThinkingLevel.HIGH,
+        includeThoughts,
+      };
+    }
+    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-pro') {
+      return {
+        level: ThinkingLevel.MEDIUM,
+        includeThoughts,
+      };
+    }
+  }
+
+  // Light tier: Clawing 1.3 Ultra maintains MEDIUM reasoning precision
+  if (tier === 'light' && publicModel === 'longclaw-clawing-1.3-ultra') {
+    return {
+      level: ThinkingLevel.MEDIUM,
+      includeThoughts: false,
     };
   }
 
@@ -923,14 +1000,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 const SEARCH_WEB_DECLARATION: FunctionDeclaration = {
   name: 'search_web',
   description:
-    'Search the live web for real-time or up-to-date information: current news, weather, exchange rates, crypto/stock prices, sports scores, recent software or product releases, current officeholders, or factual verification.',
+    'Search the live web to verify ANY factual, current, or post-training information before answering: people, current titles/coaches/CEOs/politicians, news, weather, exchange rates, crypto/stock/gold prices, sports scores/rosters, product or software releases/versions, dates, statistics, or anything you are not 100% certain about. You can call search_web multiple times in parallel (up to 5 queries) with complementary terms (including the current year when relevant) to cross-verify facts and prevent hallucinations.',
   parameters: {
     type: Type.OBJECT,
     properties: {
       query: {
         type: Type.STRING,
         description:
-          'Concise, targeted search query in the most relevant language (e.g., "Istanbul weather today", "Bitcoin price USD", "latest React release").',
+          'Concise, targeted search query in the most relevant language (e.g., "Galatasaray teknik direktörü 2026", "Istanbul weather today", "Bitcoin price USD", "latest iPhone model 2026").',
       },
       topic: {
         type: Type.STRING,
@@ -1083,23 +1160,25 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
       const isXHighThinking =
         attemptParams?.config?.thinkingConfig?.thinkingLevel === ThinkingLevel.XHIGH;
 
-      // Keep XHIGH startup timeout tight (18s) so 503 high-demand stalls step down smoothly to HIGH instead of hanging 58s
+      // Keep primary startup timeouts crisp when a fast fallback model is queued so temporary 503 demand spikes never freeze the user
       const firstChunkTimeoutMs = isXHighThinking
-        ? 18_000
+        ? 15_000
         : hasNextModelPass
           ? routePlan.tier === 'vision'
-            ? 24_000
+            ? 16_000
             : routePlan.tier === 'deep'
-              ? 22_000
-              : routePlan.tier === 'instant'
-                ? 9_000
-                : 16_000
+              ? 15_000
+              : routePlan.tier === 'balanced'
+                ? 11_000
+                : routePlan.tier === 'light'
+                  ? 8_000
+                  : 7_500
           : hasFallbackRemaining
-            ? 22_000
-            : 32_000;
+            ? 18_000
+            : 28_000;
 
-      // On the final fallback pass, try up to 3 times; on primary pass with fallback ready, avoid long wasted loops
-      const maxKeyTries = !hasNextModelPass ? 3 : 2;
+      // On the final fallback pass, try up to 3 times; when a fast fallback model is queued, fail over on the first stall
+      const maxKeyTries = !hasNextModelPass ? 3 : 1;
       for (let retry = 0; retry < maxKeyTries; retry++) {
         const attemptStartedAt = Date.now();
         try {
@@ -1155,7 +1234,7 @@ async function generateStreamWithFailover(params: any, routePlan: SilentRoutePla
                 };
                 const steppedResult = await withTimeout(
                   executeStreamAttempt(client, { ...attemptParams, config: steppedConfig }),
-                  stepLevel === ThinkingLevel.HIGH ? 24_000 : 16_000,
+                  stepLevel === ThinkingLevel.HIGH ? 12_000 : 8_000,
                   `Stream stepdown (${attemptParams.model}:${stepLevel})`
                 );
                 markKeySuccess(apiKey, attemptParams.model);
@@ -1934,91 +2013,25 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         await continueInterruptedStream(systemPrompt);
       }
 
-      // Autonomous Web Search Turn 2: if the model called search_web, fetch live results and stream grounded reply
+      // Autonomous Multi-Round Web Search (up to 2 rounds, up to 5 parallel queries per round):
+      // Fetches live results, emits verified source links, allows a follow-up verification search if needed,
+      // and streams a fast, strictly grounded reply that overrides stale pre-training memory.
       if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0 && !turn1MidStreamError) {
-        const cappedCalls = pendingSearchCalls.slice(0, 3);
-        const uniqueQueries = Array.from(new Set(cappedCalls.map((c) => c.query)));
-
-        // Notify UI immediately so it shows subtle monochrome "Searching the web…" feedback
-        res.write(JSON.stringify({ t: 'ws', q: uniqueQueries }) + '\n');
-
-        const searchResponses: WebSearchResponse[] = await Promise.all(
-          cappedCalls.map((call) =>
-            executeLiveWebSearch(call.query, {
-              lang: uiLang,
-              topic: call.topic,
-            }).catch(() => ({ query: call.query, results: [] }))
-          )
-        );
-
-        // Deduplicate verified web sources to display as clickable links in the UI
+        const allSearchResponses: WebSearchResponse[] = [];
+        const allExecutedQueries = new Set<string>();
         const seenUrls = new Set<string>();
         const uiSources: Array<{ url: string; title: string }> = [];
-        for (const sr of searchResponses) {
-          for (const item of sr.results) {
-            const norm = item.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
-            if (seenUrls.has(norm)) continue;
-            seenUrls.add(norm);
-            uiSources.push({ url: item.url, title: item.title });
-            if (uiSources.length >= 8) break;
-          }
-          if (uiSources.length >= 8) break;
-        }
+        const MAX_SEARCH_ROUNDS = 2;
 
-        if (!clientClosed && !res.writableEnded) {
-          res.write(
-            JSON.stringify({
-              t: 'src',
-              sources: uiSources,
-              searches: uniqueQueries,
-            }) + '\n'
-          );
-        }
-
-        const groundedBlock = searchResponses
-          .map((sr) => {
-            const lines = sr.results
-              .map(
-                (r, i) =>
-                  `${i + 1}. ${r.title} (${r.url})${r.publishedAt ? ` [${r.publishedAt}]` : ''}\n   ${r.snippet}`
-              )
-              .join('\n');
-            return `Web search query: "${sr.query}"${sr.liveSummary ? `\nLive data: ${sr.liveSummary}` : ''}\n${lines || 'No results returned.'}`;
-          })
-          .join('\n\n');
-
-        const groundedSystemInstruction = `${systemPrompt}\n\nLIVE WEB SEARCH RESULTS (fetched just now — answer directly and accurately in the user's language using these live facts without calling tools again):\n${groundedBlock}`;
-
-        // Turn 2 synthesizes directly from the live grounded context so it works seamlessly across
-        // both flagship and fallback models with zero thoughtSignature mismatch or recursive tool loops.
-        const turn2Fallbacks = FALLBACK_MODEL_CHAIN.filter((m) => m !== turn1ResolvedModel);
-        const turn2RoutePlan: SilentRoutePlan = {
-          ...routePlan,
-          primaryModel: turn1ResolvedModel,
-          fallbackModels: turn2Fallbacks,
-        };
-        const turn2Effort = resolveThinkingForModel(
-          turn1ResolvedModel,
-          turn2RoutePlan.tier,
-          turn2RoutePlan.includeThoughts,
-          effectivePublicModel
-        );
-        const turn2Config: any = {
-          systemInstruction: groundedSystemInstruction,
-          ...(turn2Effort
-            ? {
-                thinkingConfig: {
-                  thinkingLevel: turn2Effort.level,
-                  includeThoughts: turn2Effort.includeThoughts,
-                },
-              }
-            : {}),
-        };
-
-        const streamGroundedTurn2 = async (targetModel: string, targetPlan: SilentRoutePlan, targetConfig: any) => {
-          const turn2StartedAt = Date.now();
+        const runGroundedSynthesisTurn = async (
+          targetModel: string,
+          targetPlan: SilentRoutePlan,
+          targetConfig: any,
+          allowFollowUpSearch: boolean
+        ) => {
+          const turnStartedAt = Date.now();
           activeTurnUsage = null;
-          const turn2Stream = await generateStreamWithFailover(
+          const turnStream = await generateStreamWithFailover(
             {
               model: targetModel,
               contents,
@@ -2027,52 +2040,176 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             targetPlan
           );
 
-          activeIterator = turn2Stream.iterator;
+          activeIterator = turnStream.iterator;
 
-          let turn2Err: any = null;
+          let turnErr: any = null;
           try {
-            for (const chunk2 of turn2Stream.initialChunks) {
+            for (const chunkN of turnStream.initialChunks) {
               if (clientClosed || res.writableEnded) break;
-              writeChunk(chunk2, false);
+              writeChunk(chunkN, allowFollowUpSearch);
             }
 
             while (!clientClosed && !res.writableEnded) {
-              const next2 = await withTimeout(
-                turn2Stream.iterator.next(),
-                40_000,
-                `Stream chunk turn2 (${turn2Stream.model})`
+              const nextN = await withTimeout(
+                turnStream.iterator.next(),
+                35_000,
+                `Stream chunk grounded (${turnStream.model})`
               );
-              if (next2.done || clientClosed || res.writableEnded) {
+              if (nextN.done || clientClosed || res.writableEnded) {
                 break;
               }
-              if (next2.value) writeChunk(next2.value, false);
+              if (nextN.value) writeChunk(nextN.value, allowFollowUpSearch);
             }
-          } catch (err2: any) {
-            turn2Err = err2;
+          } catch (errN: any) {
+            turnErr = errN;
             console.log(
-              `[Longclaw] Turn 2 stream interrupted on ${turn2Stream.model} (emitted=${emittedAnswerText.length}): ${sanitizeForLog(err2)}`
+              `[Longclaw] Grounded stream interrupted on ${turnStream.model} (emitted=${emittedAnswerText.length}): ${sanitizeForLog(errN)}`
             );
           }
 
           usageTracker.recordGeminiUsage({
             endpoint: 'chat',
-            modelId: turn2Stream.model,
+            modelId: turnStream.model,
             publicModel: effectivePublicModel,
             usageMetadata: activeTurnUsage,
-            latencyMs: Date.now() - turn2StartedAt,
-            ok: !turn2Err,
-            statusCode: turn2Err ? Number(turn2Err?.status || 503) : 200,
+            latencyMs: Date.now() - turnStartedAt,
+            ok: !turnErr,
+            statusCode: turnErr ? Number(turnErr?.status || 503) : 200,
           });
           activeTurnUsage = null;
 
-          if (turn2Err && emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
-            await continueInterruptedStream(groundedSystemInstruction);
+          if (turnErr && emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+            await continueInterruptedStream(String(targetConfig?.systemInstruction || systemPrompt));
           }
         };
 
-        await streamGroundedTurn2(turn1ResolvedModel, turn2RoutePlan, turn2Config);
+        let lastGroundedInstruction = systemPrompt;
 
-        // Safety net: if a thinking model emitted only thoughts or errored with 0 answer tokens, recover on fast model
+        for (let round = 1; round <= MAX_SEARCH_ROUNDS; round++) {
+          if (clientClosed || res.writableEnded || pendingSearchCalls.length === 0) break;
+
+          const roundCalls = pendingSearchCalls
+            .splice(0, pendingSearchCalls.length)
+            .filter((c) => {
+              const key = c.query.trim().toLowerCase();
+              if (!key || allExecutedQueries.has(key)) return false;
+              allExecutedQueries.add(key);
+              return true;
+            })
+            .slice(0, 5);
+
+          if (roundCalls.length === 0) break;
+
+          const roundQueries = roundCalls.map((c) => c.query);
+          // Notify UI immediately so it shows live "Searching the web…" feedback for each round
+          res.write(JSON.stringify({ t: 'ws', q: roundQueries }) + '\n');
+
+          const roundResponses: WebSearchResponse[] = await Promise.all(
+            roundCalls.map((call) =>
+              executeLiveWebSearch(call.query, {
+                lang: uiLang,
+                topic: call.topic,
+              }).catch(() => ({ query: call.query, results: [] }))
+            )
+          );
+
+          allSearchResponses.push(...roundResponses);
+
+          for (const sr of roundResponses) {
+            for (const item of sr.results) {
+              const norm = item.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+              if (seenUrls.has(norm)) continue;
+              seenUrls.add(norm);
+              uiSources.push({ url: item.url, title: item.title });
+              if (uiSources.length >= 12) break;
+            }
+            if (uiSources.length >= 12) break;
+          }
+
+          if (!clientClosed && !res.writableEnded) {
+            res.write(
+              JSON.stringify({
+                t: 'src',
+                sources: uiSources,
+                searches: Array.from(allExecutedQueries),
+              }) + '\n'
+            );
+          }
+
+          const groundedBlock = allSearchResponses
+            .map((sr) => {
+              const lines = sr.results
+                .map(
+                  (r, i) =>
+                    `${i + 1}. ${r.title} (${r.url})${r.publishedAt ? ` [${r.publishedAt}]` : ''}\n   ${r.snippet}`
+                )
+                .join('\n');
+              return `Web search query: "${sr.query}"${sr.liveSummary ? `\nLive verified data: ${sr.liveSummary}` : ''}\n${lines || 'No results returned.'}`;
+            })
+            .join('\n\n');
+
+          const canFollowUp = round < MAX_SEARCH_ROUNDS;
+          const groundingDirective = canFollowUp
+            ? 'LIVE WEB SEARCH RESULTS (fetched right now — PRIMARY SOURCE OF TRUTH):\n' +
+              'RULES: (1) Base every factual claim strictly on these live results — NEVER override newer live results with older pre-training memory. ' +
+              '(2) If the results already answer the question accurately, answer immediately in the user\'s language without calling search_web again. ' +
+              '(3) ONLY if a critical fact is still missing or ambiguous in the snippets above, you may call `search_web` one more time with a sharper verification query (up to 3 queries). ' +
+              '(4) Never fabricate unverified names, dates, scores, versions, or statistics — clearly note anything unconfirmed.'
+            : 'LIVE WEB SEARCH RESULTS (final verification round — PRIMARY SOURCE OF TRUTH — do NOT call tools again):\n' +
+              'RULES: (1) Synthesize the answer directly and accurately in the user\'s language strictly from these live verified results. ' +
+              '(2) NEVER override live search data with outdated pre-training memory. ' +
+              '(3) If a detail is still not confirmed by the sources above, state honestly what was verified and what could not be confirmed — never guess or invent false information.';
+
+          lastGroundedInstruction = `${systemPrompt}\n\n${groundingDirective}\n\n${groundedBlock}`;
+
+          // Keep grounded synthesis fast & accurate: cap thinking at MEDIUM for 1.3 Ultra / UltraCode 1.1 and LOW for others
+          // so answers stream in ~2-4s without hanging or timing out after web search completes.
+          const groundedTier: EffortTier =
+            effectivePublicModel === 'longclaw-clawing-1.3-ultra' ||
+            effectivePublicModel === 'longclaw-ultracode-1.1'
+              ? 'balanced'
+              : 'light';
+          const turn2Fallbacks = FALLBACK_MODEL_CHAIN.filter((m) => m !== turn1ResolvedModel);
+          const turn2RoutePlan: SilentRoutePlan = {
+            ...routePlan,
+            tier: groundedTier,
+            primaryModel: turn1ResolvedModel,
+            fallbackModels: turn2Fallbacks,
+            includeThoughts: false,
+          };
+          const turn2ThinkingLevel =
+            turn1ResolvedModel.includes('flash-lite')
+              ? null
+              : effectivePublicModel === 'longclaw-clawing-1.3-ultra' ||
+                  effectivePublicModel === 'longclaw-ultracode-1.1'
+                ? ThinkingLevel.MEDIUM
+                : ThinkingLevel.LOW;
+          const turn2Config: any = {
+            systemInstruction: lastGroundedInstruction,
+            ...(canFollowUp
+              ? {
+                  tools: [{ functionDeclarations: [SEARCH_WEB_DECLARATION] }],
+                }
+              : {}),
+            ...(turn2ThinkingLevel
+              ? {
+                  thinkingConfig: {
+                    thinkingLevel: turn2ThinkingLevel,
+                    includeThoughts: false,
+                  },
+                }
+              : {}),
+          };
+
+          await runGroundedSynthesisTurn(turn1ResolvedModel, turn2RoutePlan, turn2Config, canFollowUp);
+
+          // If the model already streamed the grounded answer (no follow-up search requested), we're done!
+          if (emittedAnyAnswerText || pendingSearchCalls.length === 0) {
+            break;
+          }
+        }
+
+        // Safety net: if grounded synthesis emitted 0 answer tokens, recover immediately on fast model with all live facts
         if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
           const recoveryPlan: SilentRoutePlan = {
             tier: 'instant',
@@ -2083,9 +2220,14 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             autoSwitched: routePlan.autoSwitched,
             needsWebSearch: false,
           };
-          await streamGroundedTurn2(FAST_LITE_MODEL, recoveryPlan, {
-            systemInstruction: groundedSystemInstruction,
-          });
+          await runGroundedSynthesisTurn(
+            FAST_LITE_MODEL,
+            recoveryPlan,
+            {
+              systemInstruction: lastGroundedInstruction,
+            },
+            false
+          );
         }
       } else if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
         // Turn 1 safety net: if a thinking model produced thoughts/metadata with 0 answer tokens OR dropped mid-thinking (e.g. 503),
@@ -3997,7 +4139,7 @@ app.post('/api/os-agent', osAgentRateLimit, async (req: Request, res: Response) 
             primaryModel: FAST_LITE_MODEL,
             fallbackModels: [DEFAULT_BACKEND_MODEL],
             includeThoughts: false,
-            routedPublicModel: 'longclaw-clawing-1.1-low',
+            routedPublicModel: 'longclaw-clawing-1.3-low',
             autoSwitched: false,
             needsWebSearch: false,
           }

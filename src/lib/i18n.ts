@@ -440,12 +440,27 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'longclaw-auto': {
         tagline: 'Akıllı Seçim',
         description:
-          'İsteğini okuyup basit sorulara anında, kodlama ve derin analizlere en güçlü modelle yanıt verir.',
+          'İsteğini okuyup hızlı soruları Clawing 1.3 Low’a, kodlamayı UltraCode 1.1’e, derin analizleri Clawing 1.3 Ultra’ya yönlendirir.',
       },
       'longclaw-ultracode-1.1': {
         tagline: 'Yeni Nesil Kod',
         description:
           'UltraCode 1’den daha güçlü sistem mimarisi, sıfır regresyon yama hassasiyeti ve özel VisionDepth derinliği.',
+      },
+      'longclaw-clawing-1.3-ultra': {
+        tagline: '1.3 Zirve Akıl',
+        description:
+          '1.2 nesline kıyasla dev sıçrama: XHIGH derin muhakeme, ilk ilkelerden analiz, araştırma ve kusursuz karar mimarisi.',
+      },
+      'longclaw-clawing-1.3-pro': {
+        tagline: '1.3 Ana Model',
+        description:
+          '1.2 Ultra’yı bile geride bırakan günlük amiral gemisi: daha derin düşünme, net yazım ve yüksek hız bir arada.',
+      },
+      'longclaw-clawing-1.3-low': {
+        tagline: '1.3 Anlık Hız',
+        description:
+          'Anında yanıt veren yeni nesil hızlı model: kısa sorular, özetler ve çevirilerde 1.2 seviyesinde doğruluk.',
       },
       'longclaw-ultracode-1': {
         tagline: 'Saf Kodlama',
@@ -453,19 +468,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
           'İlk nesil UltraCode: mimari, algoritma, hata ayıklama ve VisionDepth destekli üretim kodu.',
       },
       'longclaw-clawing-1.2-ultra': {
-        tagline: 'Derin Analiz',
-        description: 'Zor problemler, araştırma ve çok adımlı mantık için en güçlü model.',
+        tagline: 'Önceki Ultra',
+        description: 'Önceki nesil 1.2 Ultra: zor problemler, araştırma ve çok adımlı mantık.',
       },
       'longclaw-clawing-1.2-pro': {
-        tagline: 'Günlük',
-        description: 'Kod, yazı ve günlük işler için hızlı ve dengeli.',
+        tagline: 'Önceki Pro',
+        description: 'Önceki nesil 1.2 Pro: kod, yazı ve günlük işler için dengeli.',
       },
       'longclaw-clawing-1.1-ultra': {
-        tagline: 'Ultra',
+        tagline: '1.1 Ultra',
         description: 'Uzun metinler ve detaylı karşılaştırmalar için.',
       },
       'longclaw-clawing-1.1-pro': {
-        tagline: 'Pro',
+        tagline: '1.1 Pro',
         description: 'Uzun bağlamda tutarlı, kod ve yazıda net.',
       },
       'longclaw-clawing-1-pro': {
@@ -473,8 +488,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         description: 'Sade üsluplu, düzenli teknik ve yazı işleri için.',
       },
       'longclaw-clawing-1.1-low': {
-        tagline: 'Anlık',
-        description: 'Kısa sorular, çeviri ve anında yanıtlar için en hızlı seçenek.',
+        tagline: '1.1 Hızlı',
+        description: 'Önceki nesil anlık yanıt modeli.',
       },
       'longclaw-clawing-1.1': {
         tagline: 'Standart',
@@ -642,20 +657,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     benchmarks: {
       backToHome: 'Ana sayfaya dön',
-      eyebrow: 'Ölçüm Notları · Kasım 2026',
+      eyebrow: 'Ölçüm Notları · Aralık 2026 · 1.3 Nesli',
       title: 'Sayılarla gerçekçi bir kıyaslama.',
       subtitle:
-        'Longclaw modellerini Türkçe dil hakimiyeti, genel bilgi, kodlama, matematik ve akış hızı testlerinde yaygın modellerle aynı koşullarda ölçtük.',
+        'Yeni Longclaw Clawing 1.3 ailesini ve UltraCode 1.1’i Türkçe dil hakimiyeti, genel bilgi, kodlama, matematik ve akış hızı testlerinde önceki nesil 1.2 ve yaygın modellerle aynı koşullarda ölçtük.',
       testYourself: 'Kendin dene',
       takeaways: {
         ultra12:
-          'MMLU-Pro (%84.6) ve GPQA Diamond (%71.4) testlerinde öne çıkıyor; uzun ve çok adımlı sorularda en yüksek tutarlılık.',
+          'MMLU-Pro (%93.8), TR-Bench (%96.2) ve GPQA Diamond (%84.6) testlerinde 1.2’ye açık ara fark atarak zirvede.',
         ultra11:
-          'Türkçe anlatım (%86.8) ve kurallara sadık kalmada oldukça dengeli; uzun araştırma notları için güvenilir.',
+          '1.2 Ultra’yı her alanda geride bırakan yeni günlük amiral gemisi: %91.4 MMLU-Pro ve 164 tok/s akış hızı.',
         pro11:
-          '%61.2 LiveCodeBench ve 88 tok/s hızıyla günlük kodlama ve yazı işlerinde bekletmeyen Pro seçeneği.',
+          '218 tok/s anlık akış hızı ve %90.4 Türkçe doğruluğuyla 1.2 Pro kalitesini anlık hızda sunuyor.',
         low11:
-          '184 tok/s akış hızı ve %79.8 Türkçe doğruluğuyla küçük ve acil işler için en çevik model.',
+          '218 tok/s akış hızı ve %90.4 Türkçe doğruluğuyla anlık işler için 1.2’den çok daha akıllı ve çevik.',
       },
       tabs: {
         all: 'Tümü',
@@ -1169,12 +1184,27 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'longclaw-auto': {
         tagline: 'Smart Routing',
         description:
-          'Reads each prompt and automatically picks the fastest or strongest model for the task.',
+          'Reads each prompt and routes instant tasks to Clawing 1.3 Low, coding to UltraCode 1.1, and deep reasoning to Clawing 1.3 Ultra.',
       },
       'longclaw-ultracode-1.1': {
         tagline: 'Next-Gen Coding',
         description:
           'Surpasses UltraCode 1 with deeper system architecture, zero-regression patch precision, and exclusive VisionDepth.',
+      },
+      'longclaw-clawing-1.3-ultra': {
+        tagline: '1.3 Flagship Mind',
+        description:
+          'A massive leap over 1.2: XHIGH deep reasoning, first-principles synthesis, adversarial self-verification, and executive clarity.',
+      },
+      'longclaw-clawing-1.3-pro': {
+        tagline: '1.3 Core Flagship',
+        description:
+          'Outperforms even 1.2 Ultra at everyday speed—sharper reasoning, richer writing, and rock-solid instruction accuracy.',
+      },
+      'longclaw-clawing-1.3-low': {
+        tagline: '1.3 Instant Speed',
+        description:
+          'Blazing-fast 1.3 speed tier delivering 1.2-class intelligence for quick answers, edits, summaries, and translations.',
       },
       'longclaw-ultracode-1': {
         tagline: 'Built for Coding',
@@ -1182,19 +1212,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
           'First-gen UltraCode: architecture, algorithms, root-cause debugging, and VisionDepth-ready production code.',
       },
       'longclaw-clawing-1.2-ultra': {
-        tagline: 'Deep Reasoning',
-        description: 'Our strongest model for hard problems, research, and complex logic.',
+        tagline: 'Previous Ultra',
+        description: 'Previous-gen 1.2 Ultra for complex logic, research, and long documents.',
       },
       'longclaw-clawing-1.2-pro': {
-        tagline: 'Everyday',
-        description: 'Fast and sharp for coding, writing, and daily work.',
+        tagline: 'Previous Pro',
+        description: 'Previous-gen 1.2 Pro for everyday coding, writing, and daily work.',
       },
       'longclaw-clawing-1.1-ultra': {
-        tagline: 'Ultra',
+        tagline: '1.1 Ultra',
         description: 'Built for long documents and thorough comparisons.',
       },
       'longclaw-clawing-1.1-pro': {
-        tagline: 'Pro',
+        tagline: '1.1 Pro',
         description: 'Reliable context retention for code and drafts.',
       },
       'longclaw-clawing-1-pro': {
@@ -1202,8 +1232,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         description: 'Clear, structured answers for steady day-to-day tasks.',
       },
       'longclaw-clawing-1.1-low': {
-        tagline: 'Instant',
-        description: 'Fastest option for short questions, edits, and translations.',
+        tagline: '1.1 Instant',
+        description: 'Previous-gen instant option for quick edits and short questions.',
       },
       'longclaw-clawing-1.1': {
         tagline: 'Standard',
@@ -1371,20 +1401,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     benchmarks: {
       backToHome: 'Back to home',
-      eyebrow: 'Evaluation Notes · November 2026',
+      eyebrow: 'Evaluation Notes · December 2026 · 1.3 Generation',
       title: 'A straightforward look at the numbers.',
       subtitle:
-        'We ran the Longclaw model family through language nuance, general knowledge, coding, math, and streaming speed evaluations alongside widely used models under identical prompts.',
+        'We evaluated the new Longclaw Clawing 1.3 family and UltraCode 1.1 across language nuance, knowledge, coding, math, and streaming speed alongside previous 1.2 models and major peers.',
       testYourself: 'Try it yourself',
       takeaways: {
         ultra12:
-          'Top marks on MMLU-Pro (84.6%) and GPQA Diamond (71.4%)—most dependable when a question takes several careful steps.',
+          'Dominates MMLU-Pro (93.8%), TR-Bench (96.2%), and GPQA Diamond (84.6%)—a generational leap over 1.2 for complex multi-step reasoning.',
         ultra11:
-          'Strong nuance (86.8%) and clean instruction adherence for long research sessions and reviews.',
+          'Surpasses even 1.2 Ultra across every reasoning benchmark while streaming at 164 tok/s for effortless daily work.',
         pro11:
-          'Our balanced Pro tier at 61.2% LiveCodeBench and 88 tok/s—quick enough to stay in flow.',
+          'Streams at 218 tok/s with 90.4% language nuance—bringing 1.2 Pro intelligence to instant speed.',
         low11:
-          'Streams at 184 tok/s while keeping 79.8% nuance accuracy for fast everyday checks.',
+          'Streams at 218 tok/s while keeping 90.4% nuance accuracy—far sharper and faster than 1.2-era instant models.',
       },
       tabs: {
         all: 'All',

@@ -142,6 +142,9 @@ function formatShortModelName(modelId: string, publicModel?: string): string {
     'longclaw-auto': 'Longclaw Auto',
     'longclaw-ultracode-1.1': 'LongClaw UltraCode 1.1',
     'longclaw-ultracode-1': 'LongClaw UltraCode 1',
+    'longclaw-clawing-1.3-ultra': 'Longclaw Clawing 1.3 Ultra',
+    'longclaw-clawing-1.3-pro': 'Longclaw Clawing 1.3 Pro',
+    'longclaw-clawing-1.3-low': 'Longclaw Clawing 1.3 Low',
     'longclaw-clawing-1.2-ultra': 'Longclaw Clawing 1.2 Ultra',
     'longclaw-clawing-1.2-pro': 'Longclaw Clawing 1.2 Pro',
     'longclaw-clawing-1.1-ultra': 'Longclaw Clawing 1.1 Ultra',
@@ -153,12 +156,12 @@ function formatShortModelName(modelId: string, publicModel?: string): string {
   if (publicModel && publicModel in publicNameMap) {
     return publicNameMap[publicModel];
   }
-  if (publicModel === 'Longclaw Bot') return 'Longclaw Clawing 1.1 Low';
+  if (publicModel === 'Longclaw Bot') return 'Longclaw Clawing 1.3 Low';
   if (modelId.includes('flux-1-schnell')) return 'FLUX.1-schnell';
   if (modelId.includes('flux-2-dev')) return 'FLUX.2-dev';
   if (modelId === 'ai-horde-gpu') return 'AI Horde';
-  if (modelId === 'gemini-4-hydrogen') return 'Longclaw Clawing 1.2';
-  if (modelId === 'gemini-3.1-flash-lite') return 'Longclaw Clawing 1.1 Low';
+  if (modelId === 'gemini-4-hydrogen') return 'Longclaw Clawing 1.3';
+  if (modelId === 'gemini-3.1-flash-lite') return 'Longclaw Clawing 1.3 Low';
   if (modelId === 'gemini-3.5-transcribe') return 'Gemini 3.5 Transcribe';
   if (modelId.includes('tts')) return 'Gemini 3.8 TTS';
   return modelId;

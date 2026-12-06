@@ -173,19 +173,19 @@ export function HeroChatShowcase({
           {
             label: 'E-posta',
             thinking: 'Son e-postalar özetleniyor…',
-            route: 'Clawing 1.2 Pro',
+            route: 'Clawing 1.3 Pro',
             Icon: Mail,
           },
           {
             label: 'Canlı kod',
             thinking: 'Canlı önizleme oluşturuluyor…',
-            route: 'Clawing 1.2 Pro',
+            route: 'UltraCode 1.1',
             Icon: Code2,
           },
           {
             label: '/takvim',
             thinking: 'Takvim kaydı ekleniyor…',
-            route: 'Clawing 1.1 Low',
+            route: 'Clawing 1.3 Low',
             Icon: Calendar,
           },
         ]
@@ -193,19 +193,19 @@ export function HeroChatShowcase({
           {
             label: 'Inbox',
             thinking: 'Summarizing recent threads…',
-            route: 'Clawing 1.2 Pro',
+            route: 'Clawing 1.3 Pro',
             Icon: Mail,
           },
           {
             label: 'Live code',
             thinking: 'Building interactive preview…',
-            route: 'Clawing 1.2 Pro',
+            route: 'UltraCode 1.1',
             Icon: Code2,
           },
           {
             label: '/calendar',
             thinking: 'Scheduling on Calendar…',
-            route: 'Clawing 1.1 Low',
+            route: 'Clawing 1.3 Low',
             Icon: Calendar,
           },
         ];

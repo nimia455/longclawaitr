@@ -2,6 +2,9 @@ export type ChatModelId =
   | 'longclaw-auto'
   | 'longclaw-ultracode-1.1'
   | 'longclaw-ultracode-1'
+  | 'longclaw-clawing-1.3-ultra'
+  | 'longclaw-clawing-1.3-pro'
+  | 'longclaw-clawing-1.3-low'
   | 'longclaw-clawing-1.2-ultra'
   | 'longclaw-clawing-1.2-pro'
   | 'longclaw-clawing-1.1-ultra'
@@ -35,7 +38,7 @@ export const CHAT_MODELS: ChatModelOption[] = [
     shortName: 'Otomatik',
     tagline: 'Akıllı Seçim',
     description:
-      'İsteğini okuyup basit sorulara anında, kodlama ve derin analizlere en güçlü modelle yanıt verir.',
+      'İsteğini okuyup basit sorulara Clawing 1.3 Low ile anında, kodlamaya UltraCode 1.1 ile, derin analizlere Clawing 1.3 Ultra ile yanıt verir.',
     inFamily: true,
   },
   {
@@ -45,6 +48,33 @@ export const CHAT_MODELS: ChatModelOption[] = [
     tagline: 'Yeni Nesil Kod',
     description:
       'UltraCode 1’in yeni nesil sürümü: daha keskin sistem mimarisi, sıfır regresyon yama hassasiyeti ve özel VisionDepth.',
+    inFamily: true,
+  },
+  {
+    id: 'longclaw-clawing-1.3-ultra',
+    name: 'Longclaw Clawing 1.3 Ultra',
+    shortName: 'Clawing 1.3 Ultra',
+    tagline: '1.3 Zirve Akıl',
+    description:
+      'Clawing 1.2’ye kıyasla devasa sıçrama: XHIGH derin muhakeme, ilk ilkelerden analiz, sıfır hata odaklı araştırma ve karar mimarisi.',
+    inFamily: true,
+  },
+  {
+    id: 'longclaw-clawing-1.3-pro',
+    name: 'Longclaw Clawing 1.3 Pro',
+    shortName: 'Clawing 1.3 Pro',
+    tagline: '1.3 Ana Model',
+    description:
+      '1.2 Ultra’yı bile geride bırakan yeni nesil günlük amiral gemisi: daha derin akıl yürütme, keskin yazım ve yüksek hız bir arada.',
+    inFamily: true,
+  },
+  {
+    id: 'longclaw-clawing-1.3-low',
+    name: 'Longclaw Clawing 1.3 Low',
+    shortName: 'Clawing 1.3 Low',
+    tagline: '1.3 Anlık Hız',
+    description:
+      'Bekletmeden akan yeni nesil hızlı model: anlık sorular, özetler, çeviriler ve hızlı iş akışlarında 1.2 sınıfı zekâ.',
     inFamily: true,
   },
   {
@@ -60,31 +90,31 @@ export const CHAT_MODELS: ChatModelOption[] = [
     id: 'longclaw-clawing-1.2-ultra',
     name: 'Longclaw Clawing 1.2 Ultra',
     shortName: 'Clawing 1.2 Ultra',
-    tagline: 'En kapsamlı',
-    description: 'Uzun metinler, teknik incelemeler ve çok adımlı kararlar için en derin model.',
-    inFamily: true,
+    tagline: 'Önceki Ultra',
+    description: 'Önceki nesil 1.2 Ultra: uzun metinler, teknik incelemeler ve çok adımlı kararlar.',
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.2-pro',
     name: 'Longclaw Clawing 1.2 Pro',
     shortName: 'Clawing 1.2 Pro',
-    tagline: 'Günlük denge',
-    description: 'Kod, yazı ve günlük işlerde hız ile doğruluğu dengede tutan ana çalışma modeli.',
-    inFamily: true,
+    tagline: 'Önceki Pro',
+    description: 'Önceki nesil 1.2 Pro: kod, yazı ve günlük işlerde hız ile doğruluğu dengede tutan sürüm.',
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.1-ultra',
     name: 'Longclaw Clawing 1.1 Ultra',
     shortName: 'Clawing 1.1 Ultra',
-    tagline: 'Derin analiz',
+    tagline: '1.1 Ultra',
     description: 'Mimari tasarım, uzun araştırma notları ve aşamalı akıl yürütme için sakin ve titiz model.',
-    inFamily: true,
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.1-pro',
     name: 'Longclaw Clawing 1.1 Pro',
     shortName: 'Clawing 1.1 Pro',
-    tagline: 'Önceki Pro',
+    tagline: '1.1 Pro',
     description: 'Clawing 1.1 tabanlı Pro sürümü; düzenli kod çıktısı ve uzun konuşmalarda tutarlı takip.',
     inFamily: false,
   },
@@ -100,9 +130,9 @@ export const CHAT_MODELS: ChatModelOption[] = [
     id: 'longclaw-clawing-1.1-low',
     name: 'Longclaw Clawing 1.1 Low',
     shortName: 'Clawing 1.1 Low',
-    tagline: 'Hızlı yanıt',
-    description: 'Kısa sorular, hızlı çeviriler ve taslak düzeltmeleri için bekletmeden yanıt verir.',
-    inFamily: true,
+    tagline: '1.1 Hızlı',
+    description: 'Önceki nesil hızlı yanıt modeli; kısa sorular ve hızlı taslak düzeltmeleri için.',
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.1',

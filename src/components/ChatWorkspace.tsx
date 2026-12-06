@@ -4935,18 +4935,30 @@ export function ChatWorkspace({
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-2.5">
-                  {streamingModelId && (
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--mut)] select-none">
-                      <ModelLogo modelId={streamingModelId} className="w-3.5 h-3.5 shrink-0" />
-                      <span>{getChatModelOption(streamingModelId).shortName}</span>
-                    </div>
-                  )}
-
                   {streamingThoughts && (
-                    <div className="text-xs text-[var(--mut)] space-y-1.5">
-                      <div className="flex items-center gap-1.5 font-medium py-0.5">
-                        <ReasoningIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                        <span className="animate-shimmer">{cText.thinking}</span>
+                    <div className="text-xs text-[var(--mut)] space-y-2">
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <div className="flex items-center gap-2 font-medium">
+                          <ReasoningIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                          <span className="animate-shimmer">{cText.thinking}</span>
+                        </div>
+                        {!streamingText && (
+                          <div
+                            className="w-28 h-[2px] rounded-full bg-[var(--bd)]/75 overflow-hidden relative"
+                            aria-hidden="true"
+                          >
+                            <motion.span
+                              className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[var(--editorial-accent)]/85"
+                              initial={{ x: '-100%' }}
+                              animate={{ x: '220%' }}
+                              transition={{
+                                duration: 1.35,
+                                repeat: Infinity,
+                                ease: [0.4, 0, 0.2, 1],
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                       <p className="well-3d p-3 rounded-xl text-[13px] whitespace-pre-line leading-relaxed">
                         {streamingThoughts}
@@ -4992,7 +5004,7 @@ export function ChatWorkspace({
                     </div>
                   ) : streamingSearches.length > 0 ? (
                     <div
-                      className="inline-flex flex-col gap-2 py-1.5"
+                      className="flex flex-col gap-2 py-1.5"
                       role="status"
                       aria-label={cText.searchingWeb}
                     >
@@ -5021,9 +5033,9 @@ export function ChatWorkspace({
                         />
                       </div>
                     </div>
-                  ) : (
+                  ) : !streamingThoughts ? (
                     <div
-                      className="inline-flex flex-col gap-2 py-1.5"
+                      className="flex flex-col justify-center gap-2 min-h-[28px] py-0.5"
                       role="status"
                       aria-label={cText.thinking}
                     >
@@ -5047,7 +5059,7 @@ export function ChatWorkspace({
                         />
                       </div>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}

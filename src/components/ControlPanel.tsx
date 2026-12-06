@@ -1240,7 +1240,10 @@ export function ControlPanel({
           item.category === 'rule'
             ? item.category
             : 'knowledge';
-        nextMemories = [...nextMemories, createModelMemoryItem(cleanedText, cat, actor)];
+        nextMemories = [
+          ...nextMemories,
+          createModelMemoryItem({ text: cleanedText, category: cat, createdBy: actor }),
+        ];
         existingLower.add(key);
         actuallyAdded.push({ text: cleanedText, category: cat });
       }
@@ -1322,7 +1325,10 @@ export function ControlPanel({
     setSavingMemories(true);
     try {
       const actor = user?.email || user?.uid || 'admin';
-      const next = [...modelMemories, createModelMemoryItem(cleaned, manualMemoryCategory, actor)];
+      const next = [
+        ...modelMemories,
+        createModelMemoryItem({ text: cleaned, category: manualMemoryCategory, createdBy: actor }),
+      ];
       await saveModelMemories(next, actor);
       setManualMemoryText('');
       showToast(tr ? 'Bilgi modelin aklına kazındı.' : 'Fact engraved into model memory.');
@@ -3400,7 +3406,7 @@ export function ControlPanel({
                       }
                       placeholder={
                         tr
-                          ? 'Duyuru metni (ör. Longclaw Clawing 1.2 artık aktif.)'
+                          ? 'Duyuru metni (ör. Longclaw Clawing 1.3 artık aktif.)'
                           : 'Announcement message shown to workspace users'
                       }
                       className="well-3d w-full px-3.5 py-2 rounded-xl text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"

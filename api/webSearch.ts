@@ -524,6 +524,27 @@ async function fetchDuckDuckGoHtml(query: string): Promise<WebSearchResult[]> {
   }
 }
 
+async function fetchGoogleNewsRss(query: string, isTr: boolean): Promise<WebSearchResult[]> {
+  try {
+    const hl = isTr ? 'tr' : 'en-US';
+    const gl = isTr ? 'TR' : 'US';
+    const ceid = isTr ? 'TR:tr' : 'US:en';
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept-Language': isTr ? 'tr-TR,tr;q=0.9,en;q=0.7' : 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(2800),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRssItems(xml).slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 async function fetchWikipediaSummary(query: string, isTr: boolean): Promise<WebSearchResult[]> {
   try {
     const host = isTr ? 'tr.wikipedia.org' : 'en.wikipedia.org';
@@ -537,7 +558,7 @@ async function fetchWikipediaSummary(query: string, isTr: boolean): Promise<WebS
     if (!res.ok) return [];
     const data: any = await res.json();
     const items = Array.isArray(data?.query?.search) ? data.query.search : [];
-    return items
+    const baseResults: WebSearchResult[] = items
       .map((item: any) => {
         const title = String(item?.title || '').trim();
         if (!title) return null;
@@ -546,17 +567,111 @@ async function fetchWikipediaSummary(query: string, isTr: boolean): Promise<WebS
         return {
           title: `${title} — Wikipedia`,
           url,
-          snippet: snippet.slice(0, 300),
+          snippet: snippet.slice(0, 400),
           source: host,
         };
       })
       .filter((x: WebSearchResult | null): x is WebSearchResult => Boolean(x));
+
+    // Enrich top Wikipedia hit with full lead paragraph from REST summary endpoint for high factual precision
+    if (baseResults.length > 0 && items[0]?.title) {
+      try {
+        const slug = encodeURIComponent(String(items[0].title).trim().replace(/\s+/g, '_'));
+        const sumRes = await fetch(`https://${host}/api/rest_v1/page/summary/${slug}`, {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(1800),
+        });
+        if (sumRes.ok) {
+          const sumData: any = await sumRes.json();
+          const extract = typeof sumData?.extract === 'string' ? sumData.extract.trim() : '';
+          if (extract && extract.length > baseResults[0].snippet.length) {
+            baseResults[0].snippet = extract.slice(0, 650);
+          }
+        }
+      } catch {}
+    }
+
+    return baseResults;
   } catch {
     return [];
   }
 }
 
-function deduplicateResults(items: WebSearchResult[], limit = 7): WebSearchResult[] {
+async function fetchPageExcerpt(url: string): Promise<string | null> {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    // Skip redirectors, heavy binary/social domains, or already-rich API sources
+    if (
+      host.includes('news.google.com') ||
+      host.includes('youtube.com') ||
+      host.includes('youtu.be') ||
+      host.includes('twitter.com') ||
+      host.includes('x.com') ||
+      host.includes('instagram.com') ||
+      host.includes('tiktok.com') ||
+      host.includes('facebook.com') ||
+      host.includes('wikipedia.org') ||
+      host.includes('open-meteo.com') ||
+      host.includes('coingecko.com') ||
+      host.includes('exchangerate-api.com') ||
+      /\.(pdf|png|jpe?g|webp|gif|mp4|zip)$/i.test(parsed.pathname)
+    ) {
+      return null;
+    }
+
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!res.ok) return null;
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
+      return null;
+    }
+    const html = (await res.text()).slice(0, 120_000);
+    // Extract meta description + clean body paragraphs
+    const metaDescMatch =
+      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i) ||
+      html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
+    const metaDesc = metaDescMatch ? stripTags(metaDescMatch[1]) : '';
+
+    const cleanedHtml = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+      .replace(/<header[\s\S]*?<\/header>/gi, ' ')
+      .replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
+
+    const paragraphs: string[] = [];
+    const pMatches = cleanedHtml.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/gi);
+    for (const pm of pMatches) {
+      const txt = stripTags(pm[1]);
+      if (txt.length >= 45 && !/cookie|çerez|subscribe|abone\s+ol|sign\s+in|gizlilik/i.test(txt)) {
+        paragraphs.push(txt);
+        if (paragraphs.join(' ').length >= 650) break;
+      }
+    }
+
+    const combined = [metaDesc, ...paragraphs]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (combined.length < 60) return null;
+    return combined.slice(0, 720);
+  } catch {
+    return null;
+  }
+}
+
+function deduplicateResults(items: WebSearchResult[], limit = 9): WebSearchResult[] {
   const seen = new Set<string>();
   const out: WebSearchResult[] = [];
   for (const item of items) {
@@ -591,19 +706,26 @@ export async function executeLiveWebSearch(
 
   const isNewsLike =
     topic === 'news' ||
-    /\b(news|latest|today|yesterday|this\s*week|breaking|announced|release|launched|won|winner|score|match|game|election|update|2025|2026|haber|haberler|son\s*dakika|gündem|bugün|dün|maç|skor|skoru|kazandı|yeni|güncel)\b/i.test(
+    /\b(news|latest|today|yesterday|this\s*week|breaking|announced|release|launched|won|winner|score|match|game|election|update|current|now|champion|coach|manager|ceo|president|prime\s*minister|2025|2026|2027|haber|haberler|son\s*dakika|gündem|bugün|dün|maç|skor|skoru|kazandı|yeni|güncel|şu\s*an|şampiyon|teknik\s*direktör|seçim|çıktı\s*mı)\b/i.test(
       query
     );
 
   const weatherLoc = extractWeatherLocation(query);
 
-  const [weatherHit, cryptoHit, fxHit, bingWeb, bingNews] = await Promise.all([
-    weatherLoc ? fetchLiveWeather(weatherLoc, effectiveLang) : Promise.resolve(null),
-    fetchLiveCrypto(query),
-    fetchLiveFx(query),
-    fetchBingWebRss(query, isTr),
-    isNewsLike ? fetchBingNewsRss(query, isTr) : Promise.resolve([]),
-  ]);
+  // Query multiple live engines in parallel for broad, verified coverage without slow sequential fallbacks
+  const [weatherHit, cryptoHit, fxHit, bingWeb, bingNews, googleNews, ddgResults, wikiResults] =
+    await Promise.all([
+      weatherLoc ? fetchLiveWeather(weatherLoc, effectiveLang) : Promise.resolve(null),
+      fetchLiveCrypto(query),
+      fetchLiveFx(query),
+      fetchBingWebRss(query, isTr),
+      isNewsLike ? fetchBingNewsRss(query, isTr) : Promise.resolve([]),
+      isNewsLike ? fetchGoogleNewsRss(query, isTr) : Promise.resolve([]),
+      fetchDuckDuckGoHtml(query),
+      topic === 'weather' || topic === 'finance'
+        ? Promise.resolve([])
+        : fetchWikipediaSummary(query, isTr),
+    ]);
 
   const liveSummaries: string[] = [];
   const merged: WebSearchResult[] = [];
@@ -621,23 +743,35 @@ export async function executeLiveWebSearch(
     merged.push(fxHit.result);
   }
 
-  // Prioritize news results first when query is news/current-events oriented
+  // Prioritize news + authoritative web results when query is news/current-events oriented
   if (isNewsLike) {
-    merged.push(...bingNews, ...bingWeb);
+    merged.push(...bingNews, ...googleNews, ...bingWeb, ...ddgResults, ...wikiResults);
   } else {
-    merged.push(...bingWeb, ...bingNews);
+    merged.push(...bingWeb, ...ddgResults, ...wikiResults, ...bingNews, ...googleNews);
   }
 
-  // Fallback to DuckDuckGo HTML + Wikipedia if Bing returned sparse results
-  if (merged.length < 3) {
-    const [ddgResults, wikiResults] = await Promise.all([
-      fetchDuckDuckGoHtml(query),
-      fetchWikipediaSummary(query, isTr),
-    ]);
-    merged.push(...ddgResults, ...wikiResults);
+  const deduped = deduplicateResults(merged, 9);
+
+  // Enrich top 2 web hits with deeper page excerpts in parallel (fast 2.2s budget) so the model reads full facts
+  const candidatesToEnrich = deduped
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => item.snippet.length < 360)
+    .slice(0, 2);
+
+  if (candidatesToEnrich.length > 0) {
+    const excerpts = await Promise.all(
+      candidatesToEnrich.map(({ item }) => fetchPageExcerpt(item.url))
+    );
+    excerpts.forEach((excerpt, i) => {
+      if (excerpt) {
+        const target = deduped[candidatesToEnrich[i].idx];
+        if (target && excerpt.length > target.snippet.length) {
+          target.snippet = excerpt;
+        }
+      }
+    });
   }
 
-  const deduped = deduplicateResults(merged, 7);
   const response: WebSearchResponse = {
     query,
     ...(liveSummaries.length > 0 ? { liveSummary: liveSummaries.join('\n') } : {}),

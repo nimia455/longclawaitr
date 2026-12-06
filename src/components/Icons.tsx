@@ -150,6 +150,132 @@ export function GeminiLogo({ className = 'w-[19px] h-[19px]' }: { className?: st
 }
 
 /**
+ * Longclaw Clawing 1.3 Ultra: Next-gen flagship interlocking rings in luminous aurora gold-crimson-indigo
+ * with a crisp platinum 4-point zenith star.
+ */
+export function Clawing13UltraLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `c13u-r1-${id}`;
+  const ring2 = `c13u-r2-${id}`;
+  const star = `c13u-st-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F59E0B" />
+          <stop offset="46%" stopColor="#E11D48" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="30" y1="3" x2="3" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="48%" stopColor="#A855F7" />
+          <stop offset="100%" stopColor="#FBBF24" />
+        </linearGradient>
+        <linearGradient id={star} x1="20" y1="1" x2="30" y2="11" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="50%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.55}
+        highlightOpacity={0.46}
+      />
+      <path
+        d="M25.6 1.5L26.85 4.95L30.3 6.2L26.85 7.45L25.6 10.9L24.35 7.45L20.9 6.2L24.35 4.95L25.6 1.5Z"
+        fill={`url(#${star})`}
+      />
+      <circle cx="16" cy="16" r="1.95" fill={`url(#${star})`} />
+    </svg>
+  );
+}
+
+/**
+ * Longclaw Clawing 1.3 Pro: Next-gen everyday flagship rings in vivid sapphire-teal-indigo prism
+ */
+export function Clawing13ProLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `c13p-r1-${id}`;
+  const ring2 = `c13p-r2-${id}`;
+  const dot = `c13p-d-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="2" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0284C7" />
+          <stop offset="50%" stopColor="#2563EB" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="29" y1="3" x2="4" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2DD4BF" />
+          <stop offset="52%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#4F46E5" />
+        </linearGradient>
+        <linearGradient id={dot} x1="22" y1="3" x2="29" y2="10" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5EEAD4" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.5}
+        highlightOpacity={0.44}
+      />
+      <path
+        d="M25.7 2.8L26.55 5.15L28.9 6.0L26.55 6.85L25.7 9.2L24.85 6.85L22.5 6.0L24.85 5.15L25.7 2.8Z"
+        fill={`url(#${dot})`}
+      />
+    </svg>
+  );
+}
+
+/**
+ * Longclaw Clawing 1.3 Low: Next-gen instant-speed rings in electric emerald-cyan-amber flash gradient
+ */
+export function Clawing13LowLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `c13l-r1-${id}`;
+  const ring2 = `c13l-r2-${id}`;
+  const bolt = `c13l-b-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="3" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#10B981" />
+          <stop offset="52%" stopColor="#06B6D4" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="29" y1="4" x2="4" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="50%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#0EA5E9" />
+        </linearGradient>
+        <linearGradient id={bolt} x1="13" y1="11" x2="19" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#10B981" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.4}
+        highlightOpacity={0.42}
+      />
+      <path
+        d="M17.1 11.4L13.3 16.5H16.2L15.1 20.6L18.9 15.5H16.0L17.1 11.4Z"
+        fill={`url(#${bolt})`}
+      />
+    </svg>
+  );
+}
+
+/**
  * Longclaw Clawing 1.2 Ultra: Signature interlocking rings in flagship prism violet-cyan-gold gradient
  */
 export function Clawing12UltraLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
@@ -508,6 +634,15 @@ export function ModelLogo({
   }
   if (modelId === 'longclaw-ultracode-1') {
     return <UltraCode1Logo className={className} />;
+  }
+  if (modelId === 'longclaw-clawing-1.3-ultra') {
+    return <Clawing13UltraLogo className={className} />;
+  }
+  if (modelId === 'longclaw-clawing-1.3-pro') {
+    return <Clawing13ProLogo className={className} />;
+  }
+  if (modelId === 'longclaw-clawing-1.3-low') {
+    return <Clawing13LowLogo className={className} />;
   }
   if (modelId === 'longclaw-clawing-1.2-ultra') {
     return <Clawing12UltraLogo className={className} />;

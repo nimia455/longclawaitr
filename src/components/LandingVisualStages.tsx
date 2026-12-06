@@ -155,7 +155,7 @@ export function ReasoningFlowShowcaseCard({
   > = {
     quick: {
       label: isTr ? 'Hızlı' : 'Quick',
-      routeLabel: 'Clawing 1.1 Low',
+      routeLabel: 'Clawing 1.3 Low',
       latency: '0.4s',
       activeNodes: [0, 3],
       steps: isTr
@@ -170,7 +170,7 @@ export function ReasoningFlowShowcaseCard({
     },
     balanced: {
       label: isTr ? 'Dengeli' : 'Balanced',
-      routeLabel: 'Clawing 1.2 Pro',
+      routeLabel: 'Clawing 1.3 Pro',
       latency: '1.1s',
       activeNodes: [0, 1, 3],
       steps: isTr
@@ -187,7 +187,7 @@ export function ReasoningFlowShowcaseCard({
     },
     deep: {
       label: isTr ? 'Derin' : 'Deep',
-      routeLabel: 'Clawing 1.2 Ultra',
+      routeLabel: 'Clawing 1.3 Ultra',
       latency: '2.6s',
       activeNodes: [0, 1, 2, 3],
       steps: isTr
