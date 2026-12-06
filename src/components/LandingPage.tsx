@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Menu,
   X,
+  Smartphone,
 } from 'lucide-react';
 import {
   AnimatePresence,
@@ -34,6 +35,8 @@ import {
 import { LegalDocType } from './LegalModal';
 import { FAMILY_MODELS } from '../lib/models';
 import { BenchmarkPage } from './BenchmarkPage';
+import { AndroidLaunchPage } from './AndroidLaunchPage';
+import { PWAInstallButton } from './PWAInstallButton';
 import { Language, TRANSLATIONS } from '../lib/i18n';
 import {
   EDITORIAL_EASE,
@@ -51,11 +54,12 @@ interface LandingPageProps {
   onToggleTheme: () => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
-  initialPage?: 'home' | 'benchmarks';
-  onPageChange?: (page: 'home' | 'benchmarks') => void;
+  initialPage?: 'home' | 'benchmarks' | 'android';
+  onPageChange?: (page: 'home' | 'benchmarks' | 'android') => void;
+  onLaunchAndroidAction?: (action?: 'new' | 'voice' | 'ultracode') => void;
 }
 
-type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks';
+type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'android';
 
 export function LandingPage({
   user,
@@ -67,6 +71,7 @@ export function LandingPage({
   onChangeLang,
   initialPage = 'home',
   onPageChange,
+  onLaunchAndroidAction,
 }: LandingPageProps) {
   const t = TRANSLATIONS[lang];
   const l = t.landing;
@@ -74,7 +79,7 @@ export function LandingPage({
   const depthAnswers = l.depthAnswers;
   const prefersReducedMotion = useReducedMotion();
 
-  const [activePage, setActivePage] = useState<'home' | 'benchmarks'>(initialPage);
+  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'android'>(initialPage);
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
 
   useEffect(() => {
@@ -121,6 +126,15 @@ export function LandingPage({
     }
   };
 
+  const openAndroidLaunch = () => {
+    setMobileNavOpen(false);
+    setActivePage('android');
+    onPageChange?.('android');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const navigateToSection = (sectionId: 'top' | 'gun' | 'modlar' | 'sss') => {
     setMobileNavOpen(false);
     setActivePage('home');
@@ -139,7 +153,11 @@ export function LandingPage({
   };
 
   const activeNavKey: NavTarget =
-    activePage === 'benchmarks' ? 'benchmarks' : activeSection;
+    activePage === 'benchmarks'
+      ? 'benchmarks'
+      : activePage === 'android'
+        ? 'android'
+        : activeSection;
 
   const navItems: Array<{
     key: NavTarget;
@@ -149,6 +167,7 @@ export function LandingPage({
     { key: 'modlar', label: t.nav.depths, onClick: () => navigateToSection('modlar') },
     { key: 'gun', label: t.nav.whatItDoes, onClick: () => navigateToSection('gun') },
     { key: 'benchmarks', label: t.nav.benchmarks, onClick: openBenchmarks },
+    { key: 'android', label: t.nav.android, onClick: openAndroidLaunch },
     { key: 'sss', label: t.nav.faq, onClick: () => navigateToSection('sss') },
   ];
 
@@ -438,6 +457,27 @@ export function LandingPage({
               lang={lang}
               onBack={() => navigateToSection('top')}
               onOpenAuth={onOpenAuth}
+            />
+          </motion.div>
+        ) : activePage === 'android' ? (
+          <motion.div
+            key="android-launch-view"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.28, ease: EDITORIAL_EASE }}
+            className="relative z-10"
+          >
+            <AndroidLaunchPage
+              lang={lang}
+              onBack={() => navigateToSection('top')}
+              onOpenApp={(action) => {
+                if (onLaunchAndroidAction) {
+                  onLaunchAndroidAction(action);
+                } else {
+                  onOpenAuth('up');
+                }
+              }}
             />
           </motion.div>
         ) : (
@@ -827,6 +867,42 @@ export function LandingPage({
                   </div>
                 </div>
 
+                {/* Editorial Android App Launch Spotlight Band */}
+                <div className="mt-18 sm:mt-22 rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-7 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                  <div className="lg:col-span-8 space-y-3">
+                    <p className="text-xs font-medium text-[var(--mut)]">
+                      <span>{lang === 'tr' ? 'Android Uygulama Lansmanı' : 'Android App Launch'}</span>
+                      <span className="mx-2" aria-hidden="true">·</span>
+                      <span>Clawing 1.3 &amp; UltraCode 1.1</span>
+                    </p>
+                    <h3 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.025em] leading-[1.12] text-[var(--tx)] text-balance">
+                      {lang === 'tr'
+                        ? 'Longclaw’ı Android telefonuna tam ekran uygulama olarak kur.'
+                        : 'Take Longclaw everywhere with the new Android app.'}
+                    </h3>
+                    <p className="text-sm text-[var(--mut)] leading-[1.68] max-w-2xl">
+                      {lang === 'tr'
+                        ? 'Ana ekran kısayolları, Android Paylaş menüsü, çevrimdışı kabuk ve sesli eşlikçiyle anında açılır.'
+                        : 'Includes home-screen launcher shortcuts, Android Share Sheet integration, offline shell caching, and Google Play TWA packaging.'}
+                    </p>
+                  </div>
+
+                  <div className="lg:col-span-4 flex flex-wrap lg:flex-col lg:items-end gap-3">
+                    <PWAInstallButton lang={lang} variant="primary" showInstalledLabel />
+                    <button
+                      type="button"
+                      onClick={openAndroidLaunch}
+                      className="group inline-flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)]">
+                        {lang === 'tr' ? 'QR & APK detaylarını incele' : 'Explore QR & APK guide'}
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </button>
+                  </div>
+                </div>
+
                 {/* Photo-Free Architectural Horizon Closing Band */}
                 <HorizonClosingBand
                   title={
@@ -928,6 +1004,13 @@ export function LandingPage({
                 className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
               >
                 {l.benchmarksCta}
+              </button>
+              <button
+                type="button"
+                onClick={openAndroidLaunch}
+                className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
+              >
+                {lang === 'tr' ? 'Android Uygulaması' : 'Android App'}
               </button>
               <button
                 type="button"

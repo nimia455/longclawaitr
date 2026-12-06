@@ -47,6 +47,15 @@ if (isInsideCodePreviewSandbox) {
     </div>
   );
 } else {
+  // Register PWA service worker for Android standalone install & offline shell
+  import('virtual:pwa-register')
+    .then(({ registerSW }) => {
+      registerSW({ immediate: true });
+    })
+    .catch(() => {
+      // Safe fallback when SW is unavailable in restricted contexts
+    });
+
   Promise.all([import('./App.tsx'), import('./components/ErrorBoundary.tsx')]).then(
     ([{ default: App }, { ErrorBoundary }]) => {
       createRoot(rootEl).render(

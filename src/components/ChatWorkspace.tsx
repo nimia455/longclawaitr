@@ -110,6 +110,7 @@ import { FontPreference, SettingsModal, SettingsTab } from './SettingsModal';
 import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
+import type { AndroidLaunchIntent } from '../hooks/usePWAInstall';
 import { readAloudController, ReadAloudState } from '../lib/readAloud';
 import { copyTextReliable } from '../lib/clipboard';
 import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
@@ -258,6 +259,8 @@ interface ChatWorkspaceProps {
   userMedals?: MedalId[];
   userCustomMedals?: CustomMedal[];
   onOpenControlPanel?: () => void;
+  androidLaunchIntent?: AndroidLaunchIntent | null;
+  onConsumeAndroidIntent?: () => void;
 }
 
 export function ChatWorkspace({
@@ -295,6 +298,8 @@ export function ChatWorkspace({
   userMedals = [],
   userCustomMedals = [],
   onOpenControlPanel,
+  androidLaunchIntent = null,
+  onConsumeAndroidIntent,
 }: ChatWorkspaceProps) {
   const t = TRANSLATIONS[lang];
   const cText = t.chat;
@@ -535,6 +540,36 @@ export function ChatWorkspace({
       readAloudController.stop();
     }
   }, [isVoiceChatOpen]);
+
+  // Execute Android launcher shortcut (?action=new|voice|ultracode) or Share Target payload
+  useEffect(() => {
+    if (!androidLaunchIntent) return;
+    if (androidLaunchIntent.action === 'voice') {
+      setIsVoiceChatOpen(true);
+    } else if (androidLaunchIntent.action === 'ultracode') {
+      setSelectedModel('longclaw-ultracode-1.1');
+      try {
+        localStorage.setItem('lc_selected_model', 'longclaw-ultracode-1.1');
+      } catch {}
+      onNewChat();
+      showWorkspaceToast(
+        lang === 'tr' ? 'UltraCode 1.1 kısayolu açıldı.' : 'Launched UltraCode 1.1 shortcut.'
+      );
+    } else if (androidLaunchIntent.action === 'new') {
+      onNewChat();
+    }
+
+    if (androidLaunchIntent.sharedPrompt) {
+      setInputMessage(androidLaunchIntent.sharedPrompt);
+      showWorkspaceToast(
+        lang === 'tr'
+          ? 'Android’den paylaşılan içerik sohbete aktarıldı.'
+          : 'Shared content from Android loaded into composer.'
+      );
+    }
+
+    onConsumeAndroidIntent?.();
+  }, [androidLaunchIntent]);
   const voiceErrorTimerRef = useRef<number | null>(null);
   const chatsRef = useRef(chats);
   const currentChatIdRef = useRef(currentChatId);

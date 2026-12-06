@@ -36,6 +36,7 @@ import { LegalDocType } from './LegalModal';
 import { ApiUsageSection } from './ApiUsageSection';
 import { CustomMedal, MedalId } from '../lib/medals';
 import { MedalIconsRow } from './MedalIconsRow';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type FontPreference =
   | 'auto'
@@ -1083,6 +1084,25 @@ export function SettingsModal({
                         <ConnectorsIcon className="w-3.5 h-3.5" />
                         <span>{isTr ? 'Yönet' : 'Manage'}</span>
                       </button>
+                    </div>
+
+                    {/* Android & Mobile App Install */}
+                    <div className="py-4 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {isTr ? 'Android ve Mobil Uygulama' : 'Android & Mobile App'}
+                        </p>
+                        <p className="text-xs text-[var(--mut)] mt-0.5">
+                          {isTr
+                            ? 'Longclaw’ı ana ekran kısayolları ve tam ekran görünümle cihazına kur.'
+                            : 'Install Longclaw as a standalone Android app with home-screen shortcuts.'}
+                        </p>
+                      </div>
+                      <PWAInstallButton
+                        lang={lang}
+                        variant="soft"
+                        showInstalledLabel
+                      />
                     </div>
 
                     {/* Account summary */}

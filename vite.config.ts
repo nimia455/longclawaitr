@@ -28,12 +28,16 @@ export default defineConfig(() => {
           name: 'Longclaw',
           short_name: 'Longclaw',
           description:
-            'A calm AI workspace with automatic live web search, interactive inline tools, live code preview, voice companion, image generation, and Google Workspace commands.',
+            'A calm AI workspace with Clawing 1.3, UltraCode 1.1, automatic live web search, interactive inline tools, live code preview, voice companion, and Google Workspace commands.',
           theme_color: '#000000',
           background_color: '#FFFFFF',
           display: 'standalone',
-          start_url: '/',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'portrait-primary',
+          start_url: '/app?source=android_pwa',
           scope: '/',
+          categories: ['productivity', 'utilities', 'education', 'developer'],
+          prefer_related_applications: false,
           icons: [
             {
               src: '/icon-192.png',
@@ -54,11 +58,43 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'New Chat',
+              short_name: 'New Chat',
+              description: 'Start a fresh Longclaw 1.3 conversation',
+              url: '/app?action=new',
+              icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Voice Companion',
+              short_name: 'Voice',
+              description: 'Talk directly with Longclaw Voice',
+              url: '/app?action=voice',
+              icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'UltraCode 1.1',
+              short_name: 'UltraCode',
+              description: 'Open LongClaw UltraCode 1.1 for coding',
+              url: '/app?action=ultracode',
+              icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+          share_target: {
+            action: '/app',
+            method: 'GET',
+            params: {
+              title: 'share_title',
+              text: 'share_text',
+              url: 'share_url',
+            },
+          },
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

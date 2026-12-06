@@ -24,6 +24,7 @@ export interface Translations {
     whatItDoes: string;
     depths: string;
     benchmarks: string;
+    android: string;
     api: string;
     faq: string;
     toggleTheme: string;
@@ -500,6 +501,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       whatItDoes: 'Komutlar',
       depths: 'Derinlikler',
       benchmarks: 'Ölçümler',
+      android: 'Android',
       api: 'API',
       faq: 'SSS',
       toggleTheme: 'Temayı değiştir',
@@ -1244,6 +1246,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       whatItDoes: 'Commands',
       depths: 'Depths',
       benchmarks: 'Benchmarks',
+      android: 'Android',
       api: 'API',
       faq: 'FAQ',
       toggleTheme: 'Switch theme',

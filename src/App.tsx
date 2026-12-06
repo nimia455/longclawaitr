@@ -35,6 +35,7 @@ import { AccountRestrictionScreen } from './components/AccountRestrictionScreen'
 import { FontPreference, VALID_FONT_PREFERENCES } from './components/SettingsModal';
 import { LoginLoadingScreen } from './components/LoginLoadingScreen';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { AndroidLaunchIntent, parseAndroidLaunchIntent } from './hooks/usePWAInstall';
 import { Language, TRANSLATIONS, getInitialLanguage } from './lib/i18n';
 
 export default function App() {
@@ -47,7 +48,7 @@ export default function App() {
 
   const parseRouteFromPath = (pathname: string): {
     initialView: 'landing' | 'chat';
-    landingPage: 'home' | 'benchmarks';
+    landingPage: 'home' | 'benchmarks' | 'android';
     legalDoc: LegalDocType;
   } => {
     const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
@@ -63,6 +64,9 @@ export default function App() {
     if (clean === '/benchmarks') {
       return { initialView: 'landing', landingPage: 'benchmarks', legalDoc: null };
     }
+    if (clean === '/android') {
+      return { initialView: 'landing', landingPage: 'android', legalDoc: null };
+    }
     if (clean === '/app') {
       return { initialView: 'chat', landingPage: 'home', legalDoc: null };
     }
@@ -74,9 +78,22 @@ export default function App() {
       ? parseRouteFromPath(window.location.pathname)
       : { initialView: 'landing' as const, landingPage: 'home' as const, legalDoc: null as LegalDocType };
 
+  const [androidLaunchIntent, setAndroidLaunchIntent] = useState<AndroidLaunchIntent | null>(() => {
+    const intent = parseAndroidLaunchIntent();
+    return intent.action || intent.sharedPrompt ? intent : null;
+  });
+
   // App view: 'landing' or 'chat'
-  const [view, setView] = useState<'landing' | 'chat'>(initialRoute.initialView);
-  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks'>(initialRoute.landingPage);
+  const [view, setView] = useState<'landing' | 'chat'>(() => {
+    const intent = parseAndroidLaunchIntent();
+    if (intent.action || intent.sharedPrompt || intent.fromAndroidPwa) {
+      return 'chat';
+    }
+    return initialRoute.initialView;
+  });
+  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'android'>(
+    initialRoute.landingPage
+  );
 
   // Chats state (synced with Firestore when authenticated, local fallback when guest)
   const [chats, setChats] = useState<ChatSession[]>([]);
@@ -260,13 +277,25 @@ export default function App() {
       if (type === 'gizlilik') syncPathSilently('/privacy');
       else if (type === 'sartlar') syncPathSilently('/terms');
       else if (type === 'kvkk') syncPathSilently('/kvkk');
-      else syncPathSilently(landingPage === 'benchmarks' ? '/benchmarks' : '/');
+      else if (landingPage === 'benchmarks') syncPathSilently('/benchmarks');
+      else if (landingPage === 'android') syncPathSilently('/android');
+      else syncPathSilently('/');
     }
   };
 
-  const handleLandingPageChange = (page: 'home' | 'benchmarks') => {
+  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'android') => {
     setLandingPage(page);
-    syncPathSilently(page === 'benchmarks' ? '/benchmarks' : '/');
+    if (page === 'benchmarks') syncPathSilently('/benchmarks');
+    else if (page === 'android') syncPathSilently('/android');
+    else syncPathSilently('/');
+  };
+
+  const handleLaunchAndroidAction = (action?: 'new' | 'voice' | 'ultracode') => {
+    if (action) {
+      setAndroidLaunchIntent({ action, sharedPrompt: null, fromAndroidPwa: false });
+    }
+    setView('chat');
+    syncPathSilently('/app');
   };
 
   // Sync font preference with DOM and localStorage
@@ -945,6 +974,7 @@ export default function App() {
             onChangeLang={setLang}
             initialPage={landingPage}
             onPageChange={handleLandingPageChange}
+            onLaunchAndroidAction={handleLaunchAndroidAction}
           />
         </div>
       ) : !authLoading ? (
@@ -987,6 +1017,11 @@ export default function App() {
             userMedals={ownProfile?.medals || []}
             userCustomMedals={ownProfile?.customMedals || []}
             onOpenControlPanel={() => setControlPanelOpen(true)}
+            androidLaunchIntent={androidLaunchIntent}
+            onConsumeAndroidIntent={() => {
+              setAndroidLaunchIntent(null);
+              syncPathSilently('/app');
+            }}
           />
         </div>
       ) : null}

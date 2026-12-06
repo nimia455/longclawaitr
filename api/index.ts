@@ -395,7 +395,7 @@ interface SilentRoutePlan {
 }
 
 const TRIVIAL_CHAT_PATTERN =
-  /^(merhaba+|selam+|selamlar|slm|mrb|günaydın|tünaydın|iyi\s*(akşamlar|geceler|günler)|nasılsın\??|naber\??|ne\s*haber\??|teşekkür(ler| ederim)?|sağ\s*ol|eyvallah|tamam|ok(ay)?|peki|evet|hayır|görüşürüz|hoşça\s*kal|hi+|hello+|hey+|yo+|sup\??|good\s*(morning|afternoon|evening|night)|how\s*are\s*you\??|thanks?(\s*you)?|bye|goodbye|yes|no|sure|hangi\s*modelsin\??|what\s*model\s*are\s*you\??|sen\s*kimsin\??|who\s*are\s*you\??|test|deneme)[!.\s?]*$/i;
+  /^(merhaba+|selam+|selamlar|slm|mrb|günaydın|tünaydın|iyi\s*(akşamlar|geceler|günler)|nasılsın\??|naber\??|ne\s*haber\??|teşekkür(ler| ederim)?|sağ\s*ol|eyvallah|tamam|ok(ay)?|peki|evet|hayır|görüşürüz|hoşça\s*kal|hi+|hello+|hey+|yo+|sup\??|good\s*(morning|afternoon|evening|night)|how\s*are\s*you\??|thanks?(\s*you)?|bye|goodbye|yes|no|sure|hangi\s*modelsin\??|what\s*model\s*are\s*you\??|sen\s*kimsin(?:[\s,]+hangi\s*modelsin)?\??|who\s*are\s*you(?:[\s,]+(?:and\s+)?what\s*model(?:\s*are\s*you)?)?\??|test|deneme)[!.\s?]*$/i;
 
 // Direct simple arithmetic / quick calculation (e.g. "1+1", "1+1 kaç eder?", "what is 25 * 4?", "100 / 5")
 const SIMPLE_ARITHMETIC_PATTERN =
@@ -403,11 +403,15 @@ const SIMPLE_ARITHMETIC_PATTERN =
 
 // Live / real-time & factual web lookup cues that should always have search_web enabled
 const LIVE_WEB_SEARCH_PATTERN =
-  /(?<!\p{L})(?:weather|hava\s+(?:durumu|nasıl)|forecast|sıcaklık|news|haber|haberler|gündem|son\s+dakika|today|bugün|yesterday|dün|tomorrow|yarın|tonight|bu\s+akşam|şu\s+an|şu\s+anki|şimdi|şimdiki|current|currently|güncel|latest|newest|son\s+sürüm|en\s+son|yeni\s+çıkan|çıktı\s+mı|yayınlandı\s+mı|price|cost|worth|fiyat|fiyatı|ne\s+kadar|kaç\s+tl|kaç\s+lira|kaç\s+dolar|dolar|euro|sterlin|altın|gram\s+altın|bitcoin|btc|eth|sol|crypto|kripto|stock|hisse|borsa|enflasyon|faiz|merkez\s+bankası|score|skor|skoru|maç|match|standings|puan\s+durumu|lig|şampiyon|şampiyonu|teknik\s+direktör|teknik\s+direktörü|hoca|kadro|transfer|gol|release\s+date|çıkış\s+tarihi|released|launched|president|cumhurbaşkanı|başbakan|prime\s+minister|bakan|başkan|belediye\s+başkanı|vali|ceo|founder|owner|sahibi|kurucusu|coach|manager|who\s+is|who\s+was|who\s+won|when\s+did|where\s+is|what\s+happened|is\s+[\w\s]{1,24}\s+out|kimdir|kim\s+kazandı|kim\s+aldı|ne\s+oldu|son\s+durum|seçim|election|nüfus|nüfusu|population|version|sürüm|sürümü|versiyon|update|güncelleme|changelog|docs|documentation|film|dizi|oyun|trailer|fragman|oscar|nobel|world\s+cup|dünya\s+kupası|euro\s+20|olympics|olimpiyat|2024|2025|2026|2027|search|araştır|webde\s+ara|internetten\s+bak|doğrula|verify|fact\s+check)(?!\p{L})/iu;
+  /(?<!\p{L})(?:weather|hava\s+(?:durumu|nasıl)|forecast|sıcaklık|news|haber|haberler|gündem|son\s+dakika|today|bugün|yesterday|dün|tomorrow|yarın|tonight|bu\s+akşam|şu\s+an|şu\s+anki|şimdi|şimdiki|current|currently|güncel|latest|newest|son\s+sürüm|en\s+son|yeni\s+çıkan|çıktı\s+mı|yayınlandı\s+mı|price|cost|worth|fiyat|fiyatı|ne\s+kadar|kaç\s+tl|kaç\s+lira|kaç\s+dolar|dolar|euro|sterlin|altın|gram\s+altın|asgari\s+ücret|emekli\s+maaşı|minimum\s+wage|bitcoin|btc|eth|sol|crypto|kripto|stock|hisse|borsa|enflasyon|faiz|merkez\s+bankası|score|skor|skoru|maç|match|standings|puan\s+durumu|lig|şampiyon|şampiyonu|teknik\s+direktör|teknik\s+direktörü|hoca|kadro|transfer|gol|release\s+date|çıkış\s+tarihi|released|launched|president|cumhurbaşkanı|başbakan|prime\s+minister|bakan|başkan|belediye\s+başkanı|vali|ceo|founder|owner|sahibi|kurucusu|coach|manager|who\s+is|who\s+was|who\s+won|when\s+did|where\s+is|what\s+happened|is\s+[\w\s]{1,24}\s+out|kimdir|kim\s+kazandı|kim\s+aldı|ne\s+oldu|son\s+durum|seçim|election|nüfus|nüfusu|population|version|sürüm|sürümü|versiyon|update|güncelleme|changelog|docs|documentation|film|dizi|oyun|trailer|fragman|oscar|nobel|world\s+cup|dünya\s+kupası|euro\s+20|olympics|olimpiyat|2024|2025|2026|2027|search|araştır|webde\s+ara|internetten\s+bak|doğrula|verify|fact\s+check)(?!\p{L})/iu;
 
 // Broad factual question signals (even short queries like "X kim?", "Y kaç?", "Z nerede?")
 const FACTUAL_QUESTION_PATTERN =
   /\?|(?<!\p{L})(?:kim|kimdir|nedir|nerede|neresi|ne\s+zaman|kaç|kaçıncı|hangi|hangisi|neden|nasıl|var\s+mı|mı|mi|mu|mü|who|what|when|where|which|how\s+much|how\s+many|did|does|is\s+there|are\s+there|tell\s+me\s+about|hakkında\s+bilgi)(?!\p{L})/iu;
+
+// Workspace / connector / scheduling intent cues that must ALWAYS receive the full Longclaw product system prompt
+const WORKSPACE_INTENT_PATTERN =
+  /(?<!\p{L})(?:gmail|e-?posta[\p{L}\p{N}_]*|mail(?:ler|im|in|i)?[\p{L}\p{N}_]*|inbox|takvim[\p{L}\p{N}_]*|calendar|google\s*drive|drive[\p{L}\p{N}_]*|google\s*docs|döküman[\p{L}\p{N}_]*|görevler[\p{L}\p{N}_]*|tasks|github|repo[\p{L}\p{N}_]*|bağlayıcı[\p{L}\p{N}_]*|connectors?|zamanla[\p{L}\p{N}_]*|scheduled\s+chats?|slash\s+komut[\p{L}\p{N}_]*|longclaw)(?!\p{L})/iu;
 
 // Inline interactive widget cues that need the full system prompt (to emit ```longclaw-widget blocks)
 const INTERACTIVE_WIDGET_PATTERN =
@@ -461,6 +465,7 @@ function assessSilentRoutePlan(options: {
   const hasLiveWebCue = Boolean(text) && LIVE_WEB_SEARCH_PATTERN.test(text);
   const hasFactualQuestionCue =
     Boolean(text) && !isTrivialChat && !isSimpleArithmetic && FACTUAL_QUESTION_PATTERN.test(text);
+  const hasWorkspaceIntentCue = Boolean(text) && WORKSPACE_INTENT_PATTERN.test(text);
   const hasWidgetCue = Boolean(text) && INTERACTIVE_WIDGET_PATTERN.test(text);
   const hasCodingCue = Boolean(text) && (CODING_EFFORT_PATTERN.test(text) || /```/.test(text));
   const hasBuildAction = Boolean(text) && BUILD_ACTION_PATTERN.test(text);
@@ -561,10 +566,11 @@ function assessSilentRoutePlan(options: {
 
   const intrinsicScore = score;
 
-  // Short direct non-factual prompts with zero deep/coding/web/factual/widget/image/workspace signals stay instant & snappy!
+  // Short direct non-factual prompts with zero deep/coding/web/factual/workspace/widget/image signals stay instant & snappy!
   if (
     !hasAttachedImages &&
     !hasWorkspaceContext &&
+    !hasWorkspaceIntentCue &&
     !hasCodingCue &&
     !hasLiveWebCue &&
     !hasFactualQuestionCue &&
@@ -638,10 +644,10 @@ function assessSilentRoutePlan(options: {
   }
 
   if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
-    tier = hasLiveWebCue || hasFactualQuestionCue ? 'light' : 'instant';
+    tier = hasLiveWebCue || hasFactualQuestionCue || hasWorkspaceIntentCue ? 'light' : 'instant';
   } else if (routedPublicModel === 'longclaw-clawing-1.3-low' && !hasAttachedImages && !hasWorkspaceContext) {
-    // 1.3 Low runs on next-gen gemini-4-hydrogen (light) for factual/live/real queries so it can search the web accurately
-    tier = intrinsicScore <= 1 && !hasLiveWebCue && !hasFactualQuestionCue ? 'instant' : 'light';
+    // 1.3 Low runs on next-gen gemini-4-hydrogen (light) for factual/live/real/workspace queries so it gets the full prompt & search
+    tier = intrinsicScore <= 1 && !hasLiveWebCue && !hasFactualQuestionCue && !hasWorkspaceIntentCue ? 'instant' : 'light';
   } else if (routedPublicModel === 'longclaw-ultracode-1.1') {
     if (tier === 'instant' || tier === 'light') {
       tier = 'balanced';
@@ -693,18 +699,20 @@ function assessSilentRoutePlan(options: {
   } else if (
     (hasAttachedImages ||
       hasWorkspaceContext ||
+      hasWorkspaceIntentCue ||
       hasCodingCue ||
       hasLiveWebCue ||
       hasFactualQuestionCue ||
       hasWidgetCue) &&
     tier === 'instant'
   ) {
-    tier = hasLiveWebCue || hasFactualQuestionCue ? 'light' : 'balanced';
+    tier = hasLiveWebCue || hasFactualQuestionCue || hasWorkspaceIntentCue ? 'light' : 'balanced';
   }
 
   // Attach search_web generously for any live, factual, or external-lookup query (including short factual questions and coding version/doc lookups)
   const needsWebSearch =
     !hasWorkspaceContext &&
+    !hasWorkspaceIntentCue &&
     !isSimpleArithmetic &&
     !isTrivialChat &&
     tier !== 'instant' &&
@@ -2151,14 +2159,16 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           const canFollowUp = round < MAX_SEARCH_ROUNDS;
           const groundingDirective = canFollowUp
             ? 'LIVE WEB SEARCH RESULTS (fetched right now — PRIMARY SOURCE OF TRUTH):\n' +
-              'RULES: (1) Base every factual claim strictly on these live results — NEVER override newer live results with older pre-training memory. ' +
-              '(2) If the results already answer the question accurately, answer immediately in the user\'s language without calling search_web again. ' +
-              '(3) ONLY if a critical fact is still missing or ambiguous in the snippets above, you may call `search_web` one more time with a sharper verification query (up to 3 queries). ' +
-              '(4) Never fabricate unverified names, dates, scores, versions, or statistics — clearly note anything unconfirmed.'
+              'HARD ANTI-HALLUCINATION RULES:\n' +
+              '(1) Base EVERY number, name, price, wage, score, role, version, and date STRICTLY on the live results below — NEVER substitute or blend an older year\'s figure from pre-training memory (e.g., never give a 2024/2025 number when asked about 2026!).\n' +
+              '(2) If the exact requested fact/figure IS clearly stated in the live results below, answer immediately, accurately, and concisely in the user\'s language without calling search_web again.\n' +
+              '(3) If the exact requested number/name/date is NOT explicitly stated in the snippets below (e.g. only general news headlines appeared), DO NOT GUESS from memory — call `search_web` one more time with a sharper factual query (e.g. adding exact keywords like "net", "brüt", "official", "tablo", or English equivalent).\n' +
+              '(4) Never fabricate unverified details.'
             : 'LIVE WEB SEARCH RESULTS (final verification round — PRIMARY SOURCE OF TRUTH — do NOT call tools again):\n' +
-              'RULES: (1) Synthesize the answer directly and accurately in the user\'s language strictly from these live verified results. ' +
-              '(2) NEVER override live search data with outdated pre-training memory. ' +
-              '(3) If a detail is still not confirmed by the sources above, state honestly what was verified and what could not be confirmed — never guess or invent false information.';
+              'HARD ANTI-HALLUCINATION RULES:\n' +
+              '(1) Synthesize the answer directly and accurately in the user\'s language STRICTLY from the live verified results below.\n' +
+              '(2) FORBIDDEN: Never pull an outdated figure/person/date from pre-training memory to fill gaps or override live results.\n' +
+              '(3) If a specific number or detail is still NOT explicitly confirmed in any of the live sources below, clearly tell the user what the live sources confirm and honestly note that the exact missing figure could not be verified — NEVER invent or guess.';
 
           lastGroundedInstruction = `${systemPrompt}\n\n${groundingDirective}\n\n${groundedBlock}`;
 

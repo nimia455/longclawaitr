@@ -748,3 +748,17 @@ select {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--mut);
 }
+
+/* Android & installed PWA standalone ergonomics */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
