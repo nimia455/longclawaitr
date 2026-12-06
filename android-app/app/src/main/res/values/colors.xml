@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="longclaw_surface">#FFFFFF</color>
+    <color name="longclaw_text">#0A0A0A</color>
+    <color name="longclaw_muted">#666666</color>
+    <color name="longclaw_accent">#0A0A0A</color>
+</resources>

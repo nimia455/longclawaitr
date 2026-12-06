@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -6,6 +6,7 @@ import {
   Code2,
   Copy,
   Download,
+  FolderArchive,
   Globe,
   MessageSquarePlus,
   Mic,
@@ -17,7 +18,7 @@ import { Language } from '../lib/i18n';
 import { LongclawLogo } from './Icons';
 import { PWAInstallButton } from './PWAInstallButton';
 import { AndroidQrCard } from './AndroidQrCard';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isRunningInsideNativeAndroidApp, usePWAInstall } from '../hooks/usePWAInstall';
 import { copyTextReliable } from '../lib/clipboard';
 import { EDITORIAL_EASE, EDITORIAL_VIEWPORT, LIQUID_EASE } from '../lib/motion';
 
@@ -27,8 +28,22 @@ interface AndroidLaunchPageProps {
   onOpenApp: (action?: 'new' | 'voice' | 'ultracode') => void;
 }
 
+interface AndroidProjectInfo {
+  packageId: string;
+  versionName: string;
+  versionCode: number;
+  minSdk: number;
+  targetSdk: number;
+  language: string;
+  gradleVersion: string;
+  projectFileCount: number;
+  hasPrebuiltApk: boolean;
+  prebuiltApkUrl: string | null;
+  prebuiltApkBytes: number;
+}
+
 type PreviewTab = 'chat' | 'voice' | 'shortcuts' | 'share';
-type InstallMethodTab = 'android' | 'qr' | 'twa';
+type InstallMethodTab = 'native' | 'android' | 'qr';
 
 export function AndroidLaunchPage({
   lang,
@@ -38,13 +53,30 @@ export function AndroidLaunchPage({
   const isTr = lang === 'tr';
   const prefersReducedMotion = useReducedMotion();
   const { isInstallable, isInstalled, isAndroid } = usePWAInstall();
+  const isNativeApp = isRunningInsideNativeAndroidApp();
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>('chat');
   const [installTab, setInstallTab] = useState<InstallMethodTab>(() =>
-    isAndroid ? 'android' : 'qr'
+    isAndroid ? 'android' : 'native'
   );
   const [packageId, setPackageId] = useState('app.longclaw.android');
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [projectInfo, setProjectInfo] = useState<AndroidProjectInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/android/info')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: AndroidProjectInfo | null) => {
+        if (active && data) {
+          setProjectInfo(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const liveOrigin =
     typeof window !== 'undefined' ? window.location.origin : 'https://longclaw.vercel.app';
@@ -58,17 +90,27 @@ export function AndroidLaunchPage({
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9._]/g, '');
-    return cleaned.includes('.') ? cleaned : 'app.longclaw.android';
+    return /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(cleaned)
+      ? cleaned
+      : 'app.longclaw.android';
   }, [packageId]);
 
-  const twaCommands = useMemo(
+  const projectZipDownloadUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      url: liveOrigin,
+      packageId: sanitizedPackageId,
+    });
+    return `/api/android/download-project?${params.toString()}`;
+  }, [liveOrigin, sanitizedPackageId]);
+
+  const gradleBuildCommands = useMemo(
     () =>
-      `npx @bubblewrap/cli init --manifest="${manifestUrl}"\nnpx @bubblewrap/cli build`,
-    [manifestUrl]
+      `# 1. Unzip longclaw-android-1.3.0.zip & open in Android Studio\n#    or build an installable APK directly via Gradle:\ncd longclaw-android-1.3.0\ngradle assembleDebug -PLONGCLAW_APP_URL="${liveOrigin}"\n\n# APK output:\n# app/build/outputs/apk/debug/app-debug.apk`,
+    [liveOrigin]
   );
 
   const handleCopyTwaCommands = async () => {
-    const ok = await copyTextReliable(twaCommands);
+    const ok = await copyTextReliable(gradleBuildCommands);
     if (ok) {
       setCopiedCmd(true);
       window.setTimeout(() => setCopiedCmd(false), 2000);
@@ -189,20 +231,20 @@ export function AndroidLaunchPage({
 
   const compatibilityItems = isTr
     ? [
-        { label: 'Desteklenen sürüm', value: 'Android 10 ve üzeri' },
-        { label: 'Tarayıcı motoru', value: 'Chrome, Samsung Internet, Edge, Brave' },
-        { label: 'Kurulu boyut', value: '< 1 MB önbellekli uygulama kabuğu' },
+        { label: 'Yerel uygulama mimarisi', value: `Kotlin · Material 3 · Android SDK ${projectInfo?.targetSdk || 35}` },
+        { label: 'Minimum Android sürümü', value: `Android 7.0+ (API ${projectInfo?.minSdk || 24})` },
+        { label: 'Derleme sistemi', value: `Gradle ${projectInfo?.gradleVersion || '8.9'} · Android Studio hazır` },
+        { label: 'Paket kimliği', value: sanitizedPackageId },
         { label: 'Model ailesi', value: 'Clawing 1.3 Ultra · Pro · Low + UltraCode 1.1' },
-        { label: 'Uyarlanabilir simge', value: '512×512 maskable güvenli bölge' },
-        { label: 'Güncellemeler', value: 'Anında arka plan senkronizasyonu' },
+        { label: 'Yerel özellikler', value: 'Chrome Custom Tabs OAuth · Paylaş Menüsü · Ses İzni · Kısayollar' },
       ]
     : [
-        { label: 'Minimum OS', value: 'Android 10 and newer' },
-        { label: 'Install engines', value: 'Chrome, Samsung Internet, Edge, Brave' },
-        { label: 'Footprint', value: '< 1 MB cached app shell' },
+        { label: 'Native architecture', value: `Kotlin · Material 3 · Android SDK ${projectInfo?.targetSdk || 35}` },
+        { label: 'Minimum Android OS', value: `Android 7.0+ (API ${projectInfo?.minSdk || 24})` },
+        { label: 'Build toolchain', value: `Gradle ${projectInfo?.gradleVersion || '8.9'} · Android Studio & GitHub Actions` },
+        { label: 'Package ID', value: sanitizedPackageId },
         { label: 'Model lineup', value: 'Clawing 1.3 Ultra · Pro · Low + UltraCode 1.1' },
-        { label: 'Adaptive icon', value: '512×512 maskable safe-zone icon' },
-        { label: 'Updates', value: 'Instant automatic over-the-air updates' },
+        { label: 'Native capabilities', value: 'Custom Tabs OAuth · Share Sheet · Mic Permissions · Shortcuts' },
       ];
 
   const previewTabs: Array<{ id: PreviewTab; label: string }> = [
@@ -230,39 +272,55 @@ export function AndroidLaunchPage({
             {/* Left Copy & Primary Action */}
             <div className="lg:col-span-6 flex flex-col justify-center">
               <div className="flex items-center gap-2 text-xs font-medium text-[var(--mut)] mb-4">
-                <span>{isTr ? 'Android Uygulama Lansmanı' : 'Android App Launch'}</span>
+                <span>{isTr ? 'Yerel Android Uygulaması' : 'Native Android App'}</span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">v1.3.0</span>
+                <span>Kotlin · SDK {projectInfo?.targetSdk || 35}</span>
                 <span aria-hidden="true">·</span>
-                <span>{isTr ? 'Ücretsiz kurulum' : 'Free install'}</span>
+                <span className="tabular-nums">v{projectInfo?.versionName || '1.3.0'}</span>
               </div>
 
               <h1 className="font-display text-[2.5rem] sm:text-[3.4rem] lg:text-[3.75rem] font-normal tracking-[-0.03em] leading-[1.05] text-[var(--tx)] text-balance">
-                {isTr ? 'Longclaw, şimdi Android’de.' : 'Longclaw, built for Android.'}
+                {isTr ? 'Longclaw, şimdi gerçek bir Android uygulaması.' : 'Longclaw, built as a real Android app.'}
               </h1>
 
               <p className="mt-5 text-[15.5px] sm:text-[16.5px] text-[var(--mut)] leading-[1.72] max-w-xl">
                 {isTr
-                  ? 'Clawing 1.3 modelleri, UltraCode 1.1, canlı web araması ve sesli eşlikçiyi telefonuna tam ekran Android uygulaması olarak kur. Depolama şişirmeden anında açılır, bulutla senkronize kalır.'
-                  : 'Install Clawing 1.3, UltraCode 1.1, live web search, and Voice Companion as a standalone Android app. Instant launch, zero storage bloat, and real-time cloud sync across your phone and desktop.'}
+                  ? 'Tam teşekküllü Kotlin Android Studio projesi, otomatik APK/AAB derleme hattı ve tek dokunuşla kurulum desteğiyle Clawing 1.3, UltraCode 1.1 ve Sesli Eşlikçi artık Android’de.'
+                  : 'Complete native Kotlin Android app project, automated APK/AAB build pipeline, and one-tap device install—bringing Clawing 1.3, UltraCode 1.1, and Voice Companion straight to Android.'}
               </p>
 
               {/* Single Primary CTA + Quiet Secondary Link */}
               <div className="mt-8 flex flex-wrap items-center gap-5">
-                <PWAInstallButton
-                  lang={lang}
-                  variant="primary"
-                  showInstalledLabel
-                  label={
-                    isInstallable
-                      ? isTr
-                        ? 'Android Uygulamasını Kur'
-                        : 'Install Android App'
-                      : isTr
-                        ? 'Android’e Kurulum Rehberi'
-                        : 'Install on Android'
-                  }
-                />
+                {projectInfo?.hasPrebuiltApk && projectInfo.prebuiltApkUrl ? (
+                  <a
+                    href={projectInfo.prebuiltApkUrl}
+                    download="Longclaw-1.3.0.apk"
+                    className="btn-3d-primary inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>{isTr ? 'Android APK İndir (1.3.0)' : 'Download Android APK (1.3.0)'}</span>
+                  </a>
+                ) : isAndroid || isInstallable ? (
+                  <PWAInstallButton
+                    lang={lang}
+                    variant="primary"
+                    showInstalledLabel
+                    label={
+                      isTr ? 'Android Uygulamasını Kur' : 'Install Android App'
+                    }
+                  />
+                ) : (
+                  <a
+                    href={projectZipDownloadUrl}
+                    download="longclaw-android-1.3.0.zip"
+                    className="btn-3d-primary inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <FolderArchive className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isTr ? 'Android Projesini İndir (.zip)' : 'Download Android App Project (.zip)'}
+                    </span>
+                  </a>
+                )}
 
                 <button
                   type="button"
@@ -270,7 +328,7 @@ export function AndroidLaunchPage({
                   className="group inline-flex items-center gap-1.5 py-2 text-sm font-medium text-[var(--tx)]/80 hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)] transition-colors">
-                    {isTr ? 'Tarayıcıda aç' : 'Open workspace now'}
+                    {isTr ? 'Çalışma alanını aç' : 'Open workspace now'}
                   </span>
                   <ArrowUpRight className="w-4 h-4 text-[var(--mut)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </button>
@@ -279,22 +337,22 @@ export function AndroidLaunchPage({
               {/* Clean Unboxed Status Metadata */}
               <div className="mt-8 pt-6 border-t border-[var(--bd)]/75 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--mut)]">
                 <span>
-                  {isInstalled
+                  {isNativeApp
                     ? isTr
-                      ? 'Durum: Bu cihazda kurulu'
-                      : 'Status: Installed on this device'
-                    : isInstallable
+                      ? 'Durum: Yerel Android uygulamasında çalışıyor'
+                      : 'Status: Running inside native Android app'
+                    : isInstalled
                       ? isTr
-                        ? 'Durum: Tek dokunuşla kuruluma hazır'
-                        : 'Status: Ready for one-tap install'
+                        ? 'Durum: Bu cihazda kurulu'
+                        : 'Status: Installed on this device'
                       : isTr
-                        ? 'Android Chrome veya QR ile kur'
-                        : 'Install via Android Chrome or QR scan'}
+                        ? `Kotlin proje dosyası hazır (${projectInfo?.projectFileCount || 18} dosya)`
+                        : `Native Kotlin project ready (${projectInfo?.projectFileCount || 18} files)`}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{sanitizedPackageId}</span>
                 <span aria-hidden="true">·</span>
-                <span>{isTr ? 'Çevrimdışı kabuk' : 'Offline shell'}</span>
+                <span>Android 7.0+</span>
               </div>
             </div>
 
@@ -680,9 +738,9 @@ export function AndroidLaunchPage({
             >
               {(
                 [
-                  { id: 'android', label: isTr ? 'Android Chrome' : 'Android Chrome' },
+                  { id: 'native', label: isTr ? 'Yerel Kotlin / APK' : 'Native Kotlin / APK' },
+                  { id: 'android', label: isTr ? 'Anında Kurulum' : 'Instant Install' },
                   { id: 'qr', label: isTr ? 'QR Kod' : 'Scan QR' },
-                  { id: 'twa', label: isTr ? 'Play Store APK' : 'Play Store APK' },
                 ] as const
               ).map((tab) => {
                 const active = installTab === tab.id;
@@ -798,9 +856,9 @@ export function AndroidLaunchPage({
                 </motion.div>
               )}
 
-              {installTab === 'twa' && (
+              {installTab === 'native' && (
                 <motion.div
-                  key="method-twa"
+                  key="method-native"
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
@@ -810,13 +868,13 @@ export function AndroidLaunchPage({
                   <div className="lg:col-span-5 space-y-4">
                     <h3 className="text-lg font-semibold text-[var(--tx)]">
                       {isTr
-                        ? 'Google Play için imzalı APK / AAB üret'
-                        : 'Build a Google Play APK / AAB (TWA)'}
+                        ? 'Gerçek Kotlin Android Studio Projesi & APK'
+                        : 'Real Kotlin Android Studio Project & APK'}
                     </h3>
                     <p className="text-sm text-[var(--mut)] leading-relaxed">
                       {isTr
-                        ? 'Longclaw, Google Play Trusted Web Activity (Bubblewrap) için hazır web manifesti, maskable 512px simgeler ve /.well-known/assetlinks.json uç noktası sunar.'
-                        : 'Longclaw ships with a TWA-ready Web App Manifest, adaptive maskable icons, and a live /.well-known/assetlinks.json endpoint for Google Play verification.'}
+                        ? 'Edge-to-edge Material 3 kabuk, SplashScreen API, Chrome Custom Tabs Google OAuth, mikrofon/dosya izinleri, yerel Paylaş menüsü ve uyarlanabilir vektör simgelerle eksiksiz Android projesi.'
+                        : 'Complete native Android codebase with edge-to-edge Material 3, Android 12+ SplashScreen API, Chrome Custom Tabs OAuth, voice mic permissions, Share Sheet receiver, and adaptive vector icons.'}
                     </p>
 
                     <div className="space-y-1.5">
@@ -837,15 +895,24 @@ export function AndroidLaunchPage({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <a
+                        href={projectZipDownloadUrl}
+                        download="longclaw-android-1.3.0.zip"
+                        className="btn-3d-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        <FolderArchive className="w-3.5 h-3.5" />
+                        <span>
+                          {isTr ? 'Android Studio Projesi (.zip)' : 'Download Android Project (.zip)'}
+                        </span>
+                      </a>
+
                       <button
                         type="button"
                         onClick={handleDownloadTwaManifest}
-                        className="btn-3d-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium cursor-pointer whitespace-nowrap"
+                        className="btn-3d-soft inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>
-                          {isTr ? 'twa-manifest.json indir' : 'Download twa-manifest.json'}
-                        </span>
+                        <span>twa-manifest.json</span>
                       </button>
 
                       <a
@@ -863,7 +930,7 @@ export function AndroidLaunchPage({
                   <div className="lg:col-span-7 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[var(--mut)]">
-                        {isTr ? 'Bubblewrap CLI Komutları' : 'Bubblewrap CLI Commands'}
+                        {isTr ? 'Yerel APK Derleme Komutu (Gradle 8.9)' : 'Build Real APK Locally (Gradle 8.9)'}
                       </span>
                       <button
                         type="button"
@@ -885,13 +952,13 @@ export function AndroidLaunchPage({
                     </div>
 
                     <pre className="rounded-xl border border-[var(--bd)] bg-[var(--bg)] p-4 overflow-x-auto font-mono text-xs leading-relaxed text-[var(--tx)]">
-                      <code>{twaCommands}</code>
+                      <code>{gradleBuildCommands}</code>
                     </pre>
 
                     <p className="text-xs text-[var(--mut)] leading-relaxed">
                       {isTr
-                        ? 'Google Play Console imzalama sertifikandaki SHA-256 parmak izini ANDROID_SHA256_CERT_FINGERPRINTS ortam değişkenine eklediğinde tam ekran URL çubuksuz doğrulama otomatik aktif olur.'
-                        : 'Add your Play App Signing SHA-256 fingerprint to the ANDROID_SHA256_CERT_FINGERPRINTS environment variable to verify Digital Asset Links automatically.'}
+                        ? 'Bilgisayarında Android Studio kurulu değilse, projeyi GitHub’a gönderdiğinde hazır gelen .github/workflows/build-android-apk.yml iş akışı bulutta otomatik olarak indirilebilir .apk ve Google Play .aab dosyalarını derler.'
+                        : 'No local Android Studio required—pushing to GitHub triggers the included .github/workflows/build-android-apk.yml workflow to compile downloadable .apk and Play Store .aab artifacts in the cloud automatically.'}
                     </p>
                   </div>
                 </motion.div>

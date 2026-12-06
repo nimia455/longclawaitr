@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Longclaw</string>
+    <string name="shortcut_new_chat">New Chat</string>
+    <string name="shortcut_new_chat_long">Start a fresh Longclaw 1.3 chat</string>
+    <string name="shortcut_voice">Voice</string>
+    <string name="shortcut_voice_long">Open Longclaw Voice Companion</string>
+    <string name="shortcut_ultracode">UltraCode</string>
+    <string name="shortcut_ultracode_long">Open LongClaw UltraCode 1.1</string>
+    <string name="offline_title">You’re offline</string>
+    <string name="offline_body">Reconnect to Wi-Fi or mobile data to continue chatting with Longclaw 1.3.</string>
+    <string name="offline_retry">Try again</string>
+</resources>

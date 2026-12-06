@@ -17,7 +17,15 @@ import {
   UsageMetadataLike,
   usageTracker,
 } from './usageTracker.ts';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { registerGitHubRoutes } from './githubRoutes.ts';
+import {
+  createAndroidProjectZip,
+  getAndroidProjectSummary,
+  sanitizeAndroidAppUrl,
+  sanitizeAndroidPackageId,
+} from './androidPackager.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -4392,6 +4400,43 @@ YOUR DUAL ROLE:
 
 // GitHub Connector OAuth & REST API proxy routes
 registerGitHubRoutes(app, titleRateLimit);
+
+// Native Android Studio Project Info & Live Pre-Configured ZIP Packager
+const API_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+app.get('/api/android/info', (_req: Request, res: Response) => {
+  try {
+    const summary = getAndroidProjectSummary(API_ROOT_DIR);
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.status(200).json(summary);
+  } catch (err) {
+    console.error('[Longclaw] /api/android/info failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Unable to inspect Android project.' });
+  }
+});
+
+app.get('/api/android/download-project', (req: Request, res: Response) => {
+  try {
+    const host = req.get('host');
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const defaultOrigin = host ? `${proto}://${host}` : 'https://longclaw.vercel.app';
+    const appUrl = sanitizeAndroidAppUrl(
+      typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url : defaultOrigin
+    );
+    const packageId = sanitizeAndroidPackageId(
+      typeof req.query.packageId === 'string' ? req.query.packageId : undefined
+    );
+    const zipBuffer = createAndroidProjectZip(API_ROOT_DIR, { appUrl, packageId });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="longclaw-android-1.3.0.zip"');
+    res.setHeader('Content-Length', String(zipBuffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(zipBuffer);
+  } catch (err) {
+    console.error('[Longclaw] /api/android/download-project failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Failed to package Android Studio project.' });
+  }
+});
 
 // JSON 404 fallback for unknown API routes (never return index.html for /api/*)
 app.use('/api', (_req: Request, res: Response) => {

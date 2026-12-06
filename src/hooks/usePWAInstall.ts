@@ -12,6 +12,39 @@ export interface AndroidLaunchIntent {
   fromAndroidPwa: boolean;
 }
 
+export interface LongclawAndroidBridgeApi {
+  getAppVersion?: () => string;
+  getPackageName?: () => string;
+  isNativeApp?: () => boolean;
+  isSystemDarkMode?: () => boolean;
+  vibrateLight?: () => void;
+  shareText?: (title: string, text: string) => void;
+}
+
+declare global {
+  interface Window {
+    LongclawAndroid?: LongclawAndroidBridgeApi;
+  }
+}
+
+export function isRunningInsideNativeAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      Boolean(window.LongclawAndroid?.isNativeApp?.()) ||
+      /LongclawAndroid\//i.test(window.navigator.userAgent || '')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function triggerNativeAndroidHaptic(): void {
+  try {
+    window.LongclawAndroid?.vibrateLight?.();
+  } catch {}
+}
+
 // Module-level store so `beforeinstallprompt` is never missed regardless of when a view mounts
 let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
 let globalInstalled = false;
@@ -26,6 +59,7 @@ function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     return (
+      isRunningInsideNativeAndroidApp() ||
       window.matchMedia('(display-mode: standalone)').matches ||
       window.matchMedia('(display-mode: minimal-ui)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true ||

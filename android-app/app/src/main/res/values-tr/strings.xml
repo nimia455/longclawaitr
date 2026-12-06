@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Longclaw</string>
+    <string name="shortcut_new_chat">Yeni Sohbet</string>
+    <string name="shortcut_new_chat_long">Yeni bir Longclaw 1.3 sohbeti başlat</string>
+    <string name="shortcut_voice">Sesli Eşlikçi</string>
+    <string name="shortcut_voice_long">Longclaw Sesli Eşlikçi’yi aç</string>
+    <string name="shortcut_ultracode">UltraCode</string>
+    <string name="shortcut_ultracode_long">LongClaw UltraCode 1.1’i aç</string>
+    <string name="offline_title">Çevrimdışısın</string>
+    <string name="offline_body">Longclaw 1.3 ile devam etmek için Wi-Fi veya mobil veriye bağlan.</string>
+    <string name="offline_retry">Tekrar dene</string>
+</resources>
