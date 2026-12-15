@@ -37,6 +37,7 @@ import { ApiUsageSection } from './ApiUsageSection';
 import { CustomMedal, MedalId } from '../lib/medals';
 import { MedalIconsRow } from './MedalIconsRow';
 import { PWAInstallButton } from './PWAInstallButton';
+import { downloadWindowsSetupExe } from '../lib/downloadWindowsSetup';
 
 export type FontPreference =
   | 'auto'
@@ -1086,23 +1087,35 @@ export function SettingsModal({
                       </button>
                     </div>
 
-                    {/* Android & Mobile App Install */}
-                    <div className="py-4 flex items-center justify-between gap-4">
+                    {/* PC & Android App Downloads */}
+                    <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-medium">
-                          {isTr ? 'Android ve Mobil Uygulama' : 'Android & Mobile App'}
+                          {isTr ? 'PC ve Android Uygulaması' : 'PC & Android App'}
                         </p>
                         <p className="text-xs text-[var(--mut)] mt-0.5">
                           {isTr
-                            ? 'Longclaw’ı ana ekran kısayolları ve tam ekran görünümle cihazına kur.'
-                            : 'Install Longclaw as a standalone Android app with home-screen shortcuts.'}
+                            ? 'Longclaw’ı Windows/Mac/Linux bilgisayarına veya Android telefonuna kur.'
+                            : 'Install Longclaw on Windows/macOS/Linux PC or your Android device.'}
                         </p>
                       </div>
-                      <PWAInstallButton
-                        lang={lang}
-                        variant="soft"
-                        showInstalledLabel
-                      />
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void downloadWindowsSetupExe();
+                          }}
+                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{isTr ? 'PC Kur (.exe)' : 'PC Setup (.exe)'}</span>
+                        </button>
+                        <PWAInstallButton
+                          lang={lang}
+                          variant="soft"
+                          showInstalledLabel
+                        />
+                      </div>
                     </div>
 
                     {/* Account summary */}

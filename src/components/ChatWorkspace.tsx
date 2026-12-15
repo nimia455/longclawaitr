@@ -41,9 +41,21 @@ import {
   Pause,
   Activity,
   CalendarClock,
+  Lock,
+  Sparkles,
+  Telescope,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
-import { LIQUID_MORPH, LIQUID_SPRING, LIQUID_TAP } from '../lib/motion';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  LIQUID_MORPH,
+  LIQUID_SPRING,
+  LIQUID_TAP,
+  MESSAGE_ENTRY_INITIAL,
+  MESSAGE_ENTRY_SPRING,
+  SPRING_ENTRY_ANIMATE,
+  TOOL_CARD_INITIAL,
+  TOOL_CARD_SPRING,
+} from '../lib/motion';
 import {
   AttachedImage,
   BotActionReceipt,
@@ -52,6 +64,7 @@ import {
   ChatMessage,
   CustomSlashCommand,
   DEFAULT_PLATFORM_CONFIG,
+  DeepResearchSummary,
   GeneratedImageData,
   ModelMemoryItem,
   PlatformConfig,
@@ -79,11 +92,17 @@ import {
   GitHubIcon,
   GmailIcon,
   GoogleCalendarIcon,
+  GoogleContactsIcon,
   GoogleDocsIcon,
   GoogleDriveIcon,
+  GoogleMapsIcon,
+  GoogleSheetsIcon,
+  GoogleSlidesIcon,
   GoogleTasksIcon,
+  LinearIcon,
   LongclawLogo,
   ModelLogo,
+  NotionIcon,
   ReasoningIcon,
   VisionDepthIcon,
 } from './Icons';
@@ -99,6 +118,7 @@ import {
   PendingGmailAction,
 } from './ConnectorsModal';
 import { ScheduledChatsModal } from './ScheduledChatsModal';
+import { DeepResearchCard, LiveDeepResearchState } from './DeepResearchCard';
 import {
   GitHubUserProfile,
   getCachedGitHubUser,
@@ -106,7 +126,25 @@ import {
   listGitHubRepos,
   shouldFetchGitHubContext,
 } from '../lib/github';
+import {
+  NotionWorkspaceProfile,
+  getCachedNotionProfile,
+  getNotionPageExcerpt,
+  initNotionSessionCleanup,
+  isNotionConnected,
+  searchNotionPages,
+  shouldFetchNotionContext,
+} from '../lib/notion';
+import {
+  LinearViewerProfile,
+  getCachedLinearViewer,
+  initLinearSessionCleanup,
+  isLinearConnected,
+  listLinearIssues,
+  shouldFetchLinearContext,
+} from '../lib/linear';
 import { FontPreference, SettingsModal, SettingsTab } from './SettingsModal';
+import { RELEASE_NOTES_STORAGE_KEY, ReleaseNotesModal } from './ReleaseNotesModal';
 import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
@@ -148,15 +186,23 @@ import {
   connectWorkspace,
   getCachedWorkspaceEmail,
   getGoogleDocText,
+  getGoogleSheetPreview,
+  getGoogleSlideOutline,
   getWorkspaceAccessToken,
   initWorkspaceSessionCleanup,
   listCalendarEvents,
   listDriveFiles,
+  listGoogleContacts,
   listGoogleDocs,
+  listGoogleSheets,
+  listGoogleSlides,
   listGoogleTasks,
   shouldFetchCalendarContext,
+  shouldFetchContactsContext,
   shouldFetchDocsContext,
   shouldFetchDriveContext,
+  shouldFetchSheetsContext,
+  shouldFetchSlidesContext,
   shouldFetchTasksContext,
 } from '../lib/workspace';
 import {
@@ -175,10 +221,14 @@ import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
   FAMILY_MODELS,
   OTHER_MODELS,
+  GUEST_MODELS,
   ChatDepth,
   ChatModelId,
   DEFAULT_CHAT_MODEL,
+  DEFAULT_GUEST_MODEL,
+  clampModelForGuest,
   getChatModelOption,
+  isGuestAllowedModel,
   isUltraCodeModel,
   isValidChatModel,
 } from '../lib/models';
@@ -360,8 +410,14 @@ export function ChatWorkspace({
     currentChat?.depth || platformConfig.defaultDepth || 'mid'
   );
   const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null);
+  const isGuest = !user;
+  const prevIsGuestRef = useRef<boolean>(isGuest);
   const [selectedModel, setSelectedModel] = useState<ChatModelId>(() => {
     try {
+      if (!user) {
+        const savedGuest = localStorage.getItem('lc_guest_selected_model');
+        return isGuestAllowedModel(savedGuest) ? savedGuest : DEFAULT_GUEST_MODEL;
+      }
       const saved = localStorage.getItem('lc_selected_model');
       if (saved === 'longclaw-clawing-1-low') {
         return 'longclaw-clawing-1.1-low';
@@ -371,7 +427,7 @@ export function ChatWorkspace({
       }
       return isValidChatModel(saved) ? saved : DEFAULT_CHAT_MODEL;
     } catch {
-      return DEFAULT_CHAT_MODEL;
+      return !user ? DEFAULT_GUEST_MODEL : DEFAULT_CHAT_MODEL;
     }
   });
   const [streamingModelId, setStreamingModelId] = useState<ChatModelId | null>(null);
@@ -417,6 +473,7 @@ export function ChatWorkspace({
       : activeModel.shortName;
 
   // UI state
+  const prefersReducedMotion = useReducedMotion();
   const [searchQuery, setSearchQuery] = useState('');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -439,7 +496,7 @@ export function ChatWorkspace({
   } | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
 
-  // Connectors (Google Workspace — 5 connectors + GitHub) state; session tokens live strictly in memory
+  // Connectors (Google Workspace 8 apps + GitHub + Notion + Linear); session tokens live strictly in memory
   const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [initialConnector, setInitialConnector] = useState<ConnectorId>('gmail');
   const [workspaceConnected, setWorkspaceConnected] = useState<boolean>(() =>
@@ -451,6 +508,14 @@ export function ChatWorkspace({
   const [githubConnected, setGitHubConnected] = useState<boolean>(() => isGitHubConnected());
   const [githubUser, setGitHubUser] = useState<GitHubUserProfile | null>(() =>
     getCachedGitHubUser()
+  );
+  const [notionConnected, setNotionConnected] = useState<boolean>(() => isNotionConnected());
+  const [notionProfile, setNotionProfile] = useState<NotionWorkspaceProfile | null>(() =>
+    getCachedNotionProfile()
+  );
+  const [linearConnected, setLinearConnected] = useState<boolean>(() => isLinearConnected());
+  const [linearViewer, setLinearViewer] = useState<LinearViewerProfile | null>(() =>
+    getCachedLinearViewer()
   );
   const [connectorToggles, setConnectorToggles] = useState<WorkspaceConnectorToggles>(
     DEFAULT_CONNECTOR_TOGGLES
@@ -489,6 +554,24 @@ export function ChatWorkspace({
 
   // Settings & Slash Commands state
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
+  const [hasSeenRelease14, setHasSeenRelease14] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RELEASE_NOTES_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const openReleaseNotes = () => {
+    setReleaseNotesOpen(true);
+    setHasSeenRelease14(true);
+    try {
+      localStorage.setItem(RELEASE_NOTES_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
   const [sidebarAvatarFailed, setSidebarAvatarFailed] = useState(false);
   const [customCommands, setCustomCommands] = useState<CustomSlashCommand[]>([]);
@@ -513,6 +596,8 @@ export function ChatWorkspace({
   const [botStatusLabel, setBotStatusLabel] = useState<string | null>(null);
   const [streamingBotTurns, setStreamingBotTurns] = useState<BotDiscussionTurn[]>([]);
   const [streamingBotActions, setStreamingBotActions] = useState<BotActionReceipt[]>([]);
+  const [deepResearchMode, setDeepResearchMode] = useState(false);
+  const [streamingDeepResearch, setStreamingDeepResearch] = useState<LiveDeepResearchState | null>(null);
   const hiddenOsFilesRef = useRef<
     Array<{ path: string; content: string; updatedAt: number; kind: 'note' | 'code' | 'data' }>
   >([]);
@@ -547,13 +632,25 @@ export function ChatWorkspace({
     if (androidLaunchIntent.action === 'voice') {
       setIsVoiceChatOpen(true);
     } else if (androidLaunchIntent.action === 'ultracode') {
-      setSelectedModel('longclaw-ultracode-1.1');
+      const targetUltraCode: ChatModelId = isGuest
+        ? 'longclaw-ultracode-1'
+        : 'longclaw-ultracode-1.1';
+      setSelectedModel(targetUltraCode);
       try {
-        localStorage.setItem('lc_selected_model', 'longclaw-ultracode-1.1');
+        localStorage.setItem(
+          isGuest ? 'lc_guest_selected_model' : 'lc_selected_model',
+          targetUltraCode
+        );
       } catch {}
       onNewChat();
       showWorkspaceToast(
-        lang === 'tr' ? 'UltraCode 1.1 kısayolu açıldı.' : 'Launched UltraCode 1.1 shortcut.'
+        isGuest
+          ? lang === 'tr'
+            ? 'UltraCode 1 (1.0) kısayolu açıldı.'
+            : 'Launched UltraCode 1 (1.0) shortcut.'
+          : lang === 'tr'
+            ? 'UltraCode 1.1 kısayolu açıldı.'
+            : 'Launched UltraCode 1.1 shortcut.'
       );
     } else if (androidLaunchIntent.action === 'new') {
       onNewChat();
@@ -640,13 +737,17 @@ export function ChatWorkspace({
   const slashMenuOpen = slashQuery !== null && filteredSlashCommands.length > 0;
 
   const enabledGoogleConnectorCount = workspaceConnected
-    ? (['gmail', 'calendar', 'drive', 'docs', 'tasks'] as const).filter(
+    ? (['gmail', 'calendar', 'drive', 'docs', 'sheets', 'slides', 'contacts', 'tasks'] as const).filter(
         (id) => connectorToggles[id]
       ).length
     : 0;
   const enabledConnectorCount =
-    enabledGoogleConnectorCount + (githubConnected && connectorToggles.github ? 1 : 0);
-  const anyConnectorConnected = workspaceConnected || githubConnected;
+    enabledGoogleConnectorCount +
+    (githubConnected && connectorToggles.github ? 1 : 0) +
+    (notionConnected && connectorToggles.notion ? 1 : 0) +
+    (linearConnected && connectorToggles.linear ? 1 : 0);
+  const anyConnectorConnected =
+    workspaceConnected || githubConnected || notionConnected || linearConnected;
 
   const activeScheduledCount = scheduledTasks.filter((t) => t.status === 'active').length;
 
@@ -792,15 +893,27 @@ export function ChatWorkspace({
         } catch {}
       }
 
+      const effectiveTaskModel: ChatModelId = isGuest
+        ? clampModelForGuest(task.model)
+        : isValidChatModel(task.model)
+          ? task.model
+          : DEFAULT_CHAT_MODEL;
+      const taskAuthToken = user ? await user.getIdToken().catch(() => '') : '';
+      const taskHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (taskAuthToken) {
+        taskHeaders.Authorization = `Bearer ${taskAuthToken}`;
+      }
+
       const res = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: taskHeaders,
         body: JSON.stringify({
           messages: [{ role: 'user', content: task.prompt }],
           depth: safeDepth,
           mode: 'chat',
-          model: task.model || 'longclaw-auto',
-          autoSwitchModel: task.model === 'longclaw-auto',
+          model: effectiveTaskModel,
+          autoSwitchModel: !isGuest && effectiveTaskModel === 'longclaw-auto',
+          isGuest,
           lang,
           nowIso: new Date().toISOString(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -813,7 +926,7 @@ export function ChatWorkspace({
       let fullThoughts = '';
       const searches: string[] = [];
       const sources: { url: string; title: string }[] = [];
-      let routedModelId: string = task.model || 'longclaw-auto';
+      let routedModelId: string = effectiveTaskModel;
 
       if (res.ok && res.body) {
         const reader = res.body.getReader();
@@ -963,13 +1076,27 @@ export function ChatWorkspace({
   const isImageGenerationPrompt = (prompt: string): boolean => {
     const trimmed = prompt.trim();
     if (!trimmed) return false;
+    // Never hijack data/statistical/comparison tables (e.g., "sıklık tablosu çiz", "çetele tablosu yap", "frequency table")
+    // unless the user clearly refers to an art painting ("yağlı boya tablo", "tuval", "sanat tablosu").
+    const asksForArtPainting =
+      /(yağlı\s*boya|suluboya|akrilik|tuval|sanat\s+tablo|duvar\s+tablo|röprodüksiyon|manzara\s+tablo|portre\s+tablo|soyut\s+tablo|\boil\s+painting\b|\bcanvas\s+painting\b)/i.test(
+        trimmed
+      );
+    const asksForDataTable =
+      !asksForArtPainting &&
+      /((sıklık|frekans|çetele|dağılım|doğruluk|karşılaştırma|kıyaslama|çarpım|periyodik|veri|özet|bütçe|ders|çalışma|puan|not|istatistik|kümülatif|birikimli|göreli)\s+tablo|\btablo(?:su|sunu|ları|larını)?\s*(oluştur|yap|hazırla|çiz|çıkar|göster|ver|düzenle|kur)\b|\b(bir\s+)?tablo\s+(halinde|olarak|şeklinde)\b|\b(frequency|tally|truth|pivot|comparison|summary|data|markdown|multiplication|periodic|schedule|budget)\s+tables?\b|\b(make|create|build|draw|generate|show)\s+(me\s+)?(a\s+)?table\b)/i.test(
+        trimmed
+      );
+    if (asksForDataTable) {
+      return false;
+    }
     // Skip if the user is clearly asking for source code, UI components, diagrams, or interactive inline widgets
     const asksForCodeOrApp =
       /\b(html|css|react|tsx|jsx|python|javascript|typescript|svg\s+kodu|kod\s+yaz|kodla|chart|diagram|flowchart|mermaid|component|button|dashboard|navbar|shader|three\.?js|webgl|api|sql|class|function|grafik|diyagram|bileşen|arayüz|web\s+sitesi|uygulama|takvim|calendar|satranç|satranc|chess|pomodoro|timer|sayaç|kronometre|hesap\s+makinesi|calculator|çizim\s+tahtası|whiteboard|sketchpad|2048|xox|tic-?tac-?toe|hafıza\s+oyunu|memory\s+game|flashcards?|çalışma\s+kart|renk\s+paleti|color\s+palette|birim\s+dönüştürücü|unit\s+converter|dünya\s+saat|world\s+clock|görev\s+listesi|todo|checklist)\b/i.test(
         trimmed
       );
     const explicitVisualNoun =
-      /\b(image|picture|photo|photograph|artwork|illustration|painting|portrait|poster|wallpaper|avatar|thumbnail|banner)\b|(resim|resmi|resmini|görsel|görseli|görselini|fotoğraf|fotoğrafı|illüstrasyon|tablo|duvar\s*kağıdı)/i.test(
+      /\b(image|picture|photo|photograph|artwork|illustration|painting|portrait|poster|wallpaper|avatar|thumbnail|banner)\b|(resim|resmi|resmini|görsel|görseli|görselini|fotoğraf|fotoğrafı|illüstrasyon|yağlı\s*boya\s*tablo|sanat\s+tablo|tuval\s+tablo|duvar\s*kağıdı)/i.test(
         trimmed
       );
     if (asksForCodeOrApp && !explicitVisualNoun) {
@@ -1280,12 +1407,45 @@ export function ChatWorkspace({
     };
   }, []);
 
-  // Persist selected model
+  // Enforce guest 1.0-only model restriction and restore signed-in preference cleanly on auth change
+  useEffect(() => {
+    const wasGuest = prevIsGuestRef.current;
+    prevIsGuestRef.current = isGuest;
+
+    if (isGuest) {
+      if (!isGuestAllowedModel(selectedModel)) {
+        setSelectedModel(clampModelForGuest(selectedModel));
+      }
+      return;
+    }
+
+    // User just signed in from guest mode -> restore their full account preference (or default Auto/1.3)
+    if (wasGuest && !isGuest) {
+      try {
+        const saved = localStorage.getItem('lc_selected_model');
+        if (isValidChatModel(saved)) {
+          setSelectedModel(saved);
+        } else {
+          setSelectedModel(DEFAULT_CHAT_MODEL);
+        }
+      } catch {
+        setSelectedModel(DEFAULT_CHAT_MODEL);
+      }
+    }
+  }, [isGuest, selectedModel]);
+
+  // Persist selected model (keep guest 1.0 preference separate so it never overwrites account preference)
   useEffect(() => {
     try {
-      localStorage.setItem('lc_selected_model', selectedModel);
+      if (isGuest) {
+        if (isGuestAllowedModel(selectedModel)) {
+          localStorage.setItem('lc_guest_selected_model', selectedModel);
+        }
+      } else {
+        localStorage.setItem('lc_selected_model', selectedModel);
+      }
     } catch {}
-  }, [selectedModel]);
+  }, [selectedModel, isGuest]);
 
   // Live 1-second countdown for the 30s per-user image cooldown
   useEffect(() => {
@@ -1659,12 +1819,25 @@ export function ChatWorkspace({
     },
   ]);
 
-  // Clear in-memory Workspace session on Firebase sign-out
+  // Clear in-memory Workspace, Notion, and Linear sessions on Firebase sign-out
   useEffect(() => {
-    return initWorkspaceSessionCleanup(() => {
+    const unsubWorkspace = initWorkspaceSessionCleanup(() => {
       setWorkspaceConnected(false);
       setWorkspaceEmail(null);
     });
+    const unsubNotion = initNotionSessionCleanup(() => {
+      setNotionConnected(false);
+      setNotionProfile(null);
+    });
+    const unsubLinear = initLinearSessionCleanup(() => {
+      setLinearConnected(false);
+      setLinearViewer(null);
+    });
+    return () => {
+      unsubWorkspace();
+      unsubNotion();
+      unsubLinear();
+    };
   }, []);
 
   const showWorkspaceToast = (message: string) => {
@@ -1806,6 +1979,88 @@ export function ChatWorkspace({
     e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
   };
 
+  const launchInlineMapsFromSlash = (rawArgs: string) => {
+    const trimmed = rawArgs.trim();
+    let payload: Record<string, string> = { type: 'maps' };
+    let assistantLead =
+      lang === 'tr'
+        ? 'Canlı Google Haritalar aracını açtım. Aşağıdan yer arayabilir veya adım adım yol tarifi alabilirsin.'
+        : 'Opened Google Maps below. You can search live places or get turn-by-turn directions directly here.';
+
+    if (trimmed) {
+      const arrowMatch = trimmed.match(/^(.+?)\s*(?:->|→)\s*(.+)$/);
+      const fromToMatch = trimmed.match(/^(?:from\s+)?(.+?)\s+to\s+(.+)$/i);
+      if (arrowMatch && arrowMatch[1].trim() && arrowMatch[2].trim()) {
+        const origin = arrowMatch[1].trim();
+        const destination = arrowMatch[2].trim();
+        payload = {
+          type: 'maps',
+          origin,
+          destination,
+          travelMode: 'DRIVING',
+          title: `${origin} → ${destination}`,
+        };
+        assistantLead =
+          lang === 'tr'
+            ? `**${origin}** → **${destination}** için canlı Google Haritalar yol tarifini açtım.`
+            : `Loaded live Google Maps directions from **${origin}** to **${destination}** below.`;
+      } else if (fromToMatch && fromToMatch[1].trim() && fromToMatch[2].trim() && /^from\s+/i.test(trimmed)) {
+        const origin = fromToMatch[1].trim();
+        const destination = fromToMatch[2].trim();
+        payload = {
+          type: 'maps',
+          origin,
+          destination,
+          travelMode: 'DRIVING',
+          title: `${origin} → ${destination}`,
+        };
+        assistantLead =
+          lang === 'tr'
+            ? `**${origin}** → **${destination}** için canlı Google Haritalar yol tarifini açtım.`
+            : `Loaded live Google Maps directions from **${origin}** to **${destination}** below.`;
+      } else {
+        payload = {
+          type: 'maps',
+          query: trimmed,
+          title: trimmed.slice(0, 64),
+        };
+        assistantLead =
+          lang === 'tr'
+            ? `**${trimmed}** için canlı Google Haritalar sonuçlarını aşağıda açtım.`
+            : `Showing live Google Maps results for **${trimmed}** below.`;
+      }
+    }
+
+    const activeChat = currentChat || onCreateChat(depth);
+    const userDisplay = trimmed
+      ? `/${lang === 'tr' ? 'harita' : 'maps'} ${trimmed}`
+      : `/${lang === 'tr' ? 'harita' : 'maps'}`;
+    const now = Date.now();
+    const userMsg: ChatMessage = {
+      id: createMessageId(),
+      role: 'user',
+      content: userDisplay,
+      createdAt: now,
+    };
+    const assistantMsg: ChatMessage = {
+      id: createMessageId(),
+      role: 'assistant',
+      content: `${assistantLead}\n\n\`\`\`longclaw-widget\n${JSON.stringify(payload)}\n\`\`\``,
+      modelId: selectedModel,
+      createdAt: now + 1,
+    };
+    const nextMessages = [...(activeChat.messages || []), userMsg, assistantMsg];
+    const nextTitle =
+      activeChat.messages.length === 0
+        ? trimmed
+          ? trimmed.slice(0, 48)
+          : lang === 'tr'
+            ? 'Google Haritalar'
+            : 'Google Maps'
+        : undefined;
+    void onUpdateChatMessages(activeChat.id, nextMessages, nextTitle);
+  };
+
   const handleSelectSlashCommand = (cmd: SlashCommandItem, runIfImmediate = true) => {
     if (cmd.kind === 'action' && runIfImmediate) {
       setInputMessage('');
@@ -1816,12 +2071,23 @@ export function ChatWorkspace({
         onNewChat();
         return;
       }
+      if (cmd.actionType === 'deep_research') {
+        setImageMode(false);
+        setBotMode(false);
+        setDeepResearchMode(true);
+        textareaRef.current?.focus();
+        return;
+      }
       if (cmd.actionType === 'connectors') {
         openConnectors('gmail');
         return;
       }
       if (cmd.actionType === 'schedule') {
         openScheduledChats('');
+        return;
+      }
+      if (cmd.actionType === 'maps') {
+        launchInlineMapsFromSlash('');
         return;
       }
       if (cmd.actionType === 'settings') {
@@ -1898,6 +2164,7 @@ export function ChatWorkspace({
     setBotStatusLabel(null);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
+    setStreamingDeepResearch(null);
     setStreamingText('');
     setStreamingThoughts('');
     setStreamingSearches([]);
@@ -1926,6 +2193,7 @@ export function ChatWorkspace({
     setBotStatusLabel(null);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
+    setStreamingDeepResearch(null);
 
     const activeStreamTarget = streamingChatRef.current;
     streamingChatRef.current = null;
@@ -1984,6 +2252,16 @@ export function ChatWorkspace({
       return;
     }
 
+    // Platform Setting 00: End of an Era lockdown — no one can talk to Longclaw while active
+    if (platformConfig.endOfEraEnabled) {
+      showWorkspaceToast(
+        lang === 'tr'
+          ? 'Longclaw isim değişikliği sürecinde kapatıldı. Sohbetler devre dışı.'
+          : 'Longclaw is closed during our name transition. Conversations are disabled.'
+      );
+      return;
+    }
+
     // Platform Setting 01: Maintenance Mode enforcement
     if (platformConfig.maintenanceMode && !isAdminUser) {
       showWorkspaceToast(
@@ -2024,6 +2302,7 @@ export function ChatWorkspace({
       setSlashMenuDismissed(false);
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
       setImageMode(false);
+      setDeepResearchMode(false);
       setBotMode(true);
       textareaRef.current?.focus();
       return;
@@ -2036,6 +2315,7 @@ export function ChatWorkspace({
     let displayText = rawText;
     let promptForApi = rawText;
     let imagePromptOverride: string | null = null;
+    let deepResearchTopicOverride: string | null = null;
     let connectorCommand: { connectorId: ConnectorId; instruction: string } | null = null;
 
     if (parsedCmd) {
@@ -2057,6 +2337,19 @@ export function ChatWorkspace({
           onNewChat();
           return;
         }
+        if (parsedCmd.command.actionType === 'deep_research') {
+          if (!parsedCmd.args) {
+            clearComposer();
+            setImageMode(false);
+            setBotMode(false);
+            setDeepResearchMode(true);
+            textareaRef.current?.focus();
+            return;
+          }
+          deepResearchTopicOverride = parsedCmd.args;
+          displayText = parsedCmd.args;
+          promptForApi = parsedCmd.args;
+        }
         if (parsedCmd.command.actionType === 'connectors') {
           clearComposer();
           openConnectors('gmail');
@@ -2065,6 +2358,11 @@ export function ChatWorkspace({
         if (parsedCmd.command.actionType === 'schedule') {
           clearComposer();
           openScheduledChats(parsedCmd.args || '');
+          return;
+        }
+        if (parsedCmd.command.actionType === 'maps') {
+          clearComposer();
+          launchInlineMapsFromSlash(parsedCmd.args || '');
           return;
         }
         if (parsedCmd.command.actionType === 'settings') {
@@ -2134,19 +2432,48 @@ export function ChatWorkspace({
     isNearBottomRef.current = true;
     setShowScrollToBottom(false);
 
-    // Handle /github connector slash command
+    // Handle context-driven connector slash commands (/github, /sheets, /slides, /contacts, /notion, /linear)
     let forceGitHubContext = false;
-    if (connectorCommand && connectorCommand.connectorId === 'github') {
-      if (!githubConnected || !connectorCommand.instruction.trim()) {
+    let forceSheetsContext = false;
+    let forceSlidesContext = false;
+    let forceContactsContext = false;
+    let forceNotionContext = false;
+    let forceLinearContext = false;
+
+    if (
+      connectorCommand &&
+      (connectorCommand.connectorId === 'github' ||
+        connectorCommand.connectorId === 'sheets' ||
+        connectorCommand.connectorId === 'slides' ||
+        connectorCommand.connectorId === 'contacts' ||
+        connectorCommand.connectorId === 'notion' ||
+        connectorCommand.connectorId === 'linear')
+    ) {
+      const targetId = connectorCommand.connectorId;
+      const targetConnected =
+        targetId === 'github'
+          ? githubConnected
+          : targetId === 'notion'
+            ? notionConnected
+            : targetId === 'linear'
+              ? linearConnected
+              : workspaceConnected;
+
+      if (!targetConnected || !connectorCommand.instruction.trim()) {
         setInputMessage('');
         setSlashMenuDismissed(false);
         if (textareaRef.current) textareaRef.current.style.height = 'auto';
-        openConnectors('github');
+        openConnectors(targetId);
         return;
       }
       promptForApi = connectorCommand.instruction.trim();
       displayText = connectorCommand.instruction.trim();
-      forceGitHubContext = true;
+      if (targetId === 'github') forceGitHubContext = true;
+      if (targetId === 'sheets') forceSheetsContext = true;
+      if (targetId === 'slides') forceSlidesContext = true;
+      if (targetId === 'contacts') forceContactsContext = true;
+      if (targetId === 'notion') forceNotionContext = true;
+      if (targetId === 'linear') forceLinearContext = true;
       connectorCommand = null;
     }
 
@@ -2245,8 +2572,16 @@ export function ChatWorkspace({
     const wantsBot =
       !connectorCommand &&
       !wantsImage &&
+      !deepResearchTopicOverride &&
       imagesToSend.length === 0 &&
       (botMode || isBotSlashCmd);
+
+    // Route to Longclaw Deep Research when Deep Research mode or /research is active
+    const wantsDeepResearch =
+      !connectorCommand &&
+      !wantsImage &&
+      !wantsBot &&
+      (deepResearchTopicOverride !== null || deepResearchMode);
 
     setInputMessage('');
     setSlashMenuDismissed(false);
@@ -2292,6 +2627,18 @@ export function ChatWorkspace({
     setGeneratingImage(wantsImage);
     setStreamingBotTurns([]);
     setStreamingBotActions([]);
+    setStreamingDeepResearch(
+      wantsDeepResearch
+        ? {
+            stage: 'planning',
+            angles: [],
+            queries: [],
+            followUpQueries: [],
+            pagesRead: 0,
+            sourceCount: 0,
+          }
+        : null
+    );
     setBotStatusLabel(
       wantsBot
         ? lang === 'tr'
@@ -2577,6 +2924,192 @@ export function ChatWorkspace({
         return;
       }
 
+      // Multi-step Autonomous Deep Research path (Planning -> Parallel Search -> Reading & Cross-Check -> Cited Report)
+      if (wantsDeepResearch) {
+        if (isStaticHostWithoutBackend()) {
+          throw new Error(getStaticHostNotice(lang));
+        }
+
+        const effectiveResearchTopic = (deepResearchTopicOverride || promptForApi || displayText).trim();
+        const recentHistoryForResearch = updatedWithUser.slice(-5, -1).map((m) => ({
+          role: m.role,
+          content: (m.content || '').slice(0, 400),
+        }));
+
+        const drResponse = await fetch(apiUrl('/api/deep-research'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            topic: effectiveResearchTopic,
+            lang,
+            history: recentHistoryForResearch,
+          }),
+          signal: abortControllerRef.current.signal,
+        });
+
+        if (!drResponse.ok) {
+          let errMsg = lang === 'tr' ? 'Derin araştırma başlatılamadı.' : 'Deep Research could not start.';
+          try {
+            const errJson = await drResponse.json();
+            if (errJson?.error) errMsg = String(errJson.error);
+          } catch {}
+          throw new Error(errMsg);
+        }
+
+        const reader = drResponse.body?.getReader();
+        if (!reader) {
+          throw new Error(lang === 'tr' ? 'Araştırma akışı okunamadı.' : 'Failed to read Deep Research stream.');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let reportText = '';
+        let collectedSources: { url: string; title: string }[] = [];
+        let collectedQueries: string[] = [];
+        let drState: LiveDeepResearchState = {
+          stage: 'planning',
+          angles: [],
+          queries: [],
+          followUpQueries: [],
+          pagesRead: 0,
+          sourceCount: 0,
+        };
+
+        const processDrLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          let ev: any;
+          try {
+            ev = JSON.parse(trimmed);
+          } catch {
+            return;
+          }
+          if (!ev || typeof ev !== 'object') return;
+          if (ev.t === 'hb') return;
+
+          if (ev.t === 'dr_stage') {
+            drState = {
+              stage:
+                ev.stage === 'planning' ||
+                ev.stage === 'searching' ||
+                ev.stage === 'reading' ||
+                ev.stage === 'writing'
+                  ? ev.stage
+                  : drState.stage,
+              objective: typeof ev.objective === 'string' ? ev.objective : drState.objective,
+              angles: Array.isArray(ev.angles) ? ev.angles : drState.angles,
+              queries: Array.isArray(ev.queries) ? ev.queries : drState.queries,
+              followUpQueries: Array.isArray(ev.followUpQueries)
+                ? ev.followUpQueries
+                : drState.followUpQueries,
+              pagesRead: typeof ev.pagesRead === 'number' ? ev.pagesRead : drState.pagesRead,
+              sourceCount: typeof ev.sourceCount === 'number' ? ev.sourceCount : drState.sourceCount,
+            };
+            if (drState.queries.length > 0) {
+              collectedQueries = drState.queries;
+              setStreamingSearches(drState.queries);
+            }
+            setStreamingDeepResearch({ ...drState });
+          } else if (ev.t === 'dr_sources') {
+            if (Array.isArray(ev.sources)) {
+              collectedSources = ev.sources.filter(
+                (s: any) => s && typeof s.url === 'string' && typeof s.title === 'string'
+              );
+              setStreamingSources(collectedSources);
+              drState = { ...drState, sourceCount: collectedSources.length };
+              setStreamingDeepResearch({ ...drState });
+            }
+            if (Array.isArray(ev.queries)) {
+              collectedQueries = ev.queries;
+              setStreamingSearches(collectedQueries);
+            }
+          } else if (ev.t === 'tx' && typeof ev.x === 'string') {
+            reportText += ev.x;
+            streamDisplayedTextRef.current = reportText;
+            setStreamingText(reportText);
+          } else if (ev.t === 'dr_done') {
+            drState = {
+              stage: 'writing',
+              objective: typeof ev.objective === 'string' ? ev.objective : drState.objective,
+              angles: Array.isArray(ev.angles) ? ev.angles : drState.angles,
+              queries: Array.isArray(ev.queries) ? ev.queries : collectedQueries,
+              followUpQueries: Array.isArray(ev.followUpQueries)
+                ? ev.followUpQueries
+                : drState.followUpQueries,
+              pagesRead: typeof ev.pagesRead === 'number' ? ev.pagesRead : drState.pagesRead,
+              sourceCount:
+                typeof ev.sourceCount === 'number' ? ev.sourceCount : collectedSources.length,
+            };
+            collectedQueries = drState.queries;
+          } else if (ev.t === 'err') {
+            throw new Error(
+              typeof ev.msg === 'string'
+                ? ev.msg
+                : lang === 'tr'
+                  ? 'Derin araştırma sırasında bir hata oluştu.'
+                  : 'An error occurred during Deep Research.'
+            );
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            processDrLine(line);
+          }
+        }
+        if (buffer.trim()) {
+          processDrLine(buffer);
+        }
+
+        if (streamCancelledRef.current) return;
+
+        const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+        const finalSummary: DeepResearchSummary = {
+          objective: drState.objective || effectiveResearchTopic.slice(0, 180),
+          angles: drState.angles,
+          queries: collectedQueries.length > 0 ? collectedQueries : drState.queries,
+          ...(drState.followUpQueries.length > 0 ? { followUpQueries: drState.followUpQueries } : {}),
+          pagesRead: drState.pagesRead,
+          sourceCount: collectedSources.length || drState.sourceCount,
+        };
+
+        const newAssistantMsg: ChatMessage = {
+          id: createMessageId(),
+          role: 'assistant',
+          content:
+            reportText.trim() ||
+            (lang === 'tr'
+              ? 'Araştırma raporu oluşturulamadı. Lütfen farklı bir soruyla tekrar dene.'
+              : 'Could not synthesize a research report. Please try refining your topic.'),
+          deepResearch: finalSummary,
+          ...(collectedQueries.length > 0 ? { searches: collectedQueries } : {}),
+          ...(collectedSources.length > 0 ? { sources: collectedSources } : {}),
+          dur: finalDuration,
+          modelId: selectedModel,
+          createdAt: Date.now(),
+        };
+
+        const finalMessages = [...updatedWithUser, newAssistantMsg];
+        const quickTitle =
+          isDefaultChatTitle(targetChat.title) && updatedWithUser.length === 1
+            ? effectiveResearchTopic.slice(0, 48) + (effectiveResearchTopic.length > 48 ? '…' : '')
+            : undefined;
+
+        setIsStreaming(false);
+        setStreamingChatId(null);
+        setStreamingDeepResearch(null);
+        setStreamingText('');
+        setStreamingSearches([]);
+        setStreamingSources([]);
+        void onUpdateChatMessages(targetChat.id, finalMessages, quickTitle);
+        return;
+      }
+
       // Direct Google Workspace connector execution path (/gmail, /takvim, /drive, /döküman, /görev)
       if (connectorCommand) {
         const connectorNames: Record<ConnectorId, string> =
@@ -2586,16 +3119,26 @@ export function ChatWorkspace({
                 calendar: 'Google Takvim',
                 drive: 'Google Drive',
                 docs: 'Google Dokümanlar',
+                sheets: 'Google E-Tablolar',
+                slides: 'Google Slaytlar',
+                contacts: 'Google Kişiler',
                 tasks: 'Google Görevler',
                 github: 'GitHub',
+                notion: 'Notion',
+                linear: 'Linear',
               }
             : {
                 gmail: 'Gmail',
                 calendar: 'Google Calendar',
                 drive: 'Google Drive',
                 docs: 'Google Docs',
+                sheets: 'Google Sheets',
+                slides: 'Google Slides',
+                contacts: 'Google Contacts',
                 tasks: 'Google Tasks',
                 github: 'GitHub',
+                notion: 'Notion',
+                linear: 'Linear',
               };
 
         setCheckingWorkspaceLabel(
@@ -2877,6 +3420,9 @@ export function ChatWorkspace({
         }>;
         drive: Array<{ name: string; mimeType: string; modifiedTime: string }>;
         docs: Array<{ name: string; modifiedTime: string; excerpt: string }>;
+        sheets: Array<{ name: string; sheetName: string; modifiedTime: string; preview: string }>;
+        slides: Array<{ name: string; slideCount: number; outline: string }>;
+        contacts: Array<{ name: string; email: string; phone: string; organization: string }>;
         tasks: Array<{ title: string; notes: string; due: string; status: string }>;
         github: Array<{
           fullName: string;
@@ -2887,32 +3433,72 @@ export function ChatWorkspace({
           description: string;
           htmlUrl: string;
         }>;
+        notion: Array<{ title: string; object: string; url: string; excerpt: string }>;
+        linear: Array<{
+          identifier: string;
+          title: string;
+          stateName: string;
+          teamKey: string;
+          assigneeName: string;
+          description: string;
+          url: string;
+        }>;
       } = {
         calendar: [],
         drive: [],
         docs: [],
+        sheets: [],
+        slides: [],
+        contacts: [],
         tasks: [],
         github: [],
+        notion: [],
+        linear: [],
       };
 
-      if (workspaceConnected || githubConnected) {
+      if (workspaceConnected || githubConnected || notionConnected || linearConnected) {
         const needGmail = workspaceConnected && connectorToggles.gmail && shouldFetchGmailContext(promptForApi);
         const needCalendar = workspaceConnected && connectorToggles.calendar && shouldFetchCalendarContext(promptForApi);
         const needDrive = workspaceConnected && connectorToggles.drive && shouldFetchDriveContext(promptForApi);
         const needDocs = workspaceConnected && connectorToggles.docs && shouldFetchDocsContext(promptForApi);
+        const needSheets =
+          workspaceConnected &&
+          connectorToggles.sheets &&
+          (forceSheetsContext || shouldFetchSheetsContext(promptForApi));
+        const needSlides =
+          workspaceConnected &&
+          connectorToggles.slides &&
+          (forceSlidesContext || shouldFetchSlidesContext(promptForApi));
+        const needContacts =
+          workspaceConnected &&
+          connectorToggles.contacts &&
+          (forceContactsContext || shouldFetchContactsContext(promptForApi));
         const needTasks = workspaceConnected && connectorToggles.tasks && shouldFetchTasksContext(promptForApi);
         const needGitHub =
           githubConnected &&
           connectorToggles.github &&
           (forceGitHubContext || shouldFetchGitHubContext(promptForApi));
+        const needNotion =
+          notionConnected &&
+          connectorToggles.notion &&
+          (forceNotionContext || shouldFetchNotionContext(promptForApi));
+        const needLinear =
+          linearConnected &&
+          connectorToggles.linear &&
+          (forceLinearContext || shouldFetchLinearContext(promptForApi));
 
         const activeLabels: string[] = [];
         if (needGmail) activeLabels.push('Gmail');
         if (needCalendar) activeLabels.push(lang === 'tr' ? 'Takvim' : 'Calendar');
         if (needDrive) activeLabels.push('Drive');
         if (needDocs) activeLabels.push(lang === 'tr' ? 'Dokümanlar' : 'Docs');
+        if (needSheets) activeLabels.push(lang === 'tr' ? 'E-Tablolar' : 'Sheets');
+        if (needSlides) activeLabels.push(lang === 'tr' ? 'Slaytlar' : 'Slides');
+        if (needContacts) activeLabels.push(lang === 'tr' ? 'Kişiler' : 'Contacts');
         if (needTasks) activeLabels.push(lang === 'tr' ? 'Görevler' : 'Tasks');
         if (needGitHub) activeLabels.push('GitHub');
+        if (needNotion) activeLabels.push('Notion');
+        if (needLinear) activeLabels.push('Linear');
 
         if (activeLabels.length > 0) {
           setCheckingWorkspaceLabel(
@@ -2934,118 +3520,233 @@ export function ChatWorkspace({
             }
           };
 
-          await Promise.all([
-            needGmail
-              ? (async () => {
-                  try {
-                    const query = buildGmailSearchQueryFromPrompt(promptForApi);
-                    const fetched = await listGmailMessages({ query, maxResults: 8 });
-                    gmailContext = fetched.map((m) => ({
-                      from: m.from,
-                      subject: m.subject,
-                      date: m.date,
-                      snippet: m.snippet,
-                      body: m.body.slice(0, 1200),
-                      unread: m.unread,
-                    }));
-                  } catch (err) {
-                    handleErr(err);
-                  }
-                })()
-              : Promise.resolve(),
-            needCalendar
-              ? (async () => {
-                  try {
-                    const events = await listCalendarEvents(10);
-                    workspaceContext.calendar = events.map((ev) => ({
-                      summary: ev.summary,
-                      start: ev.start,
-                      end: ev.end,
-                      location: ev.location,
-                      description: ev.description.slice(0, 300),
-                    }));
-                  } catch (err) {
-                    handleErr(err);
-                  }
-                })()
-              : Promise.resolve(),
-            needDrive
-              ? (async () => {
-                  try {
-                    const files = await listDriveFiles({ maxResults: 12 });
-                    workspaceContext.drive = files.map((f) => ({
-                      name: f.name,
-                      mimeType: f.mimeType,
-                      modifiedTime: f.modifiedTime,
-                    }));
-                  } catch (err) {
-                    handleErr(err);
-                  }
-                })()
-              : Promise.resolve(),
-            needDocs
-              ? (async () => {
-                  try {
-                    const docs = await listGoogleDocs({ maxResults: 6 });
-                    const withExcerpts = await Promise.all(
-                      docs.map(async (d, idx) => {
-                        let excerpt = '';
-                        if (idx < 2) {
-                          try {
-                            excerpt = (await getGoogleDocText(d.id)).slice(0, 1200);
-                          } catch {}
-                        }
-                        return {
-                          name: d.name,
-                          modifiedTime: d.modifiedTime,
-                          excerpt,
-                        };
-                      })
-                    );
-                    workspaceContext.docs = withExcerpts;
-                  } catch (err) {
-                    handleErr(err);
-                  }
-                })()
-              : Promise.resolve(),
-            needTasks
-              ? (async () => {
-                  try {
-                    const tasks = await listGoogleTasks(15);
-                    workspaceContext.tasks = tasks.map((tk) => ({
-                      title: tk.title,
-                      notes: tk.notes.slice(0, 200),
-                      due: tk.due,
-                      status: tk.status,
-                    }));
-                  } catch (err) {
-                    handleErr(err);
-                  }
-                })()
-              : Promise.resolve(),
-            needGitHub
-              ? (async () => {
-                  try {
-                    const repos = await listGitHubRepos({ perPage: 15 });
-                    workspaceContext.github = repos.map((r) => ({
-                      fullName: r.fullName,
-                      private: r.private,
-                      language: r.language,
-                      stargazersCount: r.stargazersCount,
-                      openIssuesCount: r.openIssuesCount,
-                      description: r.description,
-                      htmlUrl: r.htmlUrl,
-                    }));
-                  } catch (err: any) {
-                    if (
-                      err?.code === 'GITHUB_TOKEN_EXPIRED' ||
-                      err?.code === 'GITHUB_AUTH_REQUIRED'
-                    ) {
-                      githubExpired = true;
+          await Promise.race([
+            Promise.all([
+              needGmail
+                ? (async () => {
+                    try {
+                      const query = buildGmailSearchQueryFromPrompt(promptForApi);
+                      const fetched = await listGmailMessages({ query, maxResults: 8 });
+                      gmailContext = fetched.map((m) => ({
+                        from: m.from,
+                        subject: m.subject,
+                        date: m.date,
+                        snippet: m.snippet,
+                        body: m.body.slice(0, 1200),
+                        unread: m.unread,
+                      }));
+                    } catch (err) {
+                      handleErr(err);
                     }
-                  }
-                })()
-              : Promise.resolve(),
+                  })()
+                : Promise.resolve(),
+              needCalendar
+                ? (async () => {
+                    try {
+                      const events = await listCalendarEvents(10);
+                      workspaceContext.calendar = events.map((ev) => ({
+                        summary: ev.summary,
+                        start: ev.start,
+                        end: ev.end,
+                        location: ev.location,
+                        description: ev.description.slice(0, 300),
+                      }));
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needDrive
+                ? (async () => {
+                    try {
+                      const files = await listDriveFiles({ maxResults: 12 });
+                      workspaceContext.drive = files.map((f) => ({
+                        name: f.name,
+                        mimeType: f.mimeType,
+                        modifiedTime: f.modifiedTime,
+                      }));
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needDocs
+                ? (async () => {
+                    try {
+                      const docs = await listGoogleDocs({ maxResults: 6 });
+                      const withExcerpts = await Promise.all(
+                        docs.map(async (d, idx) => {
+                          let excerpt = '';
+                          if (idx < 2) {
+                            try {
+                              excerpt = (await getGoogleDocText(d.id)).slice(0, 1200);
+                            } catch {}
+                          }
+                          return {
+                            name: d.name,
+                            modifiedTime: d.modifiedTime,
+                            excerpt,
+                          };
+                        })
+                      );
+                      workspaceContext.docs = withExcerpts;
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needSheets
+                ? (async () => {
+                    try {
+                      const sheets = await listGoogleSheets({ maxResults: 5 });
+                      const enriched = await Promise.all(
+                        sheets.map(async (s, idx) => {
+                          let sheetName = '';
+                          let preview = '';
+                          if (idx < 2) {
+                            try {
+                              const data = await getGoogleSheetPreview(s.id);
+                              sheetName = data.sheetName;
+                              preview = data.preview.slice(0, 1200);
+                            } catch {}
+                          }
+                          return {
+                            name: s.name,
+                            sheetName,
+                            modifiedTime: s.modifiedTime,
+                            preview,
+                          };
+                        })
+                      );
+                      workspaceContext.sheets = enriched;
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needSlides
+                ? (async () => {
+                    try {
+                      const decks = await listGoogleSlides({ maxResults: 5 });
+                      const enriched = await Promise.all(
+                        decks.map(async (d, idx) => {
+                          let slideCount = 0;
+                          let outline = '';
+                          if (idx < 2) {
+                            try {
+                              const data = await getGoogleSlideOutline(d.id);
+                              slideCount = data.slideCount;
+                              outline = data.outline.slice(0, 1300);
+                            } catch {}
+                          }
+                          return {
+                            name: d.name,
+                            slideCount,
+                            outline,
+                          };
+                        })
+                      );
+                      workspaceContext.slides = enriched;
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needContacts
+                ? (async () => {
+                    try {
+                      const contacts = await listGoogleContacts({ pageSize: 25 });
+                      workspaceContext.contacts = contacts.slice(0, 20).map((c) => ({
+                        name: c.name,
+                        email: c.email,
+                        phone: c.phone,
+                        organization: c.organization,
+                      }));
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needTasks
+                ? (async () => {
+                    try {
+                      const tasks = await listGoogleTasks(15);
+                      workspaceContext.tasks = tasks.map((tk) => ({
+                        title: tk.title,
+                        notes: tk.notes.slice(0, 200),
+                        due: tk.due,
+                        status: tk.status,
+                      }));
+                    } catch (err) {
+                      handleErr(err);
+                    }
+                  })()
+                : Promise.resolve(),
+              needGitHub
+                ? (async () => {
+                    try {
+                      const repos = await listGitHubRepos({ perPage: 15 });
+                      workspaceContext.github = repos.map((r) => ({
+                        fullName: r.fullName,
+                        private: r.private,
+                        language: r.language,
+                        stargazersCount: r.stargazersCount,
+                        openIssuesCount: r.openIssuesCount,
+                        description: r.description,
+                        htmlUrl: r.htmlUrl,
+                      }));
+                    } catch (err: any) {
+                      if (
+                        err?.code === 'GITHUB_TOKEN_EXPIRED' ||
+                        err?.code === 'GITHUB_AUTH_REQUIRED'
+                      ) {
+                        githubExpired = true;
+                      }
+                    }
+                  })()
+                : Promise.resolve(),
+              needNotion
+                ? (async () => {
+                    try {
+                      const pages = await searchNotionPages({ pageSize: 8 });
+                      const enriched = await Promise.all(
+                        pages.map(async (p, idx) => {
+                          let excerpt = '';
+                          if (idx < 2 && p.object === 'page') {
+                            try {
+                              excerpt = (await getNotionPageExcerpt(p.id)).slice(0, 1200);
+                            } catch {}
+                          }
+                          return {
+                            title: p.title,
+                            object: p.object,
+                            url: p.url,
+                            excerpt,
+                          };
+                        })
+                      );
+                      workspaceContext.notion = enriched;
+                    } catch {}
+                  })()
+                : Promise.resolve(),
+              needLinear
+                ? (async () => {
+                    try {
+                      const issues = await listLinearIssues({ first: 14 });
+                      workspaceContext.linear = issues.map((i) => ({
+                        identifier: i.identifier,
+                        title: i.title,
+                        stateName: i.stateName,
+                        teamKey: i.teamKey,
+                        assigneeName: i.assigneeName || '',
+                        description: (i.description || '').slice(0, 300),
+                        url: i.url,
+                      }));
+                    } catch {}
+                  })()
+                : Promise.resolve(),
+            ]),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 6_000)),
           ]);
 
           setCheckingWorkspaceLabel(null);
@@ -3100,12 +3801,20 @@ export function ChatWorkspace({
         }));
 
       const MAX_CHAT_ATTEMPTS = 3;
+      const requestModel: ChatModelId = isGuest ? clampModelForGuest(selectedModel) : selectedModel;
+      const requestAutoSwitch = !isGuest && requestModel === 'longclaw-auto';
+      const firebaseAuthToken = user ? await user.getIdToken().catch(() => '') : '';
+      const chatRequestHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (firebaseAuthToken) {
+        chatRequestHeaders.Authorization = `Bearer ${firebaseAuthToken}`;
+      }
       const chatPayload = JSON.stringify({
         messages: apiMessages,
         depth: effectiveDepth,
         mode: 'chat',
-        model: selectedModel,
-        autoSwitchModel: isAutoModel,
+        model: requestModel,
+        autoSwitchModel: requestAutoSwitch,
+        isGuest,
         lang,
         nowIso: new Date().toISOString(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -3134,7 +3843,7 @@ export function ChatWorkspace({
 
       const isNonRetriableChatError = (err: any): boolean => {
         if (!err) return false;
-        if (err.name === 'AbortError' || streamCancelledRef.current) return true;
+        if (streamCancelledRef.current || abortControllerRef.current?.signal.aborted) return true;
         if (err.nonRetriable) return true;
         const status = Number(err.httpStatus);
         if (status && [400, 401, 403, 404, 413, 422].includes(status)) return true;
@@ -3191,7 +3900,7 @@ export function ChatWorkspace({
           stallTimer = window.setTimeout(() => {
             attemptTimedOut = true;
             attemptController.abort();
-          }, 32_000);
+          }, 58_000);
         };
         const clearStallTimer = () => {
           if (stallTimer !== null) {
@@ -3204,7 +3913,7 @@ export function ChatWorkspace({
           resetStallTimer();
           const response = await fetch(apiUrl('/api/chat'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: chatRequestHeaders,
             signal: attemptController.signal,
             body: chatPayload,
           });
@@ -3329,6 +4038,19 @@ export function ChatWorkspace({
           clearStallTimer();
           parentSignal.removeEventListener('abort', onParentAbort);
 
+          // If the stream already delivered a meaningful answer and dropped on the tail,
+          // preserve the received reply instead of discarding it or failing on the final attempt.
+          if (
+            !streamCancelledRef.current &&
+            !parentSignal.aborted &&
+            accumulatedText.trim().length >= 80 &&
+            (attempt >= MAX_CHAT_ATTEMPTS || rawAttemptErr?.name !== 'AbortError')
+          ) {
+            setCheckingWorkspaceLabel(null);
+            lastAttemptError = null;
+            break;
+          }
+
           const attemptErr =
             attemptTimedOut && !parentSignal.aborted && !streamCancelledRef.current
               ? new Error(
@@ -3348,7 +4070,7 @@ export function ChatWorkspace({
               ? `Yanıt alınamadı, tekrar deneniyor (${attempt + 1}/${MAX_CHAT_ATTEMPTS})…`
               : `Retrying automatically (${attempt + 1}/${MAX_CHAT_ATTEMPTS})…`
           );
-          await waitAbortable(attempt * 900, parentSignal);
+          await waitAbortable(attempt * 1_100, parentSignal);
         }
       }
 
@@ -3436,7 +4158,12 @@ export function ChatWorkspace({
         })();
       }
     } catch (err: any) {
-      if (err.name === 'AbortError') return;
+      if (
+        streamCancelledRef.current ||
+        (err?.name === 'AbortError' && abortControllerRef.current?.signal.aborted)
+      ) {
+        return;
+      }
       console.error('Chat error:', err);
       const errorMsg: ChatMessage = {
         id: createMessageId(),
@@ -3449,6 +4176,7 @@ export function ChatWorkspace({
       setBotStatusLabel(null);
       setStreamingBotTurns([]);
       setStreamingBotActions([]);
+      setStreamingDeepResearch(null);
       void onUpdateChatMessages(targetChat.id, [...updatedWithUser, errorMsg]);
     } finally {
       stopTypewriterPacer();
@@ -3463,6 +4191,7 @@ export function ChatWorkspace({
       setBotStatusLabel(null);
       setStreamingBotTurns([]);
       setStreamingBotActions([]);
+      setStreamingDeepResearch(null);
       setStreamingText('');
       setStreamingThoughts('');
       setStreamingSearches([]);
@@ -3743,7 +4472,17 @@ export function ChatWorkspace({
             <button
               type="button"
               onClick={() => {
-                openConnectors(githubConnected && !workspaceConnected ? 'github' : 'gmail');
+                openConnectors(
+                  workspaceConnected
+                    ? 'gmail'
+                    : githubConnected
+                      ? 'github'
+                      : notionConnected
+                        ? 'notion'
+                        : linearConnected
+                          ? 'linear'
+                          : 'gmail'
+                );
                 onSetMobileMenuOpen(false);
               }}
               className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
@@ -3754,11 +4493,13 @@ export function ChatWorkspace({
                     {workspaceConnected && (
                       <>
                         <GmailIcon className="w-3.5 h-3.5" />
-                        <GoogleCalendarIcon className="w-3.5 h-3.5" />
+                        <GoogleSheetsIcon className="w-3.5 h-3.5" />
                       </>
                     )}
                     {githubConnected && <GitHubIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
-                    {workspaceConnected && !githubConnected && (
+                    {notionConnected && <NotionIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
+                    {linearConnected && <LinearIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
+                    {workspaceConnected && !githubConnected && !notionConnected && !linearConnected && (
                       <GoogleDriveIcon className="w-3.5 h-3.5" />
                     )}
                   </div>
@@ -3774,7 +4515,7 @@ export function ChatWorkspace({
                     : 'text-[var(--mut)]'
                 }`}
               >
-                {anyConnectorConnected ? `${enabledConnectorCount}/6` : '6'}
+                {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
               </span>
             </button>
 
@@ -3806,6 +4547,27 @@ export function ChatWorkspace({
                   {activeScheduledCount}
                 </span>
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                openReleaseNotes();
+                onSetMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                <span className="truncate">
+                  {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
+                </span>
+              </span>
+              {!hasSeenRelease14 && (
+                <span className="text-[11px] font-semibold text-[var(--tx)] shrink-0">
+                  {lang === 'tr' ? 'Yeni' : 'New'}
+                </span>
+              )}
             </button>
 
             {/* Recessed Search Input */}
@@ -4082,6 +4844,17 @@ export function ChatWorkspace({
               >
                 <Activity className="w-4 h-4" />
                 <span>{lang === 'tr' ? 'API kullanımı ve kota' : 'API usage & quota'}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  openReleaseNotes();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-[var(--surf)] text-[var(--tx)] cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{lang === 'tr' ? '1.4 Yenilikleri' : 'What’s new in 1.4'}</span>
               </button>
 
               <button
@@ -4410,6 +5183,7 @@ export function ChatWorkspace({
             {(!currentChat?.messages || currentChat.messages.length === 0) &&
               (() => {
                 const ew = cText.emptyWorkspace;
+                const isTr = lang === 'tr';
                 const hour = new Date().getHours();
                 const firstName =
                   effectiveDisplayName && effectiveDisplayName !== t.common.defaultUser
@@ -4421,15 +5195,85 @@ export function ChatWorkspace({
                     : hour < 18
                       ? ew.greetingAfternoon(firstName)
                       : ew.greetingEvening(firstName);
+
+                const starterCards: Array<{
+                  id: string;
+                  eyebrow: string;
+                  title: string;
+                  prompt: string;
+                  connector?: ConnectorId;
+                }> = isTr
+                  ? [
+                      {
+                        id: 'creative',
+                        eyebrow: 'Yaratıcı Yazım',
+                        title: 'Yeni bir ürün lansmanı için akılda kalıcı 5 başlık ve kısa hikaye yaz',
+                        prompt:
+                          'Sade ve modern bir üretkenlik uygulaması lansmanı için 5 güçlü başlık önerisi ve kısa, sıcak bir açılış paragrafı yaz.',
+                      },
+                      {
+                        id: 'reasoning',
+                        eyebrow: 'Derin Analiz',
+                        title: 'Karmaşık bir kararı net artı-eksi matrisiyle sakince analiz et',
+                        prompt:
+                          'Küçük bir ekibin monolit mimaride kalması ile mikroservislere geçmesi arasındaki takasları ilk ilkelerden analiz edip net bir karar çerçevesi kur.',
+                      },
+                      {
+                        id: 'code',
+                        eyebrow: 'Mühendislik',
+                        title: 'Temiz, tip güvenli bir TypeScript bileşeni veya API tasarla',
+                        prompt:
+                          'Yeniden deneme (exponential backoff) ve zaman aşımı destekli, temiz ve tip güvenli bir TypeScript fetch yardımcısı yaz.',
+                      },
+                      {
+                        id: 'workspace',
+                        eyebrow: 'Bağlayıcılar · 11 Araç',
+                        title: 'E-Tablolar, Slaytlar, Notion veya Linear çalışma alanını bağla',
+                        prompt: '',
+                        connector: 'sheets',
+                      },
+                    ]
+                  : [
+                      {
+                        id: 'creative',
+                        eyebrow: 'Creative Writing',
+                        title: 'Craft 5 memorable launch headlines and an opening story',
+                        prompt:
+                          'Brainstorm 5 sharp launch headlines and a warm, memorable opening paragraph for a calm modern workspace app.',
+                      },
+                      {
+                        id: 'reasoning',
+                        eyebrow: 'Deep Analysis',
+                        title: 'Break down a high-stakes trade-off from first principles',
+                        prompt:
+                          'Analyze the trade-offs between keeping a modular monolith versus splitting into microservices for a 6-person engineering team, and give a clear decision framework.',
+                      },
+                      {
+                        id: 'code',
+                        eyebrow: 'Engineering',
+                        title: 'Write a clean, type-safe utility with proper edge handling',
+                        prompt:
+                          'Write a clean, strictly typed TypeScript fetch wrapper with AbortController timeouts, exponential backoff retries, and typed error handling.',
+                      },
+                      {
+                        id: 'workspace',
+                        eyebrow: 'Connectors · 11 Live Tools',
+                        title: 'Connect Sheets, Slides, Contacts, Notion, or Linear to chat',
+                        prompt: '',
+                        connector: 'sheets',
+                      },
+                    ];
+
                 return (
-                  <div className="flex-1 flex flex-col items-center justify-center py-10 px-2 space-y-5 animate-up max-w-[36rem] mx-auto w-full text-center">
-                    <LongclawLogo
-                      className="w-16 h-16 sm:w-20 sm:h-20 text-[var(--tx)] select-none"
-                      aria-hidden="true"
-                    />
-                    <div className="space-y-3 flex flex-col items-center">
+                  <div className="flex-1 flex flex-col items-center justify-center py-8 sm:py-12 px-1 sm:px-2 space-y-7 animate-up max-w-[44rem] mx-auto w-full">
+                    {/* Warm Editorial Greeting */}
+                    <div className="flex flex-col items-center text-center space-y-3">
+                      <LongclawLogo
+                        className="w-12 h-12 sm:w-14 sm:h-14 text-[var(--tx)] select-none opacity-95"
+                        aria-hidden="true"
+                      />
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <h3 className="font-display text-[2.15rem] sm:text-[2.75rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
+                        <h3 className="font-display text-[2rem] sm:text-[2.65rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
                           {greeting}
                         </h3>
                         <MedalIconsRow
@@ -4439,28 +5283,80 @@ export function ChatWorkspace({
                           size="md"
                         />
                       </div>
-                      <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--mut)]">
-                        <ModelLogo modelId={selectedModel} className="w-[16px] h-[16px] shrink-0" />
-                        <span className="font-medium text-[var(--tx)]">
-                          {selectedModel === 'longclaw-auto'
-                            ? lang === 'tr'
-                              ? 'Longclaw Otomatik'
-                              : 'Longclaw Auto'
-                            : activeModel.name}
+                    </div>
+
+                    {/* Curated 2x2 Editorial Starter Grid — Single Elevation, Hairline Borders */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+                      {starterCards.map((card, cardIdx) => (
+                        <motion.button
+                          key={card.id}
+                          type="button"
+                          initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+                          animate={SPRING_ENTRY_ANIMATE}
+                          transition={{ ...TOOL_CARD_SPRING, delay: cardIdx * 0.035 }}
+                          onClick={() => {
+                            if (card.connector) {
+                              openConnectors(card.connector);
+                              return;
+                            }
+                            void handleSendMessage(card.prompt);
+                          }}
+                          className="group text-left rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/25 px-4 py-3.5 transition-colors cursor-pointer shadow-[var(--sh-card)] hover:-translate-y-[1px]"
+                        >
+                          <p className="text-[11px] font-medium text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-colors">
+                            {card.eyebrow}
+                          </p>
+                          <p className="text-[13px] font-medium text-[var(--tx)] mt-1 leading-snug">
+                            {card.title}
+                          </p>
+                        </motion.button>
+                      ))}
+                    </div>
+
+                    {/* Quiet Connected-Tools Strip */}
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-[11.5px] text-[var(--mut)]">
+                      <button
+                        type="button"
+                        onClick={() => openConnectors('gmail')}
+                        className="inline-flex items-center gap-2 hover:text-[var(--tx)] transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <GmailIcon className="w-3.5 h-3.5" />
+                          <GoogleSheetsIcon className="w-3.5 h-3.5" />
+                          <GoogleSlidesIcon className="w-3.5 h-3.5" />
+                          <GoogleContactsIcon className="w-3.5 h-3.5" />
+                          <GitHubIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
+                          <NotionIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
+                          <LinearIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
                         </span>
-                        <span aria-hidden="true" className="text-[var(--bd)]">·</span>
-                        <span>{t.models[selectedModel].tagline}</span>
-                      </div>
+                        <span>
+                          {anyConnectorConnected
+                            ? isTr
+                              ? `${enabledConnectorCount} bağlayıcı aktif`
+                              : `${enabledConnectorCount} tools active`
+                            : isTr
+                              ? '11 canlı bağlayıcıyı keşfet'
+                              : 'Connect 11 live workspace tools'}
+                        </span>
+                      </button>
                     </div>
                   </div>
                 );
               })()}
 
             {/* Render Existing Messages */}
-            {currentChat?.messages?.map((msg, idx) => (
-              <div
+            {currentChat?.messages?.map((msg, idx) => {
+              const isFreshMsg =
+                !prefersReducedMotion &&
+                typeof msg.createdAt === 'number' &&
+                Date.now() - msg.createdAt < 6000;
+              return (
+              <motion.div
                 key={msg.id || idx}
-                className={`group/msg animate-pop flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                initial={isFreshMsg ? MESSAGE_ENTRY_INITIAL : false}
+                animate={SPRING_ENTRY_ANIMATE}
+                transition={MESSAGE_ENTRY_SPRING}
+                className={`group/msg flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 {msg.role === 'user' ? (
                   <div className="max-w-[86%] sm:max-w-[78%] flex flex-col items-end gap-1.5">
@@ -4582,7 +5478,7 @@ export function ChatWorkspace({
                     )}
                   </div>
                 ) : (
-                  <div className="w-full flex gap-3.5 items-start animate-pop">
+                  <div className="w-full flex gap-3.5 items-start">
                     <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
                       <LongclawLogo className="w-[15px] h-[15px]" />
                     </div>
@@ -4641,6 +5537,15 @@ export function ChatWorkspace({
                         />
                       )}
 
+                      {/* Deep Research persisted audit summary */}
+                      {msg.deepResearch && (
+                        <DeepResearchCard
+                          lang={lang}
+                          summary={msg.deepResearch}
+                          durationSec={msg.dur}
+                        />
+                      )}
+
                       {/* Content */}
                       {(() => {
                         const draftProposals = extractGmailDraftBlocks(msg.content);
@@ -4666,13 +5571,17 @@ export function ChatWorkspace({
                                   copyCodeLabel: cText.codePreview.copyCode,
                                   copiedCodeLabel: cText.codePreview.copiedCode,
                                   enablePreviewButtons: true,
+                                  lang,
                                 })}
                               </div>
                             )}
 
                             {draftProposals.map((draft, dIdx) => (
-                              <div
+                              <motion.div
                                 key={`${msg.id}-draft-${dIdx}`}
+                                initial={isFreshMsg ? TOOL_CARD_INITIAL : false}
+                                animate={SPRING_ENTRY_ANIMATE}
+                                transition={{ ...TOOL_CARD_SPRING, delay: Math.min(dIdx * 0.04, 0.16) }}
                                 className="mt-4 py-4 border-y border-[var(--bd)] space-y-3"
                               >
                                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--tx)]">
@@ -4733,7 +5642,7 @@ export function ChatWorkspace({
                                     <span>{cText.connectors.connectToSendHint}</span>
                                   </button>
                                 )}
-                              </div>
+                              </motion.div>
                             ))}
 
                             {msg.generatedImage && (
@@ -4745,7 +5654,12 @@ export function ChatWorkspace({
                             )}
 
                             {msg.sources && msg.sources.length > 0 && (
-                              <div className="pt-3 mt-2 border-t border-[var(--bd)]/75 space-y-2">
+                              <motion.div
+                                initial={isFreshMsg ? TOOL_CARD_INITIAL : false}
+                                animate={SPRING_ENTRY_ANIMATE}
+                                transition={TOOL_CARD_SPRING}
+                                className="pt-3 mt-2 border-t border-[var(--bd)]/75 space-y-2"
+                              >
                                 <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--mut)]">
                                   <Globe className="w-3 h-3 shrink-0" />
                                   <span>{cText.sourcesLabel}</span>
@@ -4756,8 +5670,14 @@ export function ChatWorkspace({
                                     if (!safeHref) return null;
                                     const host = formatSourceHost(safeHref);
                                     return (
-                                      <a
+                                      <motion.a
                                         key={`${msg.id}-src-${sIdx}`}
+                                        initial={isFreshMsg ? { opacity: 0, y: 8, scale: 0.98 } : false}
+                                        animate={SPRING_ENTRY_ANIMATE}
+                                        transition={{
+                                          ...TOOL_CARD_SPRING,
+                                          delay: Math.min(sIdx * 0.03, 0.18),
+                                        }}
                                         href={safeHref}
                                         target="_blank"
                                         rel="noopener noreferrer"
@@ -4774,11 +5694,11 @@ export function ChatWorkspace({
                                           )}
                                         </div>
                                         <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] shrink-0 transition-colors" />
-                                      </a>
+                                      </motion.a>
                                     );
                                   })}
                                 </div>
-                              </div>
+                              </motion.div>
                             )}
 
                             {/* Interactive Inline Apps (Calendar, Chess, Pomodoro, Calculator, +10 more) */}
@@ -4959,12 +5879,18 @@ export function ChatWorkspace({
                     </div>
                   </div>
                 )}
-              </div>
-            ))}
+              </motion.div>
+              );
+            })}
 
             {/* Live Streaming Bubble (scoped strictly to the chat being streamed) */}
             {isStreaming && streamingChatId === currentChat?.id && (
-              <div className="w-full flex gap-3.5 items-start animate-pop">
+              <motion.div
+                initial={prefersReducedMotion ? false : MESSAGE_ENTRY_INITIAL}
+                animate={SPRING_ENTRY_ANIMATE}
+                transition={MESSAGE_ENTRY_SPRING}
+                className="w-full flex gap-3.5 items-start"
+              >
                 <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center shrink-0 mt-0.5 text-[var(--tx)]">
                   <LongclawLogo className="w-[15px] h-[15px]" />
                 </div>
@@ -5001,6 +5927,15 @@ export function ChatWorkspace({
                     </div>
                   )}
 
+                  {streamingDeepResearch && (
+                    <DeepResearchCard
+                      lang={lang}
+                      isLive
+                      hasStreamingText={Boolean(streamingText)}
+                      liveState={streamingDeepResearch}
+                    />
+                  )}
+
                   {streamingText ? (
                     <div className="text-[15px] leading-[1.65] sm:leading-relaxed text-[var(--tx)] font-soft break-words">
                       {renderMarkdown(stripWidgetBlocks(stripGmailDraftBlocks(streamingText), true), {
@@ -5008,10 +5943,16 @@ export function ChatWorkspace({
                         copiedCodeLabel: cText.codePreview.copiedCode,
                         enablePreviewButtons: false,
                         isStreaming: true,
+                        lang,
                       })}
                     </div>
-                  ) : generatingImage ? (
-                    <div className="space-y-2.5 py-1">
+                  ) : streamingDeepResearch ? null : generatingImage ? (
+                    <motion.div
+                      initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+                      animate={SPRING_ENTRY_ANIMATE}
+                      transition={TOOL_CARD_SPRING}
+                      className="space-y-2.5 py-1"
+                    >
                       <div className="flex items-center gap-2 text-xs text-[var(--mut)]">
                         <ImageIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
                         <span className="animate-shimmer">
@@ -5023,7 +5964,7 @@ export function ChatWorkspace({
                       <div className="w-full max-w-[360px] aspect-square rounded-2xl border border-[var(--bd)]/70 bg-[var(--surf)]/80 animate-pulse flex items-center justify-center">
                         <ImageIcon className="w-8 h-8 text-[var(--mut)]/40" />
                       </div>
-                    </div>
+                    </motion.div>
                   ) : botStatusLabel || streamingBotTurns.length > 0 || streamingBotActions.length > 0 ? (
                     <BotDiscussionCard
                       turns={streamingBotTurns}
@@ -5033,12 +5974,20 @@ export function ChatWorkspace({
                       statusLabel={botStatusLabel}
                     />
                   ) : checkingWorkspaceLabel ? (
-                    <div className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]">
+                    <motion.div
+                      initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+                      animate={SPRING_ENTRY_ANIMATE}
+                      transition={TOOL_CARD_SPRING}
+                      className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]"
+                    >
                       <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
                       <span className="animate-shimmer">{checkingWorkspaceLabel}</span>
-                    </div>
+                    </motion.div>
                   ) : streamingSearches.length > 0 ? (
-                    <div
+                    <motion.div
+                      initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+                      animate={SPRING_ENTRY_ANIMATE}
+                      transition={TOOL_CARD_SPRING}
                       className="flex flex-col gap-2 py-1.5"
                       role="status"
                       aria-label={cText.searchingWeb}
@@ -5067,7 +6016,7 @@ export function ChatWorkspace({
                           }}
                         />
                       </div>
-                    </div>
+                    </motion.div>
                   ) : !streamingThoughts ? (
                     <div
                       className="flex flex-col justify-center gap-2 min-h-[28px] py-0.5"
@@ -5096,7 +6045,7 @@ export function ChatWorkspace({
                     </div>
                   ) : null}
                 </div>
-              </div>
+              </motion.div>
             )}
 
             <div ref={messagesEndRef} />
@@ -5187,14 +6136,35 @@ export function ChatWorkspace({
                             {cmd.connectorId === 'docs' && (
                               <GoogleDocsIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
+                            {cmd.connectorId === 'sheets' && (
+                              <GoogleSheetsIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            {cmd.connectorId === 'slides' && (
+                              <GoogleSlidesIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            {cmd.connectorId === 'contacts' && (
+                              <GoogleContactsIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
                             {cmd.connectorId === 'tasks' && (
                               <GoogleTasksIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
                             {cmd.connectorId === 'github' && (
                               <GitHubIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
+                            {cmd.connectorId === 'notion' && (
+                              <NotionIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            {cmd.connectorId === 'linear' && (
+                              <LinearIcon className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            {cmd.actionType === 'deep_research' && (
+                              <Telescope className="w-3.5 h-3.5 shrink-0 text-[var(--editorial-accent)]" />
+                            )}
                             {cmd.actionType === 'schedule' && (
                               <CalendarClock className="w-3.5 h-3.5 shrink-0 text-[var(--mut)]" />
+                            )}
+                            {cmd.actionType === 'maps' && (
+                              <GoogleMapsIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
                             <span
                               className={`text-xs font-semibold shrink-0 ${
@@ -5340,6 +6310,27 @@ export function ChatWorkspace({
                     onClick={() => setBotMode(false)}
                     className="p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                     aria-label={lang === 'tr' ? 'Bot modunu kapat' : 'Exit bot mode'}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {deepResearchMode && !imageMode && !botMode && (
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs">
+                  <div className="flex items-center gap-2 text-[var(--tx)] font-medium min-w-0">
+                    <Telescope className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                    <span className="truncate">
+                      {lang === 'tr'
+                        ? 'Deep Research · Çok adımlı web taraması, okuma ve kaynaklı rapor'
+                        : 'Deep Research · Multi-step web search, source reading & cited report'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeepResearchMode(false)}
+                    className="p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    aria-label={lang === 'tr' ? 'Deep Research modunu kapat' : 'Exit Deep Research mode'}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -5505,11 +6496,15 @@ export function ChatWorkspace({
                       ? lang === 'tr'
                         ? 'Longclaw Bot’a görev ver (araştır, hesapla, kod yaz…)'
                         : 'Give Longclaw Bot a task (search, compute, build code…)'
-                      : attachedImages.length > 0
+                      : deepResearchMode
                         ? lang === 'tr'
-                          ? 'Eklediğin görsel hakkında ne soracaksın?'
-                          : 'What should we look at in this image?'
-                        : cText.inputPlaceholder
+                          ? 'Deep Research için bir konu veya soru yaz… (örn. 2026 katı hal batarya kıyaslaması)'
+                          : 'Enter a topic or question for Deep Research…'
+                        : attachedImages.length > 0
+                          ? lang === 'tr'
+                            ? 'Eklediğin görsel hakkında ne soracaksın?'
+                            : 'What should we look at in this image?'
+                          : cText.inputPlaceholder
                 }
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
@@ -5555,7 +6550,10 @@ export function ChatWorkspace({
                       }
                       setImageMode((prev) => {
                         const next = !prev;
-                        if (next) setBotMode(false);
+                        if (next) {
+                          setBotMode(false);
+                          setDeepResearchMode(false);
+                        }
                         return next;
                       });
                       textareaRef.current?.focus();
@@ -5593,7 +6591,10 @@ export function ChatWorkspace({
                     onClick={() => {
                       setBotMode((prev) => {
                         const next = !prev;
-                        if (next) setImageMode(false);
+                        if (next) {
+                          setImageMode(false);
+                          setDeepResearchMode(false);
+                        }
                         return next;
                       });
                       textareaRef.current?.focus();
@@ -5612,6 +6613,39 @@ export function ChatWorkspace({
                     aria-pressed={botMode}
                   >
                     <Bot className="w-4 h-4" />
+                  </button>
+
+                  {/* Deep Research Toggle Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeepResearchMode((prev) => {
+                        const next = !prev;
+                        if (next) {
+                          setImageMode(false);
+                          setBotMode(false);
+                        }
+                        return next;
+                      });
+                      textareaRef.current?.focus();
+                    }}
+                    className={`h-8 sm:h-8.5 px-2 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl transition-colors cursor-pointer shrink-0 ${
+                      deepResearchMode
+                        ? 'bg-[var(--ac)] text-[var(--on)]'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                    }`}
+                    title={
+                      lang === 'tr'
+                        ? 'Deep Research (çok adımlı canlı web araştırması ve kaynaklı rapor)'
+                        : 'Deep Research (multi-step live web research & cited report)'
+                    }
+                    aria-label="Deep Research"
+                    aria-pressed={deepResearchMode}
+                  >
+                    <Telescope className="w-4 h-4 shrink-0" />
+                    <span className="hidden md:inline text-xs font-medium tracking-[-0.01em] whitespace-nowrap">
+                      Deep Research
+                    </span>
                   </button>
 
                   {/* Schedule Chat Shortcut Button */}
@@ -5663,107 +6697,238 @@ export function ChatWorkspace({
                           aria-label={cText.modelSelectionAria}
                           className="surface-3d-elevated fixed inset-x-3 bottom-[max(5.75rem,calc(5rem+env(safe-area-inset-bottom)))] sm:absolute sm:inset-x-auto sm:left-3 sm:bottom-14 sm:w-80 sm:max-w-[calc(100%-1.5rem)] max-h-[min(65dvh,28rem)] overflow-y-auto rounded-2xl p-2 sm:p-1.5 z-50 space-y-0.5"
                         >
-                          <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--mut)]">
-                            {cText.chooseModel}
-                          </div>
-                          {FAMILY_MODELS.map((m) => {
-                            const isSelected = m.id === selectedModel;
-                            const localizedModel = t.models[m.id];
-                            const optionLabel =
-                              m.id === 'longclaw-auto'
-                                ? lang === 'tr'
-                                  ? 'Otomatik'
-                                  : 'Auto'
-                                : m.shortName;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  setSelectedModel(m.id);
-                                  setModelMenuOpen(false);
-                                }}
-                                className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
-                                    : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
-                                }`}
-                              >
-                                <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
-                                    <span>{optionLabel}</span>
-                                    <span className="text-[11px] font-normal text-[var(--mut)]">
-                                      · {localizedModel.tagline}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
-                                    {localizedModel.description}
-                                  </p>
-                                </div>
-                                {isSelected && (
-                                  <Check className="w-4 h-4 text-[var(--editorial-accent)] shrink-0 mt-0.5" />
-                                )}
-                              </button>
-                            );
-                          })}
-
-                          {OTHER_MODELS.length > 0 && (
-                            <div className="pt-1 mt-1 border-t border-[var(--bd)] space-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => setOtherModelsOpen((prev) => !prev)}
-                                className="w-full flex items-center justify-between px-2.5 py-2.5 sm:py-1.5 rounded-xl text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/50 transition-colors cursor-pointer"
-                              >
-                                <span>{cText.otherModels}</span>
-                                <ChevronDown
-                                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                    otherModelsOpen ? 'rotate-180' : ''
-                                  }`}
-                                />
-                              </button>
-
-                              {otherModelsOpen &&
-                                OTHER_MODELS.map((m) => {
-                                  const isSelected = m.id === selectedModel;
-                                  const localizedModel = t.models[m.id];
-                                  return (
-                                    <button
-                                      key={m.id}
-                                      type="button"
-                                      role="option"
-                                      aria-selected={isSelected}
-                                      onClick={() => {
-                                        setSelectedModel(m.id);
-                                        setModelMenuOpen(false);
-                                      }}
-                                      className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
-                                          : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
-                                      }`}
-                                    >
-                                      <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
-                                      <div className="flex-1 min-w-0">
-                                        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
-                                          <span>{m.shortName}</span>
-                                          <span className="text-[11px] font-normal text-[var(--mut)]">
-                                            · {localizedModel.tagline}
-                                          </span>
-                                        </div>
-                                        <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
-                                          {localizedModel.description}
-                                        </p>
+                          {isGuest ? (
+                            <>
+                              <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--mut)]">
+                                <span>
+                                  {lang === 'tr' ? 'Misafir · 1.0 Modelleri' : 'Guest · 1.0 Models'}
+                                </span>
+                                <span className="text-[10px] font-semibold text-[var(--editorial-accent)]">
+                                  1.0
+                                </span>
+                              </div>
+                              {GUEST_MODELS.map((m) => {
+                                const isSelected = m.id === selectedModel;
+                                const localizedModel = t.models[m.id];
+                                return (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isSelected}
+                                    onClick={() => {
+                                      setSelectedModel(m.id);
+                                      setModelMenuOpen(false);
+                                    }}
+                                    className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
+                                        : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
+                                    }`}
+                                  >
+                                    <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
+                                        <span>{m.shortName}</span>
+                                        <span className="text-[11px] font-normal text-[var(--mut)]">
+                                          · {localizedModel.tagline}
+                                        </span>
                                       </div>
-                                      {isSelected && (
-                                        <Check className="w-4 h-4 text-[var(--editorial-accent)] shrink-0 mt-0.5" />
-                                      )}
+                                      <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
+                                        {localizedModel.description}
+                                      </p>
+                                    </div>
+                                    {isSelected && (
+                                      <Check className="w-4 h-4 text-[var(--editorial-accent)] shrink-0 mt-0.5" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+
+                              <div className="pt-1.5 mt-1.5 border-t border-[var(--bd)] space-y-0.5">
+                                <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--mut)]">
+                                  <button
+                                    type="button"
+                                    onClick={() => setOtherModelsOpen((prev) => !prev)}
+                                    className="inline-flex items-center gap-1.5 hover:text-[var(--tx)] transition-colors cursor-pointer"
+                                  >
+                                    <Lock className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {lang === 'tr'
+                                        ? '1.1+ Modeller · Hesap gerekir'
+                                        : '1.1+ Models · Sign in to unlock'}
+                                    </span>
+                                    <ChevronDown
+                                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                        otherModelsOpen ? 'rotate-180' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                  {onOpenAuth && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModelMenuOpen(false);
+                                        onOpenAuth('up');
+                                      }}
+                                      className="text-[11px] font-semibold text-[var(--editorial-accent)] hover:underline cursor-pointer shrink-0"
+                                    >
+                                      {lang === 'tr' ? 'Giriş yap' : 'Sign in'}
                                     </button>
-                                  );
-                                })}
-                            </div>
+                                  )}
+                                </div>
+                                {otherModelsOpen &&
+                                  [...FAMILY_MODELS, ...OTHER_MODELS.filter((m) => !isGuestAllowedModel(m.id))].map(
+                                    (m) => {
+                                      const localizedModel = t.models[m.id];
+                                      const optionLabel =
+                                        m.id === 'longclaw-auto'
+                                          ? lang === 'tr'
+                                            ? 'Otomatik'
+                                            : 'Auto'
+                                          : m.shortName;
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={false}
+                                          aria-disabled="true"
+                                          onClick={() => {
+                                            setModelMenuOpen(false);
+                                            showWorkspaceToast(
+                                              lang === 'tr'
+                                                ? 'Misafir hesaplar yalnızca 1.0 modellerini kullanabilir. 1.1+ modelleri açmak için giriş yap.'
+                                                : 'Guest accounts can only use 1.0 models. Sign in to unlock 1.1+ models.'
+                                            );
+                                            onOpenAuth?.('up');
+                                          }}
+                                          className="w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer opacity-60 hover:opacity-85 hover:bg-[var(--surf)]/45 text-[var(--tx)]"
+                                        >
+                                          <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5 grayscale-[35%]" />
+                                          <div className="flex-1 min-w-0">
+                                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
+                                              <span>{optionLabel}</span>
+                                              <span className="text-[11px] font-normal text-[var(--mut)]">
+                                                · {localizedModel.tagline}
+                                              </span>
+                                            </div>
+                                            <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
+                                              {localizedModel.description}
+                                            </p>
+                                          </div>
+                                          <Lock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0 mt-1" />
+                                        </button>
+                                      );
+                                    }
+                                  )}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--mut)]">
+                                {cText.chooseModel}
+                              </div>
+                              {FAMILY_MODELS.map((m) => {
+                                const isSelected = m.id === selectedModel;
+                                const localizedModel = t.models[m.id];
+                                const optionLabel =
+                                  m.id === 'longclaw-auto'
+                                    ? lang === 'tr'
+                                      ? 'Otomatik'
+                                      : 'Auto'
+                                    : m.shortName;
+                                return (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={isSelected}
+                                    onClick={() => {
+                                      setSelectedModel(m.id);
+                                      setModelMenuOpen(false);
+                                    }}
+                                    className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
+                                        : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
+                                    }`}
+                                  >
+                                    <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
+                                        <span>{optionLabel}</span>
+                                        <span className="text-[11px] font-normal text-[var(--mut)]">
+                                          · {localizedModel.tagline}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
+                                        {localizedModel.description}
+                                      </p>
+                                    </div>
+                                    {isSelected && (
+                                      <Check className="w-4 h-4 text-[var(--editorial-accent)] shrink-0 mt-0.5" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+
+                              {OTHER_MODELS.length > 0 && (
+                                <div className="pt-1 mt-1 border-t border-[var(--bd)] space-y-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setOtherModelsOpen((prev) => !prev)}
+                                    className="w-full flex items-center justify-between px-2.5 py-2.5 sm:py-1.5 rounded-xl text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/50 transition-colors cursor-pointer"
+                                  >
+                                    <span>{cText.otherModels}</span>
+                                    <ChevronDown
+                                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                        otherModelsOpen ? 'rotate-180' : ''
+                                      }`}
+                                    />
+                                  </button>
+
+                                  {otherModelsOpen &&
+                                    OTHER_MODELS.map((m) => {
+                                      const isSelected = m.id === selectedModel;
+                                      const localizedModel = t.models[m.id];
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={isSelected}
+                                          onClick={() => {
+                                            setSelectedModel(m.id);
+                                            setModelMenuOpen(false);
+                                          }}
+                                          className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                            isSelected
+                                              ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
+                                              : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
+                                          }`}
+                                        >
+                                          <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5" />
+                                          <div className="flex-1 min-w-0">
+                                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs font-semibold text-[var(--tx)]">
+                                              <span>{m.shortName}</span>
+                                              <span className="text-[11px] font-normal text-[var(--mut)]">
+                                                · {localizedModel.tagline}
+                                              </span>
+                                            </div>
+                                            <p className="text-[11px] text-[var(--mut)] leading-snug mt-0.5">
+                                              {localizedModel.description}
+                                            </p>
+                                          </div>
+                                          {isSelected && (
+                                            <Check className="w-4 h-4 text-[var(--editorial-accent)] shrink-0 mt-0.5" />
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                </div>
+                              )}
+                            </>
                           )}
                         </motion.div>
                       )}
@@ -5905,10 +7070,19 @@ export function ChatWorkspace({
           theme={theme}
           lang={lang}
           isExpanded={previewExpanded}
+          isStreaming={isStreaming}
           onToggleExpand={() => setPreviewExpanded((prev) => !prev)}
           onClose={() => {
             setCodePreview(null);
             setPreviewExpanded(false);
+          }}
+          onFixError={({ errorText, code: brokenCode, language: brokenLang }) => {
+            const snippet = brokenCode.length > 9000 ? `${brokenCode.slice(0, 9000)}\n/* ... */` : brokenCode;
+            const fixPrompt =
+              lang === 'tr'
+                ? `Canlı Önizleme şu çalışma zamanı hatasını verdi:\n\`\`\`\n${errorText}\n\`\`\`\nLütfen kök nedeni bulup aşağıdaki ${brokenLang} kodunun eksiksiz, tek seferde çalışan düzeltilmiş halini ver:\n\`\`\`${brokenLang}\n${snippet}\n\`\`\``
+                : `Live Preview threw this runtime error:\n\`\`\`\n${errorText}\n\`\`\`\nPlease diagnose the root cause and return the complete, drop-in fixed ${brokenLang} code:\n\`\`\`${brokenLang}\n${snippet}\n\`\`\``;
+            void handleSendMessage(fixPrompt);
           }}
         />
       )}
@@ -5928,6 +7102,10 @@ export function ChatWorkspace({
         workspaceEmail={workspaceEmail}
         githubConnected={githubConnected}
         githubUser={githubUser}
+        notionConnected={notionConnected}
+        notionProfile={notionProfile}
+        linearConnected={linearConnected}
+        linearViewer={linearViewer}
         connectorToggles={connectorToggles}
         onToggleConnector={handleToggleConnector}
         onWorkspaceConnected={(email) => {
@@ -5946,6 +7124,22 @@ export function ChatWorkspace({
           setGitHubConnected(false);
           setGitHubUser(null);
         }}
+        onNotionConnected={(profile) => {
+          setNotionConnected(true);
+          setNotionProfile(profile);
+        }}
+        onNotionDisconnected={() => {
+          setNotionConnected(false);
+          setNotionProfile(null);
+        }}
+        onLinearConnected={(viewer) => {
+          setLinearConnected(true);
+          setLinearViewer(viewer);
+        }}
+        onLinearDisconnected={() => {
+          setLinearConnected(false);
+          setLinearViewer(null);
+        }}
         onAttachContextToChat={handleAttachContextToChat}
         onClose={() => setConnectorsOpen(false)}
       />
@@ -5958,6 +7152,7 @@ export function ChatWorkspace({
         initialPromptDraft={scheduledDraftPrompt}
         defaultModel={selectedModel}
         defaultDepth={depth}
+        isGuest={isGuest}
         onSaveTask={handleSaveScheduledTask}
         onDeleteTask={handleDeleteScheduledTask}
         onTogglePause={handleTogglePauseScheduledTask}
@@ -5995,6 +7190,25 @@ export function ChatWorkspace({
         userCustomMedals={userCustomMedals}
         onOpenLegal={onOpenLegal}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <ReleaseNotesModal
+        isOpen={releaseNotesOpen}
+        lang={lang}
+        isGuest={!user}
+        onClose={() => setReleaseNotesOpen(false)}
+        onSelectModel={(modelId) => {
+          setSelectedModel(modelId);
+          textareaRef.current?.focus();
+        }}
+        onOpenConnectors={() => openConnectors('gmail')}
+        onTryMaps={() => {
+          const cmd = lang === 'tr' ? '/harita ' : '/maps ';
+          setInputMessage(cmd);
+          setSlashMenuDismissed(false);
+          requestAnimationFrame(() => textareaRef.current?.focus());
+        }}
+        onOpenAuth={onOpenAuth}
       />
 
       <GmailConfirmActionDialog

@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Menu,
   X,
+  Monitor,
   Smartphone,
 } from 'lucide-react';
 import {
@@ -54,12 +55,12 @@ interface LandingPageProps {
   onToggleTheme: () => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
-  initialPage?: 'home' | 'benchmarks' | 'android';
-  onPageChange?: (page: 'home' | 'benchmarks' | 'android') => void;
+  initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android';
+  onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android') => void;
   onLaunchAndroidAction?: (action?: 'new' | 'voice' | 'ultracode') => void;
 }
 
-type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'android';
+type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads';
 
 export function LandingPage({
   user,
@@ -79,7 +80,9 @@ export function LandingPage({
   const depthAnswers = l.depthAnswers;
   const prefersReducedMotion = useReducedMotion();
 
-  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'android'>(initialPage);
+  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
+    initialPage
+  );
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
 
   useEffect(() => {
@@ -126,10 +129,10 @@ export function LandingPage({
     }
   };
 
-  const openAndroidLaunch = () => {
+  const openDownloads = (platform: 'downloads' | 'android' = 'downloads') => {
     setMobileNavOpen(false);
-    setActivePage('android');
-    onPageChange?.('android');
+    setActivePage(platform);
+    onPageChange?.(platform);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -155,8 +158,8 @@ export function LandingPage({
   const activeNavKey: NavTarget =
     activePage === 'benchmarks'
       ? 'benchmarks'
-      : activePage === 'android'
-        ? 'android'
+      : activePage === 'downloads' || activePage === 'android'
+        ? 'downloads'
         : activeSection;
 
   const navItems: Array<{
@@ -167,7 +170,7 @@ export function LandingPage({
     { key: 'modlar', label: t.nav.depths, onClick: () => navigateToSection('modlar') },
     { key: 'gun', label: t.nav.whatItDoes, onClick: () => navigateToSection('gun') },
     { key: 'benchmarks', label: t.nav.benchmarks, onClick: openBenchmarks },
-    { key: 'android', label: t.nav.android, onClick: openAndroidLaunch },
+    { key: 'downloads', label: t.nav.android, onClick: () => openDownloads('downloads') },
     { key: 'sss', label: t.nav.faq, onClick: () => navigateToSection('sss') },
   ];
 
@@ -459,9 +462,9 @@ export function LandingPage({
               onOpenAuth={onOpenAuth}
             />
           </motion.div>
-        ) : activePage === 'android' ? (
+        ) : activePage === 'downloads' || activePage === 'android' ? (
           <motion.div
-            key="android-launch-view"
+            key="downloads-launch-view"
             initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
@@ -470,6 +473,7 @@ export function LandingPage({
           >
             <AndroidLaunchPage
               lang={lang}
+              initialPlatform={activePage === 'android' ? 'android' : undefined}
               onBack={() => navigateToSection('top')}
               onOpenApp={(action) => {
                 if (onLaunchAndroidAction) {
@@ -867,39 +871,54 @@ export function LandingPage({
                   </div>
                 </div>
 
-                {/* Editorial Android App Launch Spotlight Band */}
+                {/* Editorial PC & Android Downloads Spotlight Band */}
                 <div className="mt-18 sm:mt-22 rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-7 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                   <div className="lg:col-span-8 space-y-3">
                     <p className="text-xs font-medium text-[var(--mut)]">
-                      <span>{lang === 'tr' ? 'Android Uygulama Lansmanı' : 'Android App Launch'}</span>
+                      <span>{lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}</span>
                       <span className="mx-2" aria-hidden="true">·</span>
-                      <span>Clawing 1.3 &amp; UltraCode 1.1</span>
+                      <span>Windows · macOS · Linux · Android</span>
                     </p>
                     <h3 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.025em] leading-[1.12] text-[var(--tx)] text-balance">
                       {lang === 'tr'
-                        ? 'Longclaw’ı Android telefonuna tam ekran uygulama olarak kur.'
-                        : 'Take Longclaw everywhere with the new Android app.'}
+                        ? 'Longclaw’ı bilgisayarına ve Android telefonuna yerel uygulama olarak kur.'
+                        : 'Get Longclaw as a dedicated app on your PC and Android phone.'}
                     </h3>
                     <p className="text-sm text-[var(--mut)] leading-[1.68] max-w-2xl">
                       {lang === 'tr'
-                        ? 'Ana ekran kısayolları, Android Paylaş menüsü, çevrimdışı kabuk ve sesli eşlikçiyle anında açılır.'
-                        : 'Includes home-screen launcher shortcuts, Android Share Sheet integration, offline shell caching, and Google Play TWA packaging.'}
+                        ? 'Tek tık Windows PC kurulumu, Electron .exe/.dmg/.AppImage paketi ve yerel Kotlin Android uygulamasıyla her cihazda anında açılır.'
+                        : 'Includes one-click Windows PC Setup, native Electron .exe/.dmg/.AppImage desktop builds, and our Kotlin Android app with home-screen shortcuts.'}
                     </p>
                   </div>
 
                   <div className="lg:col-span-4 flex flex-wrap lg:flex-col lg:items-end gap-3">
-                    <PWAInstallButton lang={lang} variant="primary" showInstalledLabel />
                     <button
                       type="button"
-                      onClick={openAndroidLaunch}
-                      className="group inline-flex items-center gap-1.5 py-1.5 text-xs sm:text-sm font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                      onClick={() => openDownloads('downloads')}
+                      className="btn-3d-primary inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
                     >
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)]">
-                        {lang === 'tr' ? 'QR & APK detaylarını incele' : 'Explore QR & APK guide'}
-                      </span>
-                      <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                      <Monitor className="w-4 h-4 shrink-0" />
+                      <span>{lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}</span>
                     </button>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <PWAInstallButton
+                        lang={lang}
+                        variant="compact"
+                        showInstalledLabel
+                        label={lang === 'tr' ? 'Hızlı Kur' : 'Quick Install'}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => openDownloads('android')}
+                        className="group inline-flex items-center gap-1.5 py-1 text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)]">
+                          {lang === 'tr' ? 'Android APK & QR' : 'Android APK & QR'}
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1007,10 +1026,10 @@ export function LandingPage({
               </button>
               <button
                 type="button"
-                onClick={openAndroidLaunch}
+                onClick={() => openDownloads('downloads')}
                 className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
               >
-                {lang === 'tr' ? 'Android Uygulaması' : 'Android App'}
+                {lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}
               </button>
               <button
                 type="button"

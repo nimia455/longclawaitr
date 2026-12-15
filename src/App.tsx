@@ -32,6 +32,7 @@ import { AuthModal } from './components/AuthModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
 import { ControlPanel } from './components/ControlPanel';
 import { AccountRestrictionScreen } from './components/AccountRestrictionScreen';
+import { EndOfEraScreen } from './components/EndOfEraScreen';
 import { FontPreference, VALID_FONT_PREFERENCES } from './components/SettingsModal';
 import { LoginLoadingScreen } from './components/LoginLoadingScreen';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -48,7 +49,7 @@ export default function App() {
 
   const parseRouteFromPath = (pathname: string): {
     initialView: 'landing' | 'chat';
-    landingPage: 'home' | 'benchmarks' | 'android';
+    landingPage: 'home' | 'benchmarks' | 'downloads' | 'android';
     legalDoc: LegalDocType;
   } => {
     const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
@@ -63,6 +64,9 @@ export default function App() {
     }
     if (clean === '/benchmarks') {
       return { initialView: 'landing', landingPage: 'benchmarks', legalDoc: null };
+    }
+    if (clean === '/downloads' || clean === '/pc') {
+      return { initialView: 'landing', landingPage: 'downloads', legalDoc: null };
     }
     if (clean === '/android') {
       return { initialView: 'landing', landingPage: 'android', legalDoc: null };
@@ -91,7 +95,7 @@ export default function App() {
     }
     return initialRoute.initialView;
   });
-  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'android'>(
+  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
     initialRoute.landingPage
   );
 
@@ -122,10 +126,13 @@ export default function App() {
   const [modelMemories, setModelMemories] = useState<ModelMemoryItem[]>([]);
   const [ownProfile, setOwnProfile] = useState<UserAccountRecord | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
+  const [adminCheckPending, setAdminCheckPending] = useState(false);
+  const [adminPreviewEndOfEra, setAdminPreviewEndOfEra] = useState(false);
   const [banClockMs, setBanClockMs] = useState(() => Date.now());
   const [networkState, setNetworkState] = useState<'online' | 'offline' | 'reconnected'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'
   );
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   // Theme state
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -247,6 +254,13 @@ export default function App() {
     };
   }, []);
 
+  // Listen for Google Maps Platform demo-key quota-exceeded events
+  useEffect(() => {
+    const handleGmpQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleGmpQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleGmpQuota);
+  }, []);
+
   // Support browser back/forward navigation across public routes (/privacy, /terms, /kvkk, /benchmarks, /app)
   useEffect(() => {
     const handlePopState = () => {
@@ -278,14 +292,16 @@ export default function App() {
       else if (type === 'sartlar') syncPathSilently('/terms');
       else if (type === 'kvkk') syncPathSilently('/kvkk');
       else if (landingPage === 'benchmarks') syncPathSilently('/benchmarks');
+      else if (landingPage === 'downloads') syncPathSilently('/downloads');
       else if (landingPage === 'android') syncPathSilently('/android');
       else syncPathSilently('/');
     }
   };
 
-  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'android') => {
+  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'downloads' | 'android') => {
     setLandingPage(page);
     if (page === 'benchmarks') syncPathSilently('/benchmarks');
+    else if (page === 'downloads') syncPathSilently('/downloads');
     else if (page === 'android') syncPathSilently('/android');
     else syncPathSilently('/');
   };
@@ -421,15 +437,24 @@ export default function App() {
     if (!user) {
       setOwnProfile(null);
       setIsAdminUser(false);
+      setAdminCheckPending(false);
+      setAdminPreviewEndOfEra(false);
       return;
     }
     let active = true;
+    setAdminCheckPending(true);
     void checkIsCurrentUserAdmin(user)
       .then((res) => {
-        if (active) setIsAdminUser(res.isAdmin);
+        if (active) {
+          setIsAdminUser(res.isAdmin);
+          setAdminCheckPending(false);
+        }
       })
       .catch(() => {
-        if (active) setIsAdminUser(false);
+        if (active) {
+          setIsAdminUser(false);
+          setAdminCheckPending(false);
+        }
       });
     const unsub = subscribeToOwnUserProfile(
       user.uid,
@@ -829,10 +854,12 @@ export default function App() {
 
   const handleOpenAuth = (tab: 'in' | 'up') => {
     if (user) {
-      setView('chat');
+      if (!platformConfig.endOfEraEnabled) {
+        setView('chat');
+      }
       return;
     }
-    setAuthModalTab(tab);
+    setAuthModalTab(platformConfig.endOfEraEnabled ? 'in' : tab);
     setAuthModalOpen(true);
   };
 
@@ -848,14 +875,21 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [isUserTimedBanned, ownBanStatus.expiresAtMs]);
 
-  const showLoginLoadingScreen = authLoading;
+  const showLoginLoadingScreen = authLoading || adminCheckPending;
+  // While End of an Era is active, nobody can enter the chat workspace or talk to Longclaw;
+  // verified admins still get direct 1-click access to Control Panel from the screen header.
+  const isEndOfEraGated = !showLoginLoadingScreen && platformConfig.endOfEraEnabled;
+  const showEndOfEraScreen =
+    isEndOfEraGated || (!showLoginLoadingScreen && isAdminUser && adminPreviewEndOfEra);
+
   const anyModalOpen =
     authModalOpen ||
     legalModalType !== null ||
     showLoginLoadingScreen ||
     controlPanelOpen ||
     isUserTerminated ||
-    isUserTimedBanned;
+    isUserTimedBanned ||
+    showEndOfEraScreen;
 
   useKeyboardShortcuts([
     {
@@ -912,6 +946,47 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--tx)] font-sans antialiased">
+      {gmpQuotaExceeded && (
+        <div
+          role="alert"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs flex items-center justify-between gap-3 sticky top-0 z-50"
+        >
+          <p className="leading-snug">
+            {lang === 'tr' ? (
+              <>
+                Google Haritalar demo API kotası geçici olarak doldu. Kesintisiz kullanım için kendi Google Cloud anahtarını bağlayabilirsin:{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold hover:text-amber-950"
+                >
+                  Kota rehberini incele
+                </a>
+              </>
+            ) : (
+              <>
+                Google Maps demo API quota has been reached. Connect your own Google Cloud key for higher limits:{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold hover:text-amber-950"
+                >
+                  Learn how to resolve quota errors
+                </a>
+              </>
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => setGmpQuotaExceeded(false)}
+            className="shrink-0 px-2 py-0.5 rounded border border-amber-300/80 text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer font-medium"
+          >
+            {lang === 'tr' ? 'Gizle' : 'Dismiss'}
+          </button>
+        </div>
+      )}
       <AnimatePresence>
         {networkState !== 'online' && (
           <motion.div
@@ -962,7 +1037,23 @@ export default function App() {
         {showLoginLoadingScreen && <LoginLoadingScreen lang={lang} />}
       </AnimatePresence>
 
-      {!authLoading && view === 'landing' ? (
+      {!showLoginLoadingScreen && showEndOfEraScreen ? (
+        <EndOfEraScreen
+          user={user}
+          chats={chats}
+          lang={lang}
+          onChangeLang={setLang}
+          onOpenAuth={() => {
+            setAuthModalTab('in');
+            setAuthModalOpen(true);
+          }}
+          onSignOut={handleSignOut}
+          isAdminUser={isAdminUser}
+          onOpenControlPanel={() => setControlPanelOpen(true)}
+          isAdminPreview={!platformConfig.endOfEraEnabled && isAdminUser && adminPreviewEndOfEra}
+          onExitAdminPreview={() => setAdminPreviewEndOfEra(false)}
+        />
+      ) : !showLoginLoadingScreen && view === 'landing' ? (
         <div key="landing-shell" className="animate-fade">
           <LandingPage
             user={user}
@@ -977,7 +1068,7 @@ export default function App() {
             onLaunchAndroidAction={handleLaunchAndroidAction}
           />
         </div>
-      ) : !authLoading ? (
+      ) : !showLoginLoadingScreen ? (
         <div key="workspace-shell" className="animate-fade">
           <ChatWorkspace
             user={user}
@@ -1027,7 +1118,7 @@ export default function App() {
       ) : null}
 
       {/* Full-Page Editorial Account Restriction Notice (Terminated or Timed Ban) */}
-      {(isUserTerminated || isUserTimedBanned) && user && ownProfile && (
+      {(isUserTerminated || isUserTimedBanned) && !showEndOfEraScreen && user && ownProfile && (
         <AccountRestrictionScreen
           mode={isUserTerminated ? 'terminated' : 'timed_ban'}
           user={user}
@@ -1049,15 +1140,17 @@ export default function App() {
           modelMemories={modelMemories}
           onClose={() => setControlPanelOpen(false)}
           onOpenAuth={handleOpenAuth}
+          onPreviewEndOfEra={() => setAdminPreviewEndOfEra(true)}
         />
       )}
 
       {/* Authentication Modal */}
       <AuthModal
         isOpen={authModalOpen}
-        initialTab={authModalTab}
+        initialTab={platformConfig.endOfEraEnabled ? 'in' : authModalTab}
         initialResetCode={initialResetCode}
         lang={lang}
+        disableSignUp={platformConfig.endOfEraEnabled}
         onAuthFlowPendingChange={handleAuthFlowPendingChange}
         onClose={() => {
           const wasPending = authFlowPendingRef.current;
@@ -1066,7 +1159,9 @@ export default function App() {
           setInitialResetCode(null);
           if (wasPending && auth.currentUser) {
             setUser(auth.currentUser);
-            setView('chat');
+            if (!platformConfig.endOfEraEnabled) {
+              setView('chat');
+            }
           }
         }}
         onSuccess={() => {
@@ -1077,14 +1172,20 @@ export default function App() {
             setUser(auth.currentUser);
             void syncUserProfile(auth.currentUser).catch(() => {});
           }
-          setView('chat');
+          if (!platformConfig.endOfEraEnabled) {
+            setView('chat');
+          }
         }}
-        onContinueAsGuest={() => {
-          authFlowPendingRef.current = false;
-          setAuthModalOpen(false);
-          setInitialResetCode(null);
-          setView('chat');
-        }}
+        onContinueAsGuest={
+          showEndOfEraScreen || platformConfig.endOfEraEnabled
+            ? undefined
+            : () => {
+                authFlowPendingRef.current = false;
+                setAuthModalOpen(false);
+                setInitialResetCode(null);
+                setView('chat');
+              }
+        }
         onOpenLegal={handleOpenLegal}
       />
 

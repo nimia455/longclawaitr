@@ -449,10 +449,16 @@ export function preprocessReactPreviewSource(rawCode: string): {
     Search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'm21 21-4.3-4.3'],
     Play: ['M6 4l14 8-14 8V4z'],
     Pause: ['M6 4h4v16H6z', 'M14 4h4v16h-4z'],
+    Square: ['M5 5h14v14H5z'],
+    SkipBack: ['M19 20 9 12l10-8v16Z', 'M5 19V5'],
+    SkipForward: ['M5 4l10 8-10 8V4Z', 'M19 5v14'],
     RotateCcw: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5'],
     RotateCw: ['M21 12a9 9 0 1 1-3-6.7L21 8', 'M21 3v5h-5'],
+    RefreshCw: ['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5'],
     ArrowRight: ['M5 12h14', 'm12 5 7 7-7 7'],
     ArrowLeft: ['M19 12H5', 'm12 19-7-7 7-7'],
+    ArrowUp: ['M12 19V5', 'm5 12 7-7 7 7'],
+    ArrowDown: ['M12 5v14', 'm19 12-7 7-7-7'],
     ChevronDown: ['m6 9 6 6 6-6'],
     ChevronUp: ['m18 15-6-6-6 6'],
     ChevronRight: ['m9 18 6-6-6-6'],
@@ -465,8 +471,42 @@ export function preprocessReactPreviewSource(rawCode: string): {
     Pencil: ['M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'],
     Copy: ['M8 4h12v12H8z', 'M4 8v12h12'],
     Download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
+    Upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm17 8-5-5-5 5', 'M12 3v12'],
+    Save: ['M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z', 'M17 21v-8H7v8', 'M7 3v5h8'],
     Heart: ['M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'],
     Star: ['m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z'],
+    Trophy: ['M6 9H4.5a2.5 2.5 0 0 1 0-5H6', 'M18 9h1.5a2.5 2.5 0 0 0 0-5H18', 'M4 22h16', 'M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22', 'M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22', 'M18 2H6v7a6 6 0 0 0 12 0V2Z'],
+    Award: ['M12 15a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z', 'M8.21 13.89 7 23l5-3 5 3-1.21-9.12'],
+    Flame: ['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z'],
+    Zap: ['M13 2 3 14h9l-1 8 10-12h-9l1-8z'],
+    Volume2: ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.54 8.46a5 5 0 0 1 0 7.07', 'M19.07 4.93a10 10 0 0 1 0 14.14'],
+    VolumeX: ['M11 5 6 9H2v6h4l5 4V5Z', 'm22 9-6 6', 'm16 9 6 6'],
+    Filter: ['M22 3H2l8 9.46V19l4 2v-8.54L22 3z'],
+    Home: ['m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 22V12h6v10'],
+    User: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'],
+    Mail: ['M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z', 'm22 6-10 7L2 6'],
+    Bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
+    Lock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+    Unlock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 9.9-1'],
+    Eye: ['M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+    EyeOff: ['M9.88 9.88a3 3 0 1 0 4.24 4.24', 'M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68', 'M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61', 'M2 2l20 20'],
+    Code: ['m16 18 6-6-6-6', 'm8 6-6 6 6 6'],
+    Terminal: ['m4 17 6-6-6-6', 'M12 19h8'],
+    Cpu: ['M4 4h16v16H4z', 'M9 9h6v6H9z', 'M9 1v3', 'M15 1v3', 'M9 20v3', 'M15 20v3', 'M20 9h3', 'M20 14h3', 'M1 9h3', 'M1 14h3'],
+    Layers: ['m12 2 10 5-10 5L2 7l10-5z', 'm2 17 10 5 10-5', 'm2 12 10 5 10-5'],
+    Layout: ['M3 3h18v18H3z', 'M3 9h18', 'M9 21V9'],
+    Grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
+    List: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
+    Bookmark: ['m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z'],
+    Share2: ['M18 5a3 3 0 1 0 0 .01', 'M6 12a3 3 0 1 0 0 .01', 'M18 19a3 3 0 1 0 0 .01', 'm8.59 13.51 6.83 3.98', 'm15.41 6.51-6.82 3.98'],
+    ExternalLink: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14 21 3'],
+    HelpCircle: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3', 'M12 17h.01'],
+    Info: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M12 16v-4', 'M12 8h.01'],
+    CheckCircle: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'm9 11 3 3L22 4'],
+    XCircle: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'm15 9-6 6', 'm9 9 6 6'],
+    AlertTriangle: ['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z', 'M12 9v4', 'M12 17h.01'],
+    Compass: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'm16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z'],
+    MapPin: ['M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z', 'M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
     Clock: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M12 6v6l4 2'],
     Calendar: ['M8 2v4', 'M16 2v4', 'M3 10h18', 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
     Settings: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
@@ -498,6 +538,39 @@ export function preprocessReactPreviewSource(rawCode: string): {
       .filter(Boolean)
       .join('\n');
 
+  const MOTION_SHIM_RUNTIME = `var __lcMotionProps = { initial:1, animate:1, exit:1, transition:1, whileHover:1, whileTap:1, whileFocus:1, whileInView:1, viewport:1, variants:1, layout:1, layoutId:1, drag:1, dragConstraints:1, dragElastic:1, dragMomentum:1, onAnimationComplete:1, onUpdate:1 };
+var __lcMotionCache = {};
+var __lcMotionProxy = new Proxy({}, { get: function(_, tag) { var key = String(tag); if (!__lcMotionCache[key]) { __lcMotionCache[key] = React.forwardRef(function(props, ref) { var clean = {}; if (props) { Object.keys(props).forEach(function(k) { if (!__lcMotionProps[k]) clean[k] = props[k]; }); } if (ref) clean.ref = ref; return React.createElement(key, clean); }); } return __lcMotionCache[key]; } });
+var __lcMotionMod = { motion: __lcMotionProxy, m: __lcMotionProxy, AnimatePresence: function(p) { return React.createElement(React.Fragment, null, p && p.children); }, useReducedMotion: function() { return false; }, useAnimation: function() { return { start: function() { return Promise.resolve(); }, stop: function() {}, set: function() {} }; }, useInView: function() { return true; } };`;
+
+  let motionShimInjected = false;
+  const buildMotionStubs = (names: string) => {
+    const header = motionShimInjected ? '' : `${MOTION_SHIM_RUNTIME}\n`;
+    motionShimInjected = true;
+    const bindings = names
+      .split(',')
+      .map((entry) => {
+        const trimmed = entry.replace(/^type\s+/, '').trim();
+        if (!trimmed) return '';
+        const aliasParts = trimmed.split(/\s+as\s+/);
+        const orig = aliasParts[0].trim();
+        const local = (aliasParts[1] || aliasParts[0]).trim();
+        if (!orig || !local) return '';
+        return `var ${local} = __lcMotionMod.${orig} || function(p) { return React.createElement(React.Fragment, null, p && p.children); };`;
+      })
+      .filter(Boolean)
+      .join('\n');
+    return `${header}${bindings}`;
+  };
+
+  let clsxShimInjected = false;
+  const CLSX_SHIM_RUNTIME = `var __lcClsx = function() { var out = []; function push(v) { if (!v) return; if (typeof v === 'string' || typeof v === 'number') { out.push(String(v)); } else if (Array.isArray(v)) { v.forEach(push); } else if (typeof v === 'object') { Object.keys(v).forEach(function(k) { if (v[k]) out.push(k); }); } } for (var i = 0; i < arguments.length; i++) push(arguments[i]); return out.join(' '); };`;
+  const buildClsxStub = (localName: string) => {
+    const header = clsxShimInjected ? '' : `${CLSX_SHIM_RUNTIME}\n`;
+    clsxShimInjected = true;
+    return `${header}var ${localName} = __lcClsx;`;
+  };
+
   const transformedSource = rawCode
     // Remove side-effect CSS/asset imports
     .replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '')
@@ -518,6 +591,31 @@ export function preprocessReactPreviewSource(rawCode: string): {
     .replace(
       /^\s*import\s+\{([\s\S]*?)\}\s+from\s+['"]lucide-react['"];?\s*$/gm,
       (_, names) => buildLucideStubs(names)
+    )
+    // Provide safe pass-through shims for framer-motion / motion/react imports
+    .replace(
+      /^\s*import\s+\{([\s\S]*?)\}\s+from\s+['"](?:framer-motion|motion\/react)['"];?\s*$/gm,
+      (_, names) => buildMotionStubs(names)
+    )
+    // Provide lightweight class-joiner shims for clsx / tailwind-merge imports
+    .replace(
+      /^\s*import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]clsx['"];?\s*$/gm,
+      (_, local) => buildClsxStub(local)
+    )
+    .replace(
+      /^\s*import\s+\{([\s\S]*?)\}\s+from\s+['"](?:clsx|tailwind-merge)['"];?\s*$/gm,
+      (_, names) =>
+        names
+          .split(',')
+          .map((entry: string) => {
+            const trimmed = entry.replace(/^type\s+/, '').trim();
+            if (!trimmed) return '';
+            const aliasParts = trimmed.split(/\s+as\s+/);
+            const local = (aliasParts[1] || aliasParts[0]).trim();
+            return local ? buildClsxStub(local) : '';
+          })
+          .filter(Boolean)
+          .join('\n')
     )
     // Drop any remaining external import statements safely (single or multiline)
     .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')

@@ -197,6 +197,17 @@ export interface BotActionReceipt {
   detail?: string;
 }
 
+export type DeepResearchStage = 'planning' | 'searching' | 'reading' | 'writing';
+
+export interface DeepResearchSummary {
+  objective: string;
+  angles: string[];
+  queries: string[];
+  followUpQueries?: string[];
+  pagesRead: number;
+  sourceCount: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -206,6 +217,7 @@ export interface ChatMessage {
   sources?: { url: string; title: string }[];
   botDiscussion?: BotDiscussionTurn[];
   botActions?: BotActionReceipt[];
+  deepResearch?: DeepResearchSummary;
   dur?: number;
   stopped?: boolean;
   modelId?: string;
@@ -793,6 +805,7 @@ export interface UserAccountRecord {
 }
 
 export interface PlatformConfig {
+  endOfEraEnabled: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   announcementEnabled: boolean;
@@ -807,6 +820,7 @@ export interface PlatformConfig {
 }
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  endOfEraEnabled: true,
   maintenanceMode: false,
   maintenanceMessage: '',
   announcementEnabled: false,
@@ -855,6 +869,7 @@ function normalizePlatformConfig(raw: Record<string, any> | undefined): Platform
   const cooldown = Number(raw.imageCooldownSeconds);
   const maxChars = Number(raw.maxMessageChars);
   return {
+    endOfEraEnabled: raw.endOfEraEnabled !== false,
     maintenanceMode: !!raw.maintenanceMode,
     maintenanceMessage: typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
     announcementEnabled: !!raw.announcementEnabled,
@@ -942,6 +957,7 @@ export async function savePlatformConfig(config: PlatformConfig, updatedBy: stri
     const safeDepth: 'fast' | 'mid' | 'deep' =
       config.defaultDepth === 'fast' || config.defaultDepth === 'deep' ? config.defaultDepth : 'mid';
     const payload = {
+      endOfEraEnabled: config.endOfEraEnabled !== false,
       maintenanceMode: !!config.maintenanceMode,
       maintenanceMessage: (config.maintenanceMessage || '').trim().slice(0, 300),
       announcementEnabled: !!config.announcementEnabled,

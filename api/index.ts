@@ -17,6 +17,7 @@ import {
   UsageMetadataLike,
   usageTracker,
 } from './usageTracker.ts';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerGitHubRoutes } from './githubRoutes.ts';
@@ -26,6 +27,17 @@ import {
   sanitizeAndroidAppUrl,
   sanitizeAndroidPackageId,
 } from './androidPackager.ts';
+import {
+  buildWindowsOneClickExe,
+  createDesktopProjectZip,
+  createWindowsQuickSetupScript,
+  getDesktopProjectSummary,
+} from './desktopPackager.ts';
+import {
+  getConfiguredDeepSeekKeys,
+  tryDeepSeekGenerateFallback,
+  tryDeepSeekStreamFallback,
+} from './deepseekFallback.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -334,28 +346,37 @@ function markKeyFailure(apiKey: string, model: string, err: any) {
     status === 429 ||
     rawMsg.includes('RESOURCE_EXHAUSTED') ||
     rawMsg.includes('QUOTA');
+  const isDailyQuota =
+    isRateLimit &&
+    /PER\s*DAY|PERDAY|REQUESTS\s+PER\s+DAY|RETRY\s+IN\s+\d+H/i.test(rawMsg);
   const singleKey = getConfiguredApiKeys().length <= 1;
+  // Never lock out a key for transient 503/504 high-demand spikes — the next replica often succeeds in ~1s.
+  if (!isAuthError && !isRateLimit) {
+    return;
+  }
   const cooldownMs = isAuthError
     ? singleKey
-      ? 20_000
+      ? 15_000
       : 120_000
-    : isRateLimit
-      ? 25_000
-      : status === 503 || status === 504
-        ? 10_000
-        : 5_000;
+    : isDailyQuota
+      ? 15 * 60_000
+      : singleKey
+        ? Math.min(12_000, parseRetryAfterMs(err, 8_000))
+        : 20_000;
   const untilMs = Date.now() + cooldownMs;
   keyModelCooldownUntil.set(cooldownKey(apiKey, model), untilMs);
   if (isRateLimit) {
-    usageTracker.markModelCooldown(model, untilMs, false);
+    usageTracker.markModelCooldown(model, untilMs, isDailyQuota);
   }
 }
 
 // Supported Longclaw model aliases -> underlying Gemini models
-const DEFAULT_PUBLIC_MODEL = 'longclaw-clawing-1.3-pro';
+const DEFAULT_PUBLIC_MODEL = 'longclaw-shina';
 const DEFAULT_BACKEND_MODEL = 'gemini-4-hydrogen';
 
 const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
+  'longclaw-shina': 'gemini-4-hydrogen',
+  'longclaw-clana': 'gemini-4-hydrogen',
   'longclaw-ultracode-1.1': 'gemini-4-hydrogen',
   'longclaw-ultracode-1': 'gemini-4-hydrogen',
   'longclaw-clawing-1.3-ultra': 'gemini-4-hydrogen',
@@ -400,6 +421,7 @@ interface SilentRoutePlan {
   routedPublicModel: string;
   autoSwitched: boolean;
   needsWebSearch: boolean;
+  isCodingTask?: boolean;
 }
 
 const TRIVIAL_CHAT_PATTERN =
@@ -419,11 +441,11 @@ const FACTUAL_QUESTION_PATTERN =
 
 // Workspace / connector / scheduling intent cues that must ALWAYS receive the full Longclaw product system prompt
 const WORKSPACE_INTENT_PATTERN =
-  /(?<!\p{L})(?:gmail|e-?posta[\p{L}\p{N}_]*|mail(?:ler|im|in|i)?[\p{L}\p{N}_]*|inbox|takvim[\p{L}\p{N}_]*|calendar|google\s*drive|drive[\p{L}\p{N}_]*|google\s*docs|döküman[\p{L}\p{N}_]*|görevler[\p{L}\p{N}_]*|tasks|github|repo[\p{L}\p{N}_]*|bağlayıcı[\p{L}\p{N}_]*|connectors?|zamanla[\p{L}\p{N}_]*|scheduled\s+chats?|slash\s+komut[\p{L}\p{N}_]*|longclaw)(?!\p{L})/iu;
+  /(?<!\p{L})(?:gmail|e-?posta[\p{L}\p{N}_]*|mail(?:ler|im|in|i)?[\p{L}\p{N}_]*|inbox|takvim[\p{L}\p{N}_]*|calendar|google\s*drive|drive[\p{L}\p{N}_]*|google\s*docs|döküman[\p{L}\p{N}_]*|google\s*sheets|sheets|e-?tablo[\p{L}\p{N}_]*|spreadsheet[\p{L}\p{N}_]*|google\s*slides|slides|sunum[\p{L}\p{N}_]*|presentation[\p{L}\p{N}_]*|google\s*contacts|contacts|kişiler[\p{L}\p{N}_]*|rehber[\p{L}\p{N}_]*|notion|linear|görevler[\p{L}\p{N}_]*|tasks|github|repo[\p{L}\p{N}_]*|bağlayıcı[\p{L}\p{N}_]*|connectors?|zamanla[\p{L}\p{N}_]*|scheduled\s+chats?|slash\s+komut[\p{L}\p{N}_]*|longclaw)(?!\p{L})/iu;
 
 // Inline interactive widget cues that need the full system prompt (to emit ```longclaw-widget blocks)
 const INTERACTIVE_WIDGET_PATTERN =
-  /(?<!\p{L})(?:chess|satranç|pomodoro|timer|kronometre|zamanlayıcı|calculator|hesap\s+makinesi|to-?do|yapılacaklar|checklist|world\s*clock|dünya\s+saat|sketch|çizim\s+tahtası|whiteboard|tic-?tac-?toe|xox|2048|memory\s*(?:game|match)|hafıza\s+oyunu|flashcards?|çalışma\s+kart|color\s+palette|renk\s+paleti|takvim\s+aç|open\s+calendar|not\s+defteri)(?!\p{L})/iu;
+  /(?<!\p{L})(?:google\s*maps?|harita[\p{L}\p{N}_]*|yol\s+tarifi|directions?|route\s+(?:from|to)|how\s+to\s+get\s+to|nasıl\s+giderim|near\s+me|nearby|yakın(?:ımda|daki|ında)[\p{L}\p{N}_]*|show\s+(?:me\s+)?(?:on\s+(?:a\s+)?)?maps?|haritada\s+göster|find\s+(?:places?|restaurants?|cafes?|coffee|hotels?)|chess|satranç|pomodoro|timer|kronometre|zamanlayıcı|calculator|hesap\s+makinesi|to-?do|yapılacaklar|checklist|world\s*clock|dünya\s+saat|sketch|çizim\s+tahtası|whiteboard|tic-?tac-?toe|xox|2048|memory\s*(?:game|match)|hafıza\s+oyunu|flashcards?|çalışma\s+kart|color\s+palette|renk\s+paleti|takvim\s+aç|open\s+calendar|not\s+defteri)(?!\p{L})/iu;
 
 const DEEP_EFFORT_PATTERNS: RegExp[] = [
   /```/,
@@ -437,14 +459,59 @@ const DEEP_EFFORT_PATTERNS: RegExp[] = [
   /(?<!\p{L})(?:how\s+many\s+(?:times|letters|words)|kaç\s+(?:tane|kez|harf)|riddle|puzzle|bulmaca|mantık\s+sorusu)(?!\p{L})/iu,
 ];
 
+const GUEST_ALLOWED_PUBLIC_MODELS = new Set<string>([
+  'longclaw-clawing-1-pro',
+  'longclaw-ultracode-1',
+]);
+
+const DEFAULT_GUEST_PUBLIC_MODEL = 'longclaw-clawing-1-pro';
+
+function clampPublicModelForGuest(publicModel: string): string {
+  if (publicModel === 'longclaw-ultracode-1' || publicModel === 'longclaw-ultracode-1.1') {
+    return 'longclaw-ultracode-1';
+  }
+  return DEFAULT_GUEST_PUBLIC_MODEL;
+}
+
+/**
+ * Lightweight structural validation of a Firebase Auth Bearer JWT sent by signed-in users.
+ * Guests have no Firebase user and send isGuest: true (and no Bearer token).
+ */
+function hasValidFirebaseBearerToken(req: Request): boolean {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) return false;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts.some((p) => p.length < 4)) return false;
+  try {
+    const payloadJson = Buffer.from(
+      parts[1].replace(/-/g, '+').replace(/_/g, '/'),
+      'base64'
+    ).toString('utf8');
+    const payload = JSON.parse(payloadJson);
+    const sub = typeof payload?.sub === 'string' && payload.sub.length > 0;
+    const exp = Number(payload?.exp);
+    const notExpired = Number.isFinite(exp) && exp > Math.floor(Date.now() / 1000) - 60;
+    const issOk =
+      typeof payload?.iss === 'string' &&
+      payload.iss.startsWith('https://securetoken.google.com/');
+    return sub && notExpired && issOk;
+  } catch {
+    return false;
+  }
+}
+
 const CODING_EFFORT_PATTERN =
-  /(?<!\p{L})(?:typescript|javascript|python|rust|golang|java|c\+\+|c#|swift|kotlin|react|nextjs|next\.js|vue|svelte|html|css|tailwind|svg|api|rest\s+api|graphql|sql|regex|docker|json|yaml|bash|shell|function|fonksiyon|component|bileşen|class|sınıf|hook|script|betik|kod|code|coding|kodla|app|uygulama|website|web\s*sitesi|game|oyun|dashboard|chart|grafik|diagram|diyagram|flowchart|interactive|etkileşimli|shader|canvas|mermaid|bug|hata\s+var|compile|derle)(?!\p{L})/iu;
+  /(?<!\p{L})(?:typescript|javascript|python|rust|golang|java|c\+\+|c#|swift|kotlin|php|ruby|react|nextjs|next\.js|vue|svelte|angular|node\.?js|express|fastapi|flask|django|vite|prisma|drizzle|mongodb|postgres|postgresql|mysql|sqlite|redis|firebase|supabase|html|css|scss|tailwind|bootstrap|flexbox|grid|svg|api|rest\s+api|graphql|websocket|sse|webrtc|sql|regex|docker|dockerfile|kubernetes|git|github\s+actions|ci\/cd|npm|json|yaml|csv|bash|shell|cli|terminal|function|fonksiyon|component|bileşen|class|sınıf|hook|script|betik|kod|code|coding|kodla|kodunu|program|yazılım|algoritma|algorithm|array|dizi|linked\s+list|binary\s+search|sort|sıralama|recursion|debounce|throttle|memoize|lru|trie|dijkstra|bfs|dfs|async|promise|fetch|crud|auth|jwt|oauth|webhook|localstorage|indexeddb|app|uygulama|website|web\s*sitesi|landing\s*page|pricing\s+page|portfolio|portföy|navbar|sidebar|modal|form|login|signup|giriş\s*formu|card|animation|animasyon|responsive|dark\s*mode|game|oyun|snake|yılan\s*oyunu|tetris|pong|flappy|chess|satranç\s*kod|calculator|hesap\s*makinesi\s*kod|pomodoro|todo\s*app|kanban|dashboard|chart|grafik|diagram|diyagram|flowchart|interactive|etkileşimli|shader|canvas|webgl|three\.?js|mermaid|bug|hata\s+var|typeerror|syntaxerror|referenceerror|stack\s*trace|exception|compile|derle|refactor|optimize|unit\s*test|jest|vitest|playwright|cypress|parser|scraper|bot|kod\s+yaz|uygulama\s+yap|site\s+yap|oyun\s+yap)(?!\p{L})/iu;
 
 const BUILD_ACTION_PATTERN =
-  /(?<!\p{L})(?:write|build|create|design|implement|fix|generate|make|code|refactor|debug|yaz|oluştur|tasarla|yap|düzelt|geliştir|kodla)(?!\p{L})/iu;
+  /(?<!\p{L})(?:write|build|create|design|implement|fix|generate|make|code|refactor|debug|optimize|convert|migrate|rewrite|upgrade|yaz|oluştur|tasarla|yap|düzelt|geliştir|kodla|çevir|optimize\s*et|yeniden\s+yaz)(?!\p{L})/iu;
 
 const MEDIUM_EFFORT_PATTERN =
   /(?<!\p{L})(?:explain|açıkla|anlat|why|neden|niçin|how|nasıl|summarize|özetle|translate|çevir|email|e-posta|mail|draft|taslak|rewrite|yeniden\s+yaz|improve|plan|strateji|strategy|essay|makale|article|report|rapor|ideas|fikir|brainstorm|difference|fark|solve|çöz|slash|komut|commands?|story|hikaye|şiir|poem)(?!\p{L})/iu;
+
+const CREATIVE_EFFORT_PATTERN =
+  /(?<!\p{L})(?:brainstorm|beyin\s+fırtınası|creative|yaratıcı|story|hikaye|öykü|roman|novel|poem|şiir|lyrics|şarkı\s+sözü|slogan|tagline|brand\s+name|marka\s+ismi|headline|başlık\s+öner|copywriting|reklam\s+metni|pitch|senaryo|script|dialogue|diyalog|blog\s+post|newsletter|social\s+media|tweet|caption|hook|naming|fikir\s+üret|fikir\s+ver|ideas|metaphor|metafor|rewrite|yeniden\s+yaz|akıcı\s+hale\s+getir|ilham)(?!\p{L})/iu;
 
 function assessSilentRoutePlan(options: {
   messages: Array<{ role?: string; content?: string; images?: unknown[] }>;
@@ -478,6 +545,7 @@ function assessSilentRoutePlan(options: {
   const hasCodingCue = Boolean(text) && (CODING_EFFORT_PATTERN.test(text) || /```/.test(text));
   const hasBuildAction = Boolean(text) && BUILD_ACTION_PATTERN.test(text);
   const hasMediumCue = Boolean(text) && MEDIUM_EFFORT_PATTERN.test(text);
+  const hasCreativeCue = Boolean(text) && CREATIVE_EFFORT_PATTERN.test(text);
 
   let deepHits = 0;
   for (const pattern of DEEP_EFFORT_PATTERNS) {
@@ -497,6 +565,7 @@ function assessSilentRoutePlan(options: {
       routedPublicModel: publicModel,
       autoSwitched: false,
       needsWebSearch: visionNeedsWebSearch,
+      isCodingTask: true,
     });
   }
 
@@ -560,17 +629,20 @@ function assessSilentRoutePlan(options: {
 
   // 6. Conversation continuity: only elevate short follow-ups that actually refer back to code
   let priorHasCode = false;
+  let isCodeFollowUp = false;
   if (messages.length > 2) {
     const recentPrior = messages.slice(-6, -1);
     priorHasCode = recentPrior.some((m) => String(m?.content || '').includes('```'));
     const looksLikeFollowUp =
-      /\b(bunu|şunu|onu|değiştir|düzelt|ekle|güncelle|devam|ayrıca|aynı|this|that|it|fix|update|change|add|continue|above|previous)\b/i.test(
+      /\b(bunu|şunu|onu|değiştir|düzelt|ekle|güncelle|devam|ayrıca|aynı|this|that|it|fix|update|change|add|continue|above|previous|error|hata|bug|broken|çalışmıyor)\b/i.test(
         text
       );
     if (priorHasCode && looksLikeFollowUp) {
+      isCodeFollowUp = true;
       score += 2;
     }
   }
+  const isCodingTask = hasCodingCue || isCodeFollowUp || isUltraCodePublicModel(publicModel);
 
   const intrinsicScore = score;
 
@@ -607,34 +679,37 @@ function assessSilentRoutePlan(options: {
   let routedPublicModel = publicModel;
   if (autoSwitchModel) {
     if (
-      (hasCodingCue && (hasBuildAction || /```/.test(text) || deepHits > 0 || words >= 4)) ||
+      (hasCodingCue && (hasBuildAction || /```/.test(text) || deepHits > 0 || words >= 2)) ||
       (priorHasCode &&
         hasBuildAction &&
-        /\b(code|kod|bug|hata|function|fonksiyon|component|bileşen|ekle|düzelt|fix|update)\b/i.test(
+        /\b(code|kod|bug|hata|function|fonksiyon|component|bileşen|ekle|düzelt|fix|update|iyileştir|improve|style|stil|renk|button|buton)\b/i.test(
           text
         ))
     ) {
       routedPublicModel = 'longclaw-ultracode-1.1';
+    } else if (hasCreativeCue && !hasCodingCue && deepHits === 0) {
+      routedPublicModel = 'longclaw-shina';
     } else if (
       deepHits >= 2 ||
-      (deepHits >= 1 && (text.length >= 70 || words >= 10 || normalizedDepth === 'deep')) ||
-      intrinsicScore >= 6 ||
+      (deepHits >= 1 && (text.length >= 85 || words >= 13 || normalizedDepth === 'deep')) ||
       (normalizedDepth === 'deep' && intrinsicScore >= 4)
     ) {
+      routedPublicModel = 'longclaw-clana';
+    } else if (intrinsicScore >= 6) {
       routedPublicModel = 'longclaw-clawing-1.3-ultra';
-    } else if (intrinsicScore <= 1 && !hasAttachedImages && !hasWorkspaceContext) {
-      routedPublicModel = 'longclaw-clawing-1.3-low';
     } else {
-      routedPublicModel = 'longclaw-clawing-1.3-pro';
+      routedPublicModel = 'longclaw-shina';
     }
   } else {
-    // Manual model lock: apply 1.3 & UltraCode cognitive headroom bias
-    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-ultra') {
-      score += 3;
-    } else if (publicModel === 'longclaw-ultracode-1') {
+    // Manual model lock: calibrated cognitive bias without runaway over-escalation
+    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clana') {
+      score += 2;
+    } else if (publicModel === 'longclaw-clawing-1.3-ultra' || publicModel === 'longclaw-ultracode-1') {
       score += 2;
     } else if (publicModel === 'longclaw-clawing-1.3-pro' || publicModel.includes('ultra')) {
       score += 1;
+    } else if (publicModel === 'longclaw-shina') {
+      score = Math.min(score, 5);
     } else if (publicModel.includes('low')) {
       score -= 1;
     }
@@ -651,19 +726,36 @@ function assessSilentRoutePlan(options: {
     tier = 'deep';
   }
 
-  if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
+  if (routedPublicModel === 'longclaw-shina') {
+    // Shina prioritizes fast, crisp creative momentum — never spirals into heavy deep reasoning unless explicitly asked
+    if (tier === 'instant') {
+      tier = hasLiveWebCue || hasFactualQuestionCue || hasWorkspaceIntentCue || hasCreativeCue ? 'light' : 'instant';
+    } else if (tier === 'deep' && !(normalizedDepth === 'deep' && deepHits >= 1)) {
+      tier = 'balanced';
+    }
+  } else if (routedPublicModel === 'longclaw-clana') {
+    // Clana delivers calm, methodical reasoning — balanced by default, deep only when genuinely warranted
+    if (tier === 'instant' || tier === 'light') {
+      tier = 'balanced';
+    }
+    if (
+      (deepHits >= 1 || intrinsicScore >= 5 || normalizedDepth === 'deep') &&
+      normalizedDepth !== 'fast'
+    ) {
+      tier = 'deep';
+    }
+  } else if (routedPublicModel === 'longclaw-clawing-1.1-low' && !hasAttachedImages && !hasWorkspaceContext) {
     tier = hasLiveWebCue || hasFactualQuestionCue || hasWorkspaceIntentCue ? 'light' : 'instant';
   } else if (routedPublicModel === 'longclaw-clawing-1.3-low' && !hasAttachedImages && !hasWorkspaceContext) {
-    // 1.3 Low runs on next-gen gemini-4-hydrogen (light) for factual/live/real/workspace queries so it gets the full prompt & search
     tier = intrinsicScore <= 1 && !hasLiveWebCue && !hasFactualQuestionCue && !hasWorkspaceIntentCue ? 'instant' : 'light';
   } else if (routedPublicModel === 'longclaw-ultracode-1.1') {
     if (tier === 'instant' || tier === 'light') {
       tier = 'balanced';
     }
     if (
-      (deepHits >= 1 || text.length >= 160 || hasCodingCue || normalizedDepth === 'deep') &&
+      (deepHits >= 1 || text.length >= 220 || normalizedDepth === 'deep') &&
       normalizedDepth !== 'fast' &&
-      score >= 5
+      score >= 6
     ) {
       tier = 'deep';
     }
@@ -672,7 +764,7 @@ function assessSilentRoutePlan(options: {
       tier = 'balanced';
     }
     if (
-      (deepHits >= 1 || text.length >= 120 || intrinsicScore >= 4 || normalizedDepth === 'deep') &&
+      (deepHits >= 1 || intrinsicScore >= 5 || normalizedDepth === 'deep') &&
       normalizedDepth !== 'fast'
     ) {
       tier = 'deep';
@@ -717,26 +809,39 @@ function assessSilentRoutePlan(options: {
     tier = hasLiveWebCue || hasFactualQuestionCue || hasWorkspaceIntentCue ? 'light' : 'balanced';
   }
 
-  // Attach search_web generously for any live, factual, or external-lookup query (including short factual questions and coding version/doc lookups)
+  // Attach search_web ONLY when live web facts, genuine factual questions (non-creative), or explicit doc/version lookups are requested.
+  // Skip search_web on pure self-contained coding/building prompts (even if they end with '?') unless they explicitly ask for latest docs/versions/live data.
+  const hasExplicitTechLookupCue =
+    /\b(latest|version|release|docs|documentation|changelog|sdk|api\s+reference|npm|pip|crate|sürüm|güncel|doküman|2024|2025|2026|2027)\b/i.test(
+      text
+    );
+  const isPureSelfContainedCoding = isCodingTask && !hasLiveWebCue && !hasExplicitTechLookupCue;
   const needsWebSearch =
     !hasWorkspaceContext &&
     !hasWorkspaceIntentCue &&
     !isSimpleArithmetic &&
     !isTrivialChat &&
+    !isPureSelfContainedCoding &&
     tier !== 'instant' &&
-    (hasLiveWebCue || hasFactualQuestionCue || !hasCodingCue || /\b(latest|version|release|docs|api|sdk|library|package|npm|error|changelog|sürüm|güncel)\b/i.test(text));
+    (hasLiveWebCue || (hasFactualQuestionCue && !hasCreativeCue) || hasExplicitTechLookupCue);
 
   return buildSilentRoutePlan(tier, normalizedDepth, {
     routedPublicModel,
     autoSwitched: autoSwitchModel && routedPublicModel !== publicModel,
     needsWebSearch,
+    isCodingTask,
   });
 }
 
 function buildSilentRoutePlan(
   tier: EffortTier,
   depth: string,
-  meta: { routedPublicModel: string; autoSwitched: boolean; needsWebSearch: boolean }
+  meta: {
+    routedPublicModel: string;
+    autoSwitched: boolean;
+    needsWebSearch: boolean;
+    isCodingTask?: boolean;
+  }
 ): SilentRoutePlan {
   switch (tier) {
     case 'instant':
@@ -763,7 +868,7 @@ function buildSilentRoutePlan(
         includeThoughts:
           (meta.routedPublicModel === 'longclaw-ultracode-1.1' ||
             meta.routedPublicModel === 'longclaw-clawing-1.3-ultra') &&
-          depth !== 'fast',
+          depth === 'deep',
         ...meta,
       };
     case 'deep':
@@ -772,9 +877,11 @@ function buildSilentRoutePlan(
         primaryModel: 'gemini-4-hydrogen',
         fallbackModels: ['gemini-3.1-flash-lite'],
         includeThoughts:
-          depth === 'deep' ||
-          meta.routedPublicModel.includes('ultra') ||
-          meta.routedPublicModel === 'longclaw-clawing-1.3-pro',
+          meta.routedPublicModel !== 'longclaw-shina' &&
+          (depth === 'deep' ||
+            meta.routedPublicModel === 'longclaw-clana' ||
+            meta.routedPublicModel.includes('ultra') ||
+            meta.routedPublicModel === 'longclaw-clawing-1.3-pro'),
         ...meta,
       };
     case 'vision':
@@ -792,19 +899,34 @@ function resolveThinkingForModel(
   backendModel: string,
   tier: EffortTier,
   includeThoughts: boolean,
-  publicModel?: string
+  publicModel?: string,
+  isCodingTask = false
 ): { level: ThinkingLevel; includeThoughts: boolean } | null {
   const isLiteModel = backendModel.includes('flash-lite');
 
   // gemini-3.1-flash-lite streams fastest when thinkingConfig is omitted; never set includeThoughts: true on flash-lite.
   if (isLiteModel) {
-    if (tier === 'deep' || tier === 'vision') {
+    if (tier === 'deep' || tier === 'vision' || isCodingTask) {
       return {
         level: ThinkingLevel.LOW,
         includeThoughts: false,
       };
     }
     return null;
+  }
+
+  // Shina: Fast creativity — crisp LOW thinking on light/balanced for zero lag, MEDIUM on coding or explicit deep.
+  if (publicModel === 'longclaw-shina') {
+    if (tier === 'deep' || (isCodingTask && tier === 'balanced')) {
+      return {
+        level: ThinkingLevel.MEDIUM,
+        includeThoughts: false,
+      };
+    }
+    return {
+      level: ThinkingLevel.LOW,
+      includeThoughts: false,
+    };
   }
 
   // VisionDepth (exclusive to UltraCode models):
@@ -817,20 +939,19 @@ function resolveThinkingForModel(
   }
 
   // Deep tier:
-  // - Clawing 1.3 Ultra unlocks maximum XHIGH frontier reasoning depth (vs 1.2 Ultra's MEDIUM).
-  // - Clawing 1.3 Pro & UltraCode 1.1 run at HIGH reasoning depth with transparent thought synthesis.
-  // - Legacy 1.2 / 1.1 models run at MEDIUM.
+  // Calibrated to HIGH (never runaway XHIGH in regular chat) so deep reasoning & complex code finish reliably and calmly.
   if (tier === 'deep') {
-    if (publicModel === 'longclaw-clawing-1.3-ultra') {
-      return {
-        level: ThinkingLevel.XHIGH,
-        includeThoughts: true,
-      };
-    }
-    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-pro') {
+    if (
+      publicModel === 'longclaw-clana' ||
+      publicModel === 'longclaw-clawing-1.3-ultra' ||
+      publicModel === 'longclaw-ultracode-1.1' ||
+      publicModel === 'longclaw-ultracode-1' ||
+      publicModel === 'longclaw-clawing-1.3-pro' ||
+      isCodingTask
+    ) {
       return {
         level: ThinkingLevel.HIGH,
-        includeThoughts: true,
+        includeThoughts,
       };
     }
     return {
@@ -840,16 +961,22 @@ function resolveThinkingForModel(
   }
 
   // Balanced tier:
-  // - Clawing 1.3 Ultra runs at HIGH reasoning depth even on balanced queries.
-  // - Clawing 1.3 Pro & UltraCode 1.1 run at MEDIUM (vs 1.2 Pro's LOW) for dramatically sharper first-try accuracy.
+  // Clean MEDIUM reasoning (upgraded to HIGH for UltraCode 1.1 on coding tasks) keeps first-try accuracy high.
   if (tier === 'balanced') {
-    if (publicModel === 'longclaw-clawing-1.3-ultra') {
+    if (publicModel === 'longclaw-ultracode-1.1' && isCodingTask) {
       return {
         level: ThinkingLevel.HIGH,
         includeThoughts,
       };
     }
-    if (publicModel === 'longclaw-ultracode-1.1' || publicModel === 'longclaw-clawing-1.3-pro') {
+    if (
+      publicModel === 'longclaw-clana' ||
+      publicModel === 'longclaw-clawing-1.3-ultra' ||
+      publicModel === 'longclaw-ultracode-1.1' ||
+      publicModel === 'longclaw-ultracode-1' ||
+      publicModel === 'longclaw-clawing-1.3-pro' ||
+      isCodingTask
+    ) {
       return {
         level: ThinkingLevel.MEDIUM,
         includeThoughts,
@@ -857,10 +984,10 @@ function resolveThinkingForModel(
     }
   }
 
-  // Light tier: Clawing 1.3 Ultra maintains MEDIUM reasoning precision
+  // Light tier: crisp LOW thinking so responses begin streaming almost immediately
   if (tier === 'light' && publicModel === 'longclaw-clawing-1.3-ultra') {
     return {
-      level: ThinkingLevel.MEDIUM,
+      level: ThinkingLevel.LOW,
       includeThoughts: false,
     };
   }
@@ -936,9 +1063,17 @@ function buildModelAttemptParams(
   params: any,
   targetModel: string,
   tier: EffortTier,
-  includeThoughts: boolean
+  includeThoughts: boolean,
+  publicModel?: string,
+  isCodingTask = false
 ) {
-  const thinking = resolveThinkingForModel(targetModel, tier, includeThoughts);
+  const thinking = resolveThinkingForModel(
+    targetModel,
+    tier,
+    includeThoughts,
+    publicModel,
+    isCodingTask
+  );
   const nextConfig: any = { ...(params?.config || {}) };
   if (thinking) {
     nextConfig.thinkingConfig = {
@@ -959,7 +1094,9 @@ function buildFailoverAttempts(
   params: any,
   tier: EffortTier = 'instant',
   includeThoughts = false,
-  customFallbacks?: string[]
+  customFallbacks?: string[],
+  publicModel?: string,
+  isCodingTask = false
 ): any[] {
   const primaryModel = String(params?.model || DEFAULT_BACKEND_MODEL);
   const attempts: any[] = [params];
@@ -969,7 +1106,9 @@ function buildFailoverAttempts(
   for (const fallbackModel of chain) {
     if (seen.has(fallbackModel)) continue;
     seen.add(fallbackModel);
-    attempts.push(buildModelAttemptParams(params, fallbackModel, tier, includeThoughts));
+    attempts.push(
+      buildModelAttemptParams(params, fallbackModel, tier, includeThoughts, publicModel, isCodingTask)
+    );
   }
   return attempts;
 }
@@ -1074,33 +1213,45 @@ function hasInlineDataInContents(contents: any): boolean {
   );
 }
 
+async function executeNonStreamAttempt(client: GoogleGenAI, attemptParams: any) {
+  const modelName = String(attemptParams?.model || '');
+  const nextConfig = { ...(attemptParams?.config || {}) };
+  delete nextConfig.tools;
+  if (modelName.includes('flash-lite')) {
+    delete nextConfig.thinkingConfig;
+  } else {
+    nextConfig.thinkingConfig = {
+      thinkingLevel: ThinkingLevel.LOW,
+      includeThoughts: false,
+    };
+  }
+  const response = await client.models.generateContent({
+    ...attemptParams,
+    config: nextConfig,
+  });
+  if (!chunkHasAnySignal(response)) {
+    const emptyErr: any = new Error('Model returned an empty response.');
+    emptyErr.status = 502;
+    throw emptyErr;
+  }
+  const emptyIterator: AsyncIterator<any> = {
+    async next() {
+      return { value: undefined, done: true };
+    },
+  };
+  return {
+    iterator: emptyIterator,
+    initialChunks: [response],
+    model: modelName,
+  };
+}
+
 async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
   const modelName = String(attemptParams?.model || '');
   if (modelName.includes('flash-lite') && hasInlineDataInContents(attemptParams?.contents)) {
     // gemini-3.1-flash-lite stalls on generateContentStream with inlineData images,
     // whereas generateContent returns the full multimodal response in ~1.2s.
-    const nextConfig = { ...(attemptParams?.config || {}) };
-    delete nextConfig.thinkingConfig;
-    delete nextConfig.tools;
-    const response = await client.models.generateContent({
-      ...attemptParams,
-      config: nextConfig,
-    });
-    if (!chunkHasAnySignal(response)) {
-      const emptyErr: any = new Error('Model returned an empty response.');
-      emptyErr.status = 502;
-      throw emptyErr;
-    }
-    const emptyIterator: AsyncIterator<any> = {
-      async next() {
-        return { value: undefined, done: true };
-      },
-    };
-    return {
-      iterator: emptyIterator,
-      initialChunks: [response],
-      model: modelName,
-    };
+    return executeNonStreamAttempt(client, attemptParams);
   }
 
   const stream = await client.models.generateContentStream(attemptParams);
@@ -1108,8 +1259,9 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
   const initialChunks: any[] = [];
   let sawSignal = false;
 
-  // Peek up to 40 startup chunks so metadata-only / thought-signature-only frames never falsely fail
-  for (let peek = 0; peek < 40; peek++) {
+  // Peek until the first text or tool-call signal arrives (bounded by caller's withTimeout
+  // and a generous 500-frame ceiling so silent thought-signature frames never falsely abort).
+  for (let peek = 0; peek < 500; peek++) {
     const resChunk = await iterator.next();
     if (resChunk.done) {
       break;
@@ -1124,228 +1276,316 @@ async function executeStreamAttempt(client: GoogleGenAI, attemptParams: any) {
   }
 
   if (initialChunks.length === 0 || !sawSignal) {
-    // If stream ended with zero text and zero function calls, trigger clean retry/failover
-    const tail = initialChunks.length > 0 ? await iterator.next() : { done: true, value: undefined };
-    if (!tail.done && tail.value) {
-      initialChunks.push(tail.value);
-      if (chunkHasAnySignal(tail.value)) {
-        return { iterator, initialChunks, model: modelName };
-      }
-    }
-    if (!initialChunks.some(chunkHasAnySignal)) {
-      const emptyErr: any = new Error('Model returned an empty stream.');
-      emptyErr.status = 502;
-      throw emptyErr;
-    }
+    await iterator.return?.(undefined).catch(() => {});
+    const emptyErr: any = new Error('Model returned an empty stream.');
+    emptyErr.status = 502;
+    throw emptyErr;
   }
 
   return { iterator, initialChunks, model: modelName };
 }
 
-async function generateStreamWithFailover(params: any, routePlan: SilentRoutePlan) {
+async function raceFirstSuccess<T>(
+  tasks: Array<() => Promise<T>>,
+  onLoser?: (val: T) => void
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (tasks.length === 0) {
+      reject(new Error('No upstream candidates available.'));
+      return;
+    }
+    let settled = false;
+    let failedCount = 0;
+    let lastErr: any = null;
+
+    for (const task of tasks) {
+      Promise.resolve()
+        .then(() => task())
+        .then(
+          (val) => {
+            if (!settled) {
+              settled = true;
+              resolve(val);
+            } else {
+              try {
+                onLoser?.(val);
+              } catch {}
+            }
+          },
+          (err) => {
+            lastErr = err;
+            failedCount += 1;
+            if (!settled && failedCount === tasks.length) {
+              reject(lastErr);
+            }
+          }
+        );
+    }
+  });
+}
+
+async function generateStreamWithFailover(
+  params: any,
+  routePlan: SilentRoutePlan,
+  options?: { deadlineMs?: number }
+) {
   const configuredKeys = getConfiguredApiKeys();
-  if (configuredKeys.length === 0) {
+  const hasDeepSeekFallback = getConfiguredDeepSeekKeys().length > 0;
+  if (configuredKeys.length === 0 && !hasDeepSeekFallback) {
     throw new Error('AI backend service is not configured.');
+  }
+
+  const deadlineMs = options?.deadlineMs ?? Date.now() + 50_000;
+  const remainingMs = () => Math.max(0, deadlineMs - Date.now());
+  const clampTimeout = (desiredMs: number, floorMs = 3_500) => {
+    const avail = remainingMs() - 1_200;
+    if (avail <= floorMs) return Math.max(2_500, avail);
+    return Math.min(desiredMs, avail);
+  };
+  const closeLoserStream = (res: { iterator?: AsyncIterator<any> }) => {
+    void res?.iterator?.return?.(undefined).catch(() => {});
+  };
+
+  if (configuredKeys.length === 0 && hasDeepSeekFallback) {
+    return tryDeepSeekStreamFallback(params, { deadlineMs });
   }
 
   const attempts = buildFailoverAttempts(
     params,
     routePlan.tier,
     routePlan.includeThoughts,
-    routePlan.fallbackModels
+    routePlan.fallbackModels,
+    routePlan.routedPublicModel,
+    Boolean(routePlan.isCodingTask)
   );
 
   let lastError: any = null;
+  const dailyExhaustedModels = new Set<string>();
+  const isDailyQuotaErr = (e: any) =>
+    /PER\s*DAY|PERDAY|REQUESTS\s+PER\s+DAY|RETRY\s+IN\s+\d+H/i.test(String(e?.message || ''));
+  const canUseDeepSeek = hasDeepSeekFallback && !hasInlineDataInContents(params?.contents);
 
+  // WAVE 1: Single clean primary attempt (zero extra quota when healthy).
+  // Use crisp startup timeouts so a stalled/503 replica fails over in ~1-11s instead of hanging 28s.
   for (let pass = 0; pass < attempts.length; pass++) {
+    if (remainingMs() < 6_000) break;
     const attemptParams = attempts[pass];
     const hasNextModelPass = pass < attempts.length - 1;
     const { healthy, all } = getOrderedApiKeys(attemptParams.model);
+    const nextModel = hasNextModelPass ? attempts[pass + 1]?.model : null;
+    const nextHealthy = nextModel ? getOrderedApiKeys(nextModel).healthy : [];
 
-    // If all keys are already cooling down for the primary model and a fast fallback model exists, skip straight to fallback
-    if (hasNextModelPass && healthy.length === 0) {
+    if (hasNextModelPass && healthy.length === 0 && nextHealthy.length > 0) {
       continue;
     }
 
-    const passKeys = hasNextModelPass ? healthy : all;
+    const passKeys = healthy.length > 0 ? healthy : all;
+    const isXHighThinking =
+      attemptParams?.config?.thinkingConfig?.thinkingLevel === ThinkingLevel.XHIGH;
+    const wave1TimeoutMs = clampTimeout(
+      isXHighThinking
+        ? 15_000
+        : routePlan.tier === 'vision' || routePlan.tier === 'deep'
+          ? 14_000
+          : routePlan.tier === 'balanced'
+            ? 11_000
+            : 9_000,
+      4_500
+    );
 
     for (let i = 0; i < passKeys.length; i++) {
+      if (remainingMs() < 5_000) break;
       const apiKey = passKeys[i];
       const client = getGeminiClient(apiKey);
-      const hasFallbackRemaining = hasNextModelPass || i < passKeys.length - 1;
-      const isXHighThinking =
-        attemptParams?.config?.thinkingConfig?.thinkingLevel === ThinkingLevel.XHIGH;
-
-      // Keep primary startup timeouts crisp when a fast fallback model is queued so temporary 503 demand spikes never freeze the user
-      const firstChunkTimeoutMs = isXHighThinking
-        ? 15_000
-        : hasNextModelPass
-          ? routePlan.tier === 'vision'
-            ? 16_000
-            : routePlan.tier === 'deep'
-              ? 15_000
-              : routePlan.tier === 'balanced'
-                ? 11_000
-                : routePlan.tier === 'light'
-                  ? 8_000
-                  : 7_500
-          : hasFallbackRemaining
-            ? 18_000
-            : 28_000;
-
-      // On the final fallback pass, try up to 3 times; when a fast fallback model is queued, fail over on the first stall
-      const maxKeyTries = !hasNextModelPass ? 3 : 1;
-      for (let retry = 0; retry < maxKeyTries; retry++) {
-        const attemptStartedAt = Date.now();
-        try {
-          const result = await withTimeout(
-            executeStreamAttempt(client, attemptParams),
-            firstChunkTimeoutMs,
-            `Stream (${attemptParams.model})`
-          );
-          markKeySuccess(apiKey, attemptParams.model);
-          return result;
-        } catch (err: any) {
-          lastError = err;
-          const elapsedMs = Date.now() - attemptStartedAt;
-          const status = Number(err?.status || err?.code) || 500;
-          const upperMsg = String(err?.message || '').toUpperCase();
-          const isRateLimitErr = status === 429 || upperMsg.includes('RESOURCE_EXHAUSTED');
-          const isOverloadOrTimeout =
-            status === 503 ||
-            status === 504 ||
-            status === 502 ||
-            upperMsg.includes('UNAVAILABLE') ||
-            upperMsg.includes('OVERLOADED');
-          const isTransientErr = isOverloadOrTimeout || status === 500;
-
-          // Step down thinking level on 400 (unsupported level) OR on 503/504/502 when XHIGH/HIGH stalls under load
-          if (
-            attemptParams?.config?.thinkingConfig &&
-            (status === 400 ||
-              (isOverloadOrTimeout &&
-                (attemptParams.config.thinkingConfig.thinkingLevel === ThinkingLevel.XHIGH ||
-                  attemptParams.config.thinkingConfig.thinkingLevel === ThinkingLevel.HIGH)))
-          ) {
-            const currentLevel = attemptParams.config.thinkingConfig.thinkingLevel;
-            const fallbackLevels: ThinkingLevel[] =
-              currentLevel === ThinkingLevel.XHIGH
-                ? [ThinkingLevel.HIGH, ThinkingLevel.LOW]
-                : currentLevel === ThinkingLevel.HIGH
-                  ? status === 400
-                    ? [ThinkingLevel.MEDIUM, ThinkingLevel.LOW]
-                    : [ThinkingLevel.LOW]
-                  : [ThinkingLevel.LOW];
-            for (const stepLevel of fallbackLevels) {
-              if (stepLevel === currentLevel) continue;
-              try {
-                const steppedConfig = {
-                  ...attemptParams.config,
-                  thinkingConfig: {
-                    thinkingLevel: stepLevel,
-                    includeThoughts:
-                      stepLevel !== ThinkingLevel.LOW &&
-                      Boolean(attemptParams.config.thinkingConfig.includeThoughts),
-                  },
-                };
-                const steppedResult = await withTimeout(
-                  executeStreamAttempt(client, { ...attemptParams, config: steppedConfig }),
-                  stepLevel === ThinkingLevel.HIGH ? 12_000 : 8_000,
-                  `Stream stepdown (${attemptParams.model}:${stepLevel})`
-                );
-                markKeySuccess(apiKey, attemptParams.model);
-                return steppedResult;
-              } catch (steppedErr: any) {
-                lastError = steppedErr;
-              }
-            }
-          }
-
-          // If an upstream model rejects tool declarations with 400, gracefully retry without tools
-          if (status === 400 && attemptParams?.config?.tools) {
-            try {
-              const strippedConfig = { ...attemptParams.config };
-              delete strippedConfig.tools;
-              const strippedResult = await withTimeout(
-                executeStreamAttempt(client, { ...attemptParams, config: strippedConfig }),
-                firstChunkTimeoutMs,
-                `Stream no-tools (${attemptParams.model})`
-              );
-              markKeySuccess(apiKey, attemptParams.model);
-              return strippedResult;
-            } catch (strippedErr: any) {
-              lastError = strippedErr;
-            }
-          }
-
-          if (retry + 1 < maxKeyTries) {
-            // On primary model when a fast fallback model exists, only quick-retry fast transient errors (< 7s)
-            if (isTransientErr && (!hasNextModelPass || (status !== 504 && elapsedMs < 7_000))) {
-              const backoffMs = (retry + 1) * 550 + Math.floor(Math.random() * 300);
-              await new Promise((r) => setTimeout(r, backoffMs));
-              continue;
-            }
-            if (isRateLimitErr && !hasNextModelPass) {
-              const defaultBackoff = (retry + 1) * 1400 + Math.floor(Math.random() * 500);
-              const backoffMs = parseRetryAfterMs(err, defaultBackoff);
-              await new Promise((r) => setTimeout(r, backoffMs));
-              continue;
-            }
-          }
-          markKeyFailure(apiKey, attemptParams.model, err);
-          console.log(
-            `[Longclaw] Key slot #${i + 1} (${attemptParams.model}) returned ${err?.status || err?.code || 'ERR'}, trying next fallback...`
-          );
-          break;
+      try {
+        const result = await withTimeout(
+          executeStreamAttempt(client, attemptParams),
+          wave1TimeoutMs,
+          `Stream (${attemptParams.model})`
+        );
+        markKeySuccess(apiKey, attemptParams.model);
+        return result;
+      } catch (err: any) {
+        lastError = err;
+        const status = Number(err?.status || err?.code) || 500;
+        if (isDailyQuotaErr(err)) {
+          dailyExhaustedModels.add(String(attemptParams.model || ''));
         }
-      }
 
-      if (hasNextModelPass && Number(lastError?.status) === 504) {
+        // Only handle 400 schema/thinking/tools incompatibility inline
+        if (status === 400 && remainingMs() > 10_000) {
+          const strippedConfig: any = { ...(attemptParams.config || {}) };
+          delete strippedConfig.tools;
+          if (String(attemptParams.model || '').includes('flash-lite')) {
+            delete strippedConfig.thinkingConfig;
+          } else if (strippedConfig.thinkingConfig) {
+            strippedConfig.thinkingConfig = {
+              thinkingLevel: ThinkingLevel.LOW,
+              includeThoughts: false,
+            };
+          }
+          try {
+            const cleaned = await withTimeout(
+              executeStreamAttempt(client, { ...attemptParams, config: strippedConfig }),
+              clampTimeout(9_000, 4_000),
+              `Stream cleaned (${attemptParams.model})`
+            );
+            markKeySuccess(apiKey, attemptParams.model);
+            return cleaned;
+          } catch (cleanedErr: any) {
+            lastError = cleanedErr;
+          }
+        }
+
+        markKeyFailure(apiKey, attemptParams.model, err);
+        console.log(
+          `[Longclaw] Key slot #${i + 1} (${attemptParams.model}) returned ${err?.status || err?.code || 'ERR'}, switching to fast failover...`
+        );
+        // After the first primary failure on pass 0, jump straight into hedged Wave 2+ instead of waiting sequentially!
         break;
       }
     }
 
-    if (lastError && !isRetryableUpstreamError(lastError)) {
-      break;
-    }
+    // Break out of sequential Wave 1 immediately once we've tried the first available healthy model
+    break;
   }
 
-  // Final cross-model recovery: if all passes failed on 429/503/504, make one clean fast-lite attempt without tools/thinking
-  const lastStatus = Number(lastError?.status || lastError?.code) || 500;
-  const lastUpper = String(lastError?.message || '').toUpperCase();
-  if (
-    lastStatus === 429 ||
-    lastStatus === 502 ||
-    lastStatus === 503 ||
-    lastStatus === 504 ||
-    lastUpper.includes('RESOURCE_EXHAUSTED') ||
-    lastUpper.includes('UNAVAILABLE') ||
-    lastUpper.includes('OVERLOADED')
-  ) {
-    const recoveryKey = getConfiguredApiKeys()[0];
-    if (recoveryKey) {
-      await new Promise((r) =>
-        setTimeout(r, lastStatus === 429 ? parseRetryAfterMs(lastError, 1_800) : 900)
+  const primaryStatus = Number(lastError?.status || lastError?.code) || 500;
+  const isHardAuthFailure = primaryStatus === 401 || primaryStatus === 403;
+
+  // WAVE 2..11: Fast hedged parallel failover waves inside the single request!
+  // During Google 503 high-demand storms, racing available replicas (stream + non-stream + DeepSeek if configured)
+  // turns a ~70% per-call 503 flake rate into a >98% single-attempt reply with zero client retries.
+  const buildStrippedParams = (targetModel: string) => {
+    const strippedConfig: any = { ...(params?.config || {}) };
+    delete strippedConfig.tools;
+    if (targetModel.includes('flash-lite')) {
+      delete strippedConfig.thinkingConfig;
+    } else {
+      strippedConfig.thinkingConfig = {
+        thinkingLevel: ThinkingLevel.LOW,
+        includeThoughts: false,
+      };
+    }
+    return {
+      ...params,
+      model: targetModel,
+      config: strippedConfig,
+    };
+  };
+
+  const getCandidateModels = (): string[] => {
+    const ordered = [
+      ...FALLBACK_MODEL_CHAIN.filter((m) => m !== String(params?.model || '')),
+      String(params?.model || DEFAULT_BACKEND_MODEL),
+    ];
+    const unique = Array.from(new Set(ordered)).filter(
+      (m) => FALLBACK_MODEL_CHAIN.includes(m) && !dailyExhaustedModels.has(m)
+    );
+    const healthyModels = unique.filter((m) => getOrderedApiKeys(m).healthy.length > 0);
+    return healthyModels.length > 0 ? healthyModels : unique;
+  };
+
+  // Budget-driven hedged failover loop: when fast 503s return in ~0.5-2s, keep retrying across
+  // healthy replicas (up to 10 waves within the 52s server budget) instead of quitting at 15s
+  // and forcing the browser to show "Retrying (2/3)... (3/3)...".
+  const MAX_HEDGE_WAVES = 10;
+  for (let waveNum = 2; waveNum <= MAX_HEDGE_WAVES + 1; waveNum++) {
+    if (remainingMs() < 4_500) break;
+
+    const lastWaveStatus = Number(lastError?.status || lastError?.code) || 500;
+    const baseBackoffMs =
+      lastWaveStatus === 429
+        ? 2_800
+        : waveNum === 2
+          ? 250
+          : waveNum === 3
+            ? 550
+            : waveNum <= 5
+              ? 900
+              : 1_300;
+    if (remainingMs() > baseBackoffMs + 5_000) {
+      await new Promise((r) => setTimeout(r, baseBackoffMs + Math.floor(Math.random() * 250)));
+    }
+    if (remainingMs() < 4_000) break;
+
+    const waveTimeout = clampTimeout(waveNum <= 3 ? 10_000 : 12_000, 3_500);
+    const includeStream = waveNum === 2 || waveNum % 2 === 0;
+    const includeNonStream = true;
+    const includeDeepSeek = canUseDeepSeek && (waveNum === 2 || waveNum % 2 === 1);
+    const tasks: Array<() => Promise<{ iterator: AsyncIterator<any>; initialChunks: any[]; model: string }>> = [];
+
+    // If DeepSeek is configured, include it in early/alternating waves for instant ~1-2s recovery
+    if (includeDeepSeek) {
+      tasks.push(() =>
+        tryDeepSeekStreamFallback(params, {
+          deadlineMs: Math.min(deadlineMs, Date.now() + waveTimeout),
+        })
       );
-      try {
-        const client = getGeminiClient(recoveryKey);
-        const strippedConfig = { ...(params?.config || {}) };
-        delete strippedConfig.thinkingConfig;
-        delete strippedConfig.tools;
-        const recovered = await withTimeout(
-          executeStreamAttempt(client, {
-            ...params,
-            model: FAST_LITE_MODEL,
-            config: strippedConfig,
-          }),
-          24_000,
-          `Stream final recovery (${FAST_LITE_MODEL})`
-        );
-        markKeySuccess(recoveryKey, FAST_LITE_MODEL);
-        return recovered;
-      } catch (recoveryErr: any) {
-        lastError = recoveryErr;
+    }
+
+    if (!isHardAuthFailure) {
+      const models = getCandidateModels();
+      for (const targetModel of models) {
+        const { all: modelKeys } = getOrderedApiKeys(targetModel);
+        const apiKey = modelKeys[0];
+        if (!apiKey) continue;
+        const client = getGeminiClient(apiKey);
+        const cleanAttempt = buildStrippedParams(targetModel);
+
+        if (includeStream) {
+          const streamAttempt =
+            waveNum === 2 && params?.config?.tools
+              ? buildModelAttemptParams(params, targetModel, 'light', false)
+              : cleanAttempt;
+          tasks.push(async () => {
+            try {
+              const res = await withTimeout(
+                executeStreamAttempt(client, streamAttempt),
+                waveTimeout,
+                `wave${waveNum} stream (${targetModel})`
+              );
+              markKeySuccess(apiKey, targetModel);
+              return res;
+            } catch (e: any) {
+              if (isDailyQuotaErr(e)) {
+                dailyExhaustedModels.add(targetModel);
+              }
+              markKeyFailure(apiKey, targetModel, e);
+              throw e;
+            }
+          });
+        }
+
+        if (includeNonStream) {
+          tasks.push(async () => {
+            try {
+              const res = await withTimeout(
+                executeNonStreamAttempt(client, cleanAttempt),
+                waveTimeout,
+                `wave${waveNum} non-stream (${targetModel})`
+              );
+              markKeySuccess(apiKey, targetModel);
+              return res;
+            } catch (e: any) {
+              if (isDailyQuotaErr(e)) {
+                dailyExhaustedModels.add(targetModel);
+              }
+              markKeyFailure(apiKey, targetModel, e);
+              throw e;
+            }
+          });
+        }
       }
+    }
+
+    if (tasks.length === 0) break;
+
+    try {
+      const winner = await raceFirstSuccess(tasks, closeLoserStream);
+      return winner;
+    } catch (waveErr: any) {
+      lastError = waveErr;
     }
   }
 
@@ -1359,8 +1599,23 @@ async function generateContentWithFailover(
   usageEndpoint: RecentApiEvent['endpoint'] = 'chat'
 ) {
   const configuredKeys = getConfiguredApiKeys();
-  if (configuredKeys.length === 0) {
+  const hasDeepSeekFallback = getConfiguredDeepSeekKeys().length > 0;
+  if (configuredKeys.length === 0 && !hasDeepSeekFallback) {
     throw new Error('AI backend service is not configured.');
+  }
+
+  if (configuredKeys.length === 0 && hasDeepSeekFallback && !hasInlineDataInContents(params?.contents)) {
+    const startedAt = Date.now();
+    const response = await tryDeepSeekGenerateFallback(params, timeoutMs);
+    usageTracker.recordGeminiUsage({
+      endpoint: usageEndpoint,
+      modelId: 'deepseek-chat',
+      usageMetadata: (response as any)?.usageMetadata,
+      latencyMs: Date.now() - startedAt,
+      ok: true,
+      statusCode: 200,
+    });
+    return response;
   }
 
   const attempts = buildFailoverAttempts(params, 'instant', false, customFallbacks);
@@ -1443,6 +1698,25 @@ async function generateContentWithFailover(
     }
   }
 
+  if (hasDeepSeekFallback && !hasInlineDataInContents(params?.contents)) {
+    const startedAt = Date.now();
+    try {
+      const response = await tryDeepSeekGenerateFallback(params, timeoutMs);
+      usageTracker.recordGeminiUsage({
+        endpoint: usageEndpoint,
+        modelId: 'deepseek-chat',
+        usageMetadata: (response as any)?.usageMetadata,
+        latencyMs: Date.now() - startedAt,
+        ok: true,
+        statusCode: 200,
+      });
+      return response;
+    } catch (dsErr: any) {
+      console.log(`[Longclaw] DeepSeek generate fallback failed: ${sanitizeForLog(dsErr)}`);
+      if (!lastError) lastError = dsErr;
+    }
+  }
+
   throw lastError || new Error('AI backend request failed.');
 }
 
@@ -1451,8 +1725,97 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     appName: 'Longclaw',
-    version: '1.3.0',
+    version: '1.4.0',
     uptimeSeconds: Math.floor((Date.now() - serverStartedAt) / 1000),
+  });
+});
+
+// Server-side End of an Era gate synced live with Firestore /platform/config (fails closed while active)
+const FIREBASE_APPLET_CONFIG = (() => {
+  try {
+    const cfgPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '..',
+      'firebase-applet-config.json'
+    );
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return {
+      projectId: typeof parsed?.projectId === 'string' ? parsed.projectId : '',
+      databaseId:
+        typeof parsed?.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
+          ? parsed.firestoreDatabaseId.trim()
+          : '(default)',
+      apiKey: typeof parsed?.apiKey === 'string' ? parsed.apiKey : '',
+    };
+  } catch {
+    return { projectId: '', databaseId: '(default)', apiKey: '' };
+  }
+})();
+
+let endOfEraCache: { locked: boolean; expiresAt: number } = {
+  locked: true,
+  expiresAt: 0,
+};
+
+async function isEndOfEraLockedServer(): Promise<boolean> {
+  const now = Date.now();
+  if (now < endOfEraCache.expiresAt) {
+    return endOfEraCache.locked;
+  }
+  if (!FIREBASE_APPLET_CONFIG.projectId) {
+    return true;
+  }
+  try {
+    const url =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_APPLET_CONFIG.projectId)}` +
+      `/databases/${encodeURIComponent(FIREBASE_APPLET_CONFIG.databaseId)}/documents/platform/config` +
+      (FIREBASE_APPLET_CONFIG.apiKey
+        ? `?key=${encodeURIComponent(FIREBASE_APPLET_CONFIG.apiKey)}`
+        : '');
+    const resp = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    if (resp.status === 404) {
+      endOfEraCache = { locked: true, expiresAt: now + 5000 };
+      return true;
+    }
+    if (!resp.ok) {
+      return endOfEraCache.locked;
+    }
+    const json: any = await resp.json();
+    const field = json?.fields?.endOfEraEnabled;
+    // Matches DEFAULT_PLATFORM_CONFIG.endOfEraEnabled = true when omitted
+    const locked = field && typeof field.booleanValue === 'boolean' ? field.booleanValue : true;
+    endOfEraCache = { locked, expiresAt: now + 5000 };
+    return locked;
+  } catch {
+    return endOfEraCache.locked;
+  }
+}
+
+const END_OF_ERA_LOCKED_ENDPOINTS = [
+  '/api/chat',
+  '/api/name-chat',
+  '/api/generate-image',
+  '/api/workspace-command',
+  '/api/transcribe',
+  '/api/voice-chat',
+  '/api/tts',
+  '/api/os-agent',
+  '/api/deep-research',
+];
+
+app.use(END_OF_ERA_LOCKED_ENDPOINTS, async (req: Request, res: Response, next: NextFunction) => {
+  const locked = await isEndOfEraLockedServer();
+  if (!locked) {
+    next();
+    return;
+  }
+  const uiLang = resolveUiLang(req.body);
+  res.status(403).json({
+    code: 'END_OF_ERA_LOCKED',
+    error:
+      uiLang === 'tr'
+        ? 'Longclaw isim değişikliği sürecinde kapatıldı. Sohbet ve yeni kayıtlar devre dışıdır.'
+        : 'Longclaw is closed during our name transition. Conversations and sign-ups are disabled.',
   });
 });
 
@@ -1573,6 +1936,11 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     const docItems = Array.isArray(workspaceContext?.docs) ? workspaceContext.docs : [];
     const taskItems = Array.isArray(workspaceContext?.tasks) ? workspaceContext.tasks : [];
     const githubRepos = Array.isArray(workspaceContext?.github) ? workspaceContext.github : [];
+    const sheetItems = Array.isArray(workspaceContext?.sheets) ? workspaceContext.sheets : [];
+    const slideItems = Array.isArray(workspaceContext?.slides) ? workspaceContext.slides : [];
+    const contactItems = Array.isArray(workspaceContext?.contacts) ? workspaceContext.contacts : [];
+    const notionItems = Array.isArray(workspaceContext?.notion) ? workspaceContext.notion : [];
+    const linearItems = Array.isArray(workspaceContext?.linear) ? workspaceContext.linear : [];
 
     const hasGmailContext = Array.isArray(gmailContext) && gmailContext.length > 0;
     const hasAttachedImages = trimmedMessages.some(
@@ -1584,12 +1952,25 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       driveFiles.length > 0 ||
       docItems.length > 0 ||
       taskItems.length > 0 ||
-      githubRepos.length > 0;
+      githubRepos.length > 0 ||
+      sheetItems.length > 0 ||
+      slideItems.length > 0 ||
+      contactItems.length > 0 ||
+      notionItems.length > 0 ||
+      linearItems.length > 0;
     const resolvedInputModel = resolvePublicModel(model);
-    const isAutoSelected =
-      resolvedInputModel === 'longclaw-auto' || autoSwitchModel === true;
-    const basePublicModel =
-      resolvedInputModel === 'longclaw-auto' ? DEFAULT_PUBLIC_MODEL : resolvedInputModel;
+    // Enforce guest 1.0-only policy on the server:
+    // Any request marked isGuest: true OR lacking a valid Firebase Bearer token is strictly clamped
+    // to 1.0 models (longclaw-clawing-1-pro / longclaw-ultracode-1) and never auto-routed to 1.1+.
+    const isGuestRequest = req.body?.isGuest === true || !hasValidFirebaseBearerToken(req);
+    const isAutoSelected = isGuestRequest
+      ? false
+      : resolvedInputModel === 'longclaw-auto' || autoSwitchModel === true;
+    const basePublicModel = isGuestRequest
+      ? clampPublicModelForGuest(resolvedInputModel)
+      : resolvedInputModel === 'longclaw-auto'
+        ? DEFAULT_PUBLIC_MODEL
+        : resolvedInputModel;
     const routePlan = assessSilentRoutePlan({
       messages: trimmedMessages,
       depth,
@@ -1598,10 +1979,14 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       hasWorkspaceContext,
       autoSwitchModel: isAutoSelected,
     });
-    const effectivePublicModel = routePlan.routedPublicModel;
+    const effectivePublicModel = isGuestRequest
+      ? GUEST_ALLOWED_PUBLIC_MODELS.has(routePlan.routedPublicModel)
+        ? routePlan.routedPublicModel
+        : clampPublicModelForGuest(routePlan.routedPublicModel)
+      : routePlan.routedPublicModel;
     const selectedModel = routePlan.primaryModel;
 
-    if (getConfiguredApiKeys().length === 0) {
+    if (getConfiguredApiKeys().length === 0 && getConfiguredDeepSeekKeys().length === 0) {
       return res.status(503).json({
         error:
           uiLang === 'en'
@@ -1692,6 +2077,78 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       workspaceContextBlock += `\n\nGitHub repositories fetched with user permission:\n${formattedRepos}\n\nBase any repository answers strictly on this real GitHub data.`;
     }
 
+    if (sheetItems.length > 0) {
+      const formattedSheets = sheetItems
+        .slice(0, 8)
+        .map((s: any, idx: number) => {
+          const title = String(s?.name || s?.title || 'Spreadsheet').slice(0, 140);
+          const tab = s?.sheetName ? ` [Tab: ${String(s.sheetName).slice(0, 80)}]` : '';
+          const modified = s?.modifiedTime ? ` (${String(s.modifiedTime).slice(0, 40)})` : '';
+          const preview = s?.preview ? `\n   ${String(s.preview).slice(0, 1200)}` : '';
+          return `${idx + 1}. ${title}${tab}${modified}${preview}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nGoogle Sheets spreadsheets fetched with user permission:\n${formattedSheets}\n\nBase any spreadsheet answers strictly on this real Google Sheets data.`;
+    }
+
+    if (slideItems.length > 0) {
+      const formattedSlides = slideItems
+        .slice(0, 8)
+        .map((s: any, idx: number) => {
+          const title = String(s?.name || s?.title || 'Presentation').slice(0, 140);
+          const count = typeof s?.slideCount === 'number' ? ` (${s.slideCount} slides)` : '';
+          const excerpt = s?.outline ? `\n   ${String(s.outline).slice(0, 1400)}` : '';
+          return `${idx + 1}. ${title}${count}${excerpt}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nGoogle Slides presentations fetched with user permission:\n${formattedSlides}\n\nBase any presentation answers strictly on this real Google Slides data.`;
+    }
+
+    if (contactItems.length > 0) {
+      const formattedContacts = contactItems
+        .slice(0, 20)
+        .map((c: any, idx: number) => {
+          const name = String(c?.name || 'Contact').slice(0, 100);
+          const email = c?.email ? ` · ${String(c.email).slice(0, 120)}` : '';
+          const phone = c?.phone ? ` · ${String(c.phone).slice(0, 60)}` : '';
+          const org = c?.organization ? ` · ${String(c.organization).slice(0, 100)}` : '';
+          return `${idx + 1}. ${name}${email}${phone}${org}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nGoogle Contacts fetched with user permission:\n${formattedContacts}\n\nBase any contact answers strictly on this real Google Contacts data.`;
+    }
+
+    if (notionItems.length > 0) {
+      const formattedNotion = notionItems
+        .slice(0, 10)
+        .map((n: any, idx: number) => {
+          const title = String(n?.title || 'Untitled page').slice(0, 140);
+          const objType = n?.object === 'database' ? 'Database' : 'Page';
+          const url = n?.url ? `\n   URL: ${String(n.url).slice(0, 200)}` : '';
+          const excerpt = n?.excerpt ? `\n   ${String(n.excerpt).slice(0, 1200)}` : '';
+          return `${idx + 1}. [${objType}] ${title}${url}${excerpt}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nNotion workspace pages fetched with user permission:\n${formattedNotion}\n\nBase any Notion answers strictly on this real Notion workspace data.`;
+    }
+
+    if (linearItems.length > 0) {
+      const formattedLinear = linearItems
+        .slice(0, 16)
+        .map((i: any, idx: number) => {
+          const ident = String(i?.identifier || '').slice(0, 24);
+          const title = String(i?.title || 'Issue').slice(0, 160);
+          const state = i?.stateName ? ` [${String(i.stateName).slice(0, 40)}]` : '';
+          const team = i?.teamKey ? ` · ${String(i.teamKey).slice(0, 20)}` : '';
+          const assignee = i?.assigneeName ? ` · @${String(i.assigneeName).slice(0, 60)}` : '';
+          const desc = i?.description ? `\n   ${String(i.description).slice(0, 320)}` : '';
+          const url = i?.url ? `\n   URL: ${String(i.url).slice(0, 200)}` : '';
+          return `${idx + 1}. ${ident ? `${ident}: ` : ''}${title}${state}${team}${assignee}${desc}${url}`;
+        })
+        .join('\n');
+      workspaceContextBlock += `\n\nLinear issues fetched with user permission:\n${formattedLinear}\n\nBase any Linear project or issue answers strictly on this real Linear data.`;
+    }
+
     const safeDepthForPrompt =
       depth === 'vision' && !isUltraCodePublicModel(effectivePublicModel) ? 'deep' : depth;
 
@@ -1701,6 +2158,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       depth: safeDepthForPrompt,
       mode,
       tier: routePlan.tier,
+      isCodingTask: Boolean(routePlan.isCodingTask),
       nowIso,
       timeZone,
       gmailConnected: Boolean(gmailConnected),
@@ -1792,7 +2250,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       selectedModel,
       routePlan.tier,
       routePlan.includeThoughts,
-      effectivePublicModel
+      effectivePublicModel,
+      Boolean(routePlan.isCodingTask)
     );
 
     const enableAutoWebSearch = routePlan.needsWebSearch;
@@ -1841,17 +2300,28 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       }) + '\n'
     );
 
-    // Lightweight keep-alive heartbeat prevents idle proxy drops during long deep-thinking, failover, or search intervals
+    // Overall request deadline keeps execution strictly inside Vercel's 60s serverless cap in both dev and prod
+    const requestDeadlineMs = Date.now() + 52_000;
+    const getChunkWaitMs = (desiredMs: number) => {
+      const rem = requestDeadlineMs - Date.now() - 1_500;
+      if (rem <= 5_000) return Math.max(3_000, rem);
+      return Math.min(desiredMs, rem);
+    };
+
+    // Lightweight keep-alive heartbeat every 5s prevents idle proxy/CDN drops during thinking, failover, or web search
     const heartbeatTimer = setInterval(() => {
       if (!clientClosed && !res.writableEnded) {
         try {
           res.write(JSON.stringify({ t: 'hb' }) + '\n');
         } catch {}
       }
-    }, 8_000);
+    }, 5_000);
 
     let emittedAnyAnswerText = false;
     let emittedAnswerText = '';
+    let lastFinishReason = '';
+    let firstThoughtAtMs: number | null = null;
+    let turn1ThoughtChars = 0;
     let activeTurnUsage: UsageMetadataLike | null = null;
     const pendingSearchCalls: Array<{
       id?: string;
@@ -1860,12 +2330,21 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       topic?: 'general' | 'news' | 'weather' | 'finance';
     }> = [];
 
+    const hasUnclosedCodeFence = (markdown: string): boolean => {
+      if (!markdown.includes('```')) return false;
+      const fences = markdown.match(/```/g);
+      return Boolean(fences && fences.length % 2 === 1);
+    };
+
     const writeChunk = (chunk: any, captureToolCalls: boolean) => {
       if (chunk?.usageMetadata) {
         activeTurnUsage = chunk.usageMetadata;
       }
       if (clientClosed || res.writableEnded) return;
       const candidate = chunk?.candidates?.[0];
+      if (typeof candidate?.finishReason === 'string' && candidate.finishReason) {
+        lastFinishReason = candidate.finishReason;
+      }
       const parts = candidate?.content?.parts || [];
       let emittedFromParts = false;
 
@@ -1891,6 +2370,10 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         }
         if (!part?.text) continue;
         if ((part as any).thought) {
+          if (firstThoughtAtMs === null) {
+            firstThoughtAtMs = Date.now();
+          }
+          turn1ThoughtChars += String(part.text).length;
           res.write(JSON.stringify({ t: 'th', x: part.text }) + '\n');
         } else {
           emittedFromParts = true;
@@ -1931,22 +2414,31 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         },
       ];
       try {
+        // Continue on gemini-4-hydrogen (LOW thinking) so long code blocks preserve full engineering quality
         const contPlan: SilentRoutePlan = {
-          tier: 'instant',
-          primaryModel: FAST_LITE_MODEL,
-          fallbackModels: [FALLBACK_UNPAID_MODEL],
+          tier: 'light',
+          primaryModel: FALLBACK_UNPAID_MODEL,
+          fallbackModels: [FAST_LITE_MODEL],
           includeThoughts: false,
           routedPublicModel: effectivePublicModel,
           autoSwitched: routePlan.autoSwitched,
           needsWebSearch: false,
+          isCodingTask: Boolean(routePlan.isCodingTask),
         };
         const contStream = await generateStreamWithFailover(
           {
-            model: FAST_LITE_MODEL,
+            model: FALLBACK_UNPAID_MODEL,
             contents: continuationContents,
-            config: { systemInstruction: sysInstruction },
+            config: {
+              systemInstruction: sysInstruction,
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.LOW,
+                includeThoughts: false,
+              },
+            },
           },
-          contPlan
+          contPlan,
+          { deadlineMs: requestDeadlineMs }
         );
         activeIterator = contStream.iterator;
         for (const cChunk of contStream.initialChunks) {
@@ -1956,7 +2448,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         while (!clientClosed && !res.writableEnded) {
           const cNext = await withTimeout(
             contStream.iterator.next(),
-            30_000,
+            getChunkWaitMs(25_000),
             `Stream continuation (${contStream.model})`
           );
           if (cNext.done || clientClosed || res.writableEnded) break;
@@ -1979,27 +2471,49 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           contents,
           config,
         },
-        routePlan
+        routePlan,
+        { deadlineMs: requestDeadlineMs }
       );
       activeIterator = iterator;
+
+      const THOUGHT_STALL_MS =
+        routePlan.tier === 'vision' ? 26_000 : routePlan.isCodingTask ? 20_000 : 16_000;
+      const THOUGHT_STALL_CHARS =
+        routePlan.tier === 'vision' ? 12_500 : routePlan.isCodingTask ? 9_000 : 7_500;
+      const checkThoughtStall = () => {
+        if (emittedAnyAnswerText || pendingSearchCalls.length > 0) return;
+        const thinkingElapsed = firstThoughtAtMs !== null ? Date.now() - firstThoughtAtMs : 0;
+        const totalWaitBeforeFirstAnswer = Date.now() - turn1StartedAt;
+        if (
+          thinkingElapsed > THOUGHT_STALL_MS ||
+          turn1ThoughtChars > THOUGHT_STALL_CHARS ||
+          totalWaitBeforeFirstAnswer > THOUGHT_STALL_MS + 4_000
+        ) {
+          void iterator.return?.(undefined).catch(() => {});
+          throw new Error('Thought-stall watchdog triggered calm recovery');
+        }
+      };
 
       let turn1MidStreamError: any = null;
       try {
         for (const initialChunk of initialChunks) {
           if (clientClosed || res.writableEnded) break;
           writeChunk(initialChunk, true);
+          checkThoughtStall();
         }
 
         while (!clientClosed && !res.writableEnded) {
+          const chunkBudgetMs = emittedAnyAnswerText ? 34_000 : 18_000;
           const next = await withTimeout(
             iterator.next(),
-            45_000,
+            getChunkWaitMs(chunkBudgetMs),
             `Stream chunk (${turn1ResolvedModel})`
           );
           if (next.done || clientClosed || res.writableEnded) {
             break;
           }
           if (next.value) writeChunk(next.value, true);
+          checkThoughtStall();
         }
       } catch (streamErr: any) {
         turn1MidStreamError = streamErr;
@@ -2007,7 +2521,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           `[Longclaw] Turn 1 stream interrupted on ${turn1ResolvedModel} (emitted=${emittedAnswerText.length}): ${sanitizeForLog(streamErr)}`
         );
         const primaryKey = getConfiguredApiKeys()[0];
-        if (primaryKey) {
+        const isWatchdogRecovery = /Thought-stall watchdog/i.test(String(streamErr?.message || ''));
+        if (primaryKey && !isWatchdogRecovery) {
           markKeyFailure(primaryKey, turn1ResolvedModel, streamErr);
         }
       }
@@ -2023,8 +2538,21 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       });
       activeTurnUsage = null;
 
-      // If Turn 1 dropped mid-stream AFTER already streaming answer text, seamlessly continue on fast model
-      if (turn1MidStreamError && emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+      // If Turn 1 dropped mid-stream OR truncated mid-code (MAX_TOKENS / unclosed code fence),
+      // seamlessly finish the remaining tail on gemini-4-hydrogen without discarding streamed output.
+      const needsTruncatedCodeContinuation =
+        !turn1MidStreamError &&
+        emittedAnyAnswerText &&
+        pendingSearchCalls.length === 0 &&
+        Date.now() < requestDeadlineMs - 8_000 &&
+        (lastFinishReason === 'MAX_TOKENS' || hasUnclosedCodeFence(emittedAnswerText));
+
+      if (
+        (turn1MidStreamError || needsTruncatedCodeContinuation) &&
+        emittedAnyAnswerText &&
+        !clientClosed &&
+        !res.writableEnded
+      ) {
         pendingSearchCalls.length = 0;
         await continueInterruptedStream(systemPrompt);
       }
@@ -2053,7 +2581,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
               contents,
               config: targetConfig,
             },
-            targetPlan
+            targetPlan,
+            { deadlineMs: requestDeadlineMs }
           );
 
           activeIterator = turnStream.iterator;
@@ -2068,7 +2597,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             while (!clientClosed && !res.writableEnded) {
               const nextN = await withTimeout(
                 turnStream.iterator.next(),
-                35_000,
+                getChunkWaitMs(30_000),
                 `Stream chunk grounded (${turnStream.model})`
               );
               if (nextN.done || clientClosed || res.writableEnded) {
@@ -2120,12 +2649,17 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           // Notify UI immediately so it shows live "Searching the web…" feedback for each round
           res.write(JSON.stringify({ t: 'ws', q: roundQueries }) + '\n');
 
+          const searchTimeoutMs = Math.min(5_500, Math.max(3_000, requestDeadlineMs - Date.now() - 12_000));
           const roundResponses: WebSearchResponse[] = await Promise.all(
             roundCalls.map((call) =>
-              executeLiveWebSearch(call.query, {
-                lang: uiLang,
-                topic: call.topic,
-              }).catch(() => ({ query: call.query, results: [] }))
+              withTimeout(
+                executeLiveWebSearch(call.query, {
+                  lang: uiLang,
+                  topic: call.topic,
+                }),
+                searchTimeoutMs,
+                `Web search (${call.query})`
+              ).catch(() => ({ query: call.query, results: [] }))
             )
           );
 
@@ -2164,7 +2698,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             })
             .join('\n\n');
 
-          const canFollowUp = round < MAX_SEARCH_ROUNDS;
+          // Only permit a 2nd search round if ample request budget remains (>28s left)
+          const canFollowUp = round < MAX_SEARCH_ROUNDS && requestDeadlineMs - Date.now() > 28_000;
           const groundingDirective = canFollowUp
             ? 'LIVE WEB SEARCH RESULTS (fetched right now — PRIMARY SOURCE OF TRUTH):\n' +
               'HARD ANTI-HALLUCINATION RULES:\n' +
@@ -2180,13 +2715,9 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
 
           lastGroundedInstruction = `${systemPrompt}\n\n${groundingDirective}\n\n${groundedBlock}`;
 
-          // Keep grounded synthesis fast & accurate: cap thinking at MEDIUM for 1.3 Ultra / UltraCode 1.1 and LOW for others
-          // so answers stream in ~2-4s without hanging or timing out after web search completes.
-          const groundedTier: EffortTier =
-            effectivePublicModel === 'longclaw-clawing-1.3-ultra' ||
-            effectivePublicModel === 'longclaw-ultracode-1.1'
-              ? 'balanced'
-              : 'light';
+          // Keep grounded synthesis fast & accurate: LOW thinking on hydrogen (or omitted on flash-lite)
+          // so web-grounded answers stream in ~2-4s without ever approaching Vercel's 60s timeout.
+          const groundedTier: EffortTier = 'light';
           const turn2Fallbacks = FALLBACK_MODEL_CHAIN.filter((m) => m !== turn1ResolvedModel);
           const turn2RoutePlan: SilentRoutePlan = {
             ...routePlan,
@@ -2195,13 +2726,9 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             fallbackModels: turn2Fallbacks,
             includeThoughts: false,
           };
-          const turn2ThinkingLevel =
-            turn1ResolvedModel.includes('flash-lite')
-              ? null
-              : effectivePublicModel === 'longclaw-clawing-1.3-ultra' ||
-                  effectivePublicModel === 'longclaw-ultracode-1.1'
-                ? ThinkingLevel.MEDIUM
-                : ThinkingLevel.LOW;
+          const turn2ThinkingLevel = turn1ResolvedModel.includes('flash-lite')
+            ? null
+            : ThinkingLevel.LOW;
           const turn2Config: any = {
             systemInstruction: lastGroundedInstruction,
             ...(canFollowUp
@@ -2238,14 +2765,21 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             autoSwitched: routePlan.autoSwitched,
             needsWebSearch: false,
           };
-          await runGroundedSynthesisTurn(
-            FAST_LITE_MODEL,
-            recoveryPlan,
-            {
-              systemInstruction: lastGroundedInstruction,
-            },
-            false
-          );
+          try {
+            await runGroundedSynthesisTurn(
+              FAST_LITE_MODEL,
+              recoveryPlan,
+              {
+                systemInstruction: lastGroundedInstruction,
+              },
+              false
+            );
+          } catch (groundedRecErr: any) {
+            console.log('[Longclaw] Grounded recovery failed:', sanitizeForLog(groundedRecErr));
+            if (!emittedAnyAnswerText) {
+              throw groundedRecErr;
+            }
+          }
         }
       } else if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
         // Turn 1 safety net: if a thinking model produced thoughts/metadata with 0 answer tokens OR dropped mid-thinking (e.g. 503),
@@ -2253,7 +2787,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         const recoveryStartedAt = Date.now();
         activeTurnUsage = null;
         const recoveryPrimary =
-          turn1MidStreamError && turn1ResolvedModel === FALLBACK_UNPAID_MODEL
+          turn1ResolvedModel === FALLBACK_UNPAID_MODEL
             ? FAST_LITE_MODEL
             : FALLBACK_UNPAID_MODEL;
         const recoverySecondary =
@@ -2278,49 +2812,57 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
               }
             : {}),
         };
-        const recoveryStream = await generateStreamWithFailover(
-          {
-            model: recoveryPrimary,
-            contents,
-            config: recoveryConfig,
-          },
-          recoveryPlan
-        );
-        activeIterator = recoveryStream.iterator;
-        let recoveryErr: any = null;
         try {
-          for (const rChunk of recoveryStream.initialChunks) {
-            if (clientClosed || res.writableEnded) break;
-            writeChunk(rChunk, false);
-          }
-          while (!clientClosed && !res.writableEnded) {
-            const rNext = await withTimeout(
-              recoveryStream.iterator.next(),
-              35_000,
-              `Stream recovery (${recoveryStream.model})`
-            );
-            if (rNext.done || clientClosed || res.writableEnded) break;
-            if (rNext.value) writeChunk(rNext.value, false);
-          }
-        } catch (rErr: any) {
-          recoveryErr = rErr;
-          console.log(
-            `[Longclaw] Recovery stream interrupted on ${recoveryStream.model}: ${sanitizeForLog(rErr)}`
+          const recoveryStream = await generateStreamWithFailover(
+            {
+              model: recoveryPrimary,
+              contents,
+              config: recoveryConfig,
+            },
+            recoveryPlan,
+            { deadlineMs: requestDeadlineMs }
           );
-          if (emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
-            await continueInterruptedStream(systemPrompt);
+          activeIterator = recoveryStream.iterator;
+          let recoveryErr: any = null;
+          try {
+            for (const rChunk of recoveryStream.initialChunks) {
+              if (clientClosed || res.writableEnded) break;
+              writeChunk(rChunk, false);
+            }
+            while (!clientClosed && !res.writableEnded) {
+              const rNext = await withTimeout(
+                recoveryStream.iterator.next(),
+                getChunkWaitMs(28_000),
+                `Stream recovery (${recoveryStream.model})`
+              );
+              if (rNext.done || clientClosed || res.writableEnded) break;
+              if (rNext.value) writeChunk(rNext.value, false);
+            }
+          } catch (rErr: any) {
+            recoveryErr = rErr;
+            console.log(
+              `[Longclaw] Recovery stream interrupted on ${recoveryStream.model}: ${sanitizeForLog(rErr)}`
+            );
+            if (emittedAnyAnswerText && !clientClosed && !res.writableEnded) {
+              await continueInterruptedStream(systemPrompt);
+            }
+          }
+          usageTracker.recordGeminiUsage({
+            endpoint: 'chat',
+            modelId: recoveryStream.model,
+            publicModel: effectivePublicModel,
+            usageMetadata: activeTurnUsage,
+            latencyMs: Date.now() - recoveryStartedAt,
+            ok: !recoveryErr,
+            statusCode: recoveryErr ? Number(recoveryErr?.status || 503) : 200,
+          });
+          activeTurnUsage = null;
+        } catch (recOuterErr: any) {
+          console.log('[Longclaw] Turn 1 recovery failed:', sanitizeForLog(recOuterErr));
+          if (!emittedAnyAnswerText) {
+            throw recOuterErr;
           }
         }
-        usageTracker.recordGeminiUsage({
-          endpoint: 'chat',
-          modelId: recoveryStream.model,
-          publicModel: effectivePublicModel,
-          usageMetadata: activeTurnUsage,
-          latencyMs: Date.now() - recoveryStartedAt,
-          ok: !recoveryErr,
-          statusCode: recoveryErr ? Number(recoveryErr?.status || 503) : 200,
-        });
-        activeTurnUsage = null;
       }
 
       if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
@@ -4435,6 +4977,1254 @@ app.get('/api/android/download-project', (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Longclaw] /api/android/download-project failed:', sanitizeForLog(err));
     return res.status(500).json({ error: 'Failed to package Android Studio project.' });
+  }
+});
+
+// Native PC Desktop (Windows / macOS / Linux) Info, Project ZIP & Windows Quick Setup Launcher
+app.get('/api/desktop/info', (_req: Request, res: Response) => {
+  try {
+    const summary = getDesktopProjectSummary(API_ROOT_DIR);
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.status(200).json(summary);
+  } catch (err) {
+    console.error('[Longclaw] /api/desktop/info failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Unable to inspect PC desktop project.' });
+  }
+});
+
+app.get('/api/desktop/download-project', (req: Request, res: Response) => {
+  try {
+    const host = req.get('host');
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const defaultOrigin = host ? `${proto}://${host}` : 'https://longclaw.vercel.app';
+    const appUrl = sanitizeAndroidAppUrl(
+      typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url : defaultOrigin
+    );
+    const zipBuffer = createDesktopProjectZip(API_ROOT_DIR, { appUrl });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="longclaw-pc-setup-1.3.0.zip"');
+    res.setHeader('Content-Length', String(zipBuffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(zipBuffer);
+  } catch (err) {
+    console.error('[Longclaw] /api/desktop/download-project failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Failed to package PC desktop project.' });
+  }
+});
+
+app.get('/api/desktop/download-exe', (req: Request, res: Response) => {
+  try {
+    const host = req.get('host');
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const defaultOrigin = host ? `${proto}://${host}` : 'https://longclaw.vercel.app';
+    const appUrl = sanitizeAndroidAppUrl(
+      typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url : defaultOrigin
+    );
+    const exeBuf = buildWindowsOneClickExe(API_ROOT_DIR, appUrl);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="Longclaw-Setup-1.3.0.exe"');
+    res.setHeader('Content-Length', String(exeBuf.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(exeBuf);
+  } catch (err) {
+    console.error('[Longclaw] /api/desktop/download-exe failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Failed to generate Windows .exe installer.' });
+  }
+});
+
+app.get('/api/desktop/download-launcher', (req: Request, res: Response) => {
+  try {
+    const host = req.get('host');
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const defaultOrigin = host ? `${proto}://${host}` : 'https://longclaw.vercel.app';
+    const appUrl = sanitizeAndroidAppUrl(
+      typeof req.query.url === 'string' && req.query.url.trim() ? req.query.url : defaultOrigin
+    );
+    const script = createWindowsQuickSetupScript(appUrl);
+    const buf = Buffer.from(script, 'utf8');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="Longclaw-PC-Setup.cmd"');
+    res.setHeader('Content-Length', String(buf.length));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(buf);
+  } catch (err) {
+    console.error('[Longclaw] /api/desktop/download-launcher failed:', sanitizeForLog(err));
+    return res.status(500).json({ error: 'Failed to generate Windows PC setup script.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Stateless Connector Proxies: Notion Workspace & Linear Issues
+// Tokens are passed per-request by the signed-in client and NEVER stored/logged.
+// ---------------------------------------------------------------------------
+
+const NOTION_API_BASE = 'https://api.notion.com/v1';
+const NOTION_VERSION = '2022-06-28';
+const NOTION_UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const LINEAR_GRAPHQL_URL = 'https://api.linear.app/graphql';
+
+function extractConnectorToken(req: Request): string {
+  const raw = String(req.headers['x-connector-token'] || '').trim();
+  if (!raw || raw.length > 512) return '';
+  return raw;
+}
+
+function extractNotionTitle(item: any): string {
+  if (Array.isArray(item?.title)) {
+    const dbTitle = item.title.map((t: any) => String(t?.plain_text || '')).join('').trim();
+    if (dbTitle) return dbTitle;
+  }
+  const props = item?.properties;
+  if (props && typeof props === 'object') {
+    for (const val of Object.values(props) as any[]) {
+      if (val?.type === 'title' && Array.isArray(val?.title)) {
+        const pageTitle = val.title.map((t: any) => String(t?.plain_text || '')).join('').trim();
+        if (pageTitle) return pageTitle;
+      }
+    }
+  }
+  return 'Untitled';
+}
+
+function extractNotionBlockText(block: any): string {
+  const type = String(block?.type || '');
+  const data = block?.[type];
+  if (!data) return '';
+  if (Array.isArray(data.rich_text)) {
+    const text = data.rich_text.map((r: any) => String(r?.plain_text || '')).join('').trim();
+    if (!text) return '';
+    if (type === 'to_do') return `${data.checked ? '[x]' : '[ ]'} ${text}`;
+    if (type === 'bulleted_list_item' || type === 'numbered_list_item') return `- ${text}`;
+    if (type.startsWith('heading_')) return `## ${text}`;
+    return text;
+  }
+  return '';
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 10_000
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post('/api/notion/verify', chatRateLimit, async (req: Request, res: Response) => {
+  const token = extractConnectorToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Notion integration token is required.' });
+  }
+  try {
+    const result = await fetchJsonWithTimeout(`${NOTION_API_BASE}/users/me`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Notion-Version': NOTION_VERSION,
+      },
+    });
+    if (!result.ok) {
+      return res.status(result.status === 401 ? 401 : 400).json({
+        error: result.data?.message || 'Notion rejected the integration token.',
+      });
+    }
+    const workspaceName =
+      String(result.data?.bot?.workspace_name || result.data?.name || 'Notion Workspace').slice(0, 120);
+    return res.json({
+      id: String(result.data?.id || ''),
+      name: String(result.data?.name || 'Notion Integration').slice(0, 120),
+      workspaceName,
+      avatarUrl: typeof result.data?.avatar_url === 'string' ? result.data.avatar_url : undefined,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Notion request timed out.' : 'Unable to reach Notion API.',
+    });
+  }
+});
+
+app.post('/api/notion/search', chatRateLimit, async (req: Request, res: Response) => {
+  const token = extractConnectorToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Notion integration token is required.' });
+  }
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 160) : '';
+  const pageSize = Math.min(20, Math.max(1, Number(req.body?.pageSize) || 12));
+  try {
+    const payload: Record<string, any> = {
+      page_size: pageSize,
+      sort: { direction: 'descending', timestamp: 'last_edited_time' },
+    };
+    if (query) payload.query = query;
+
+    const result = await fetchJsonWithTimeout(`${NOTION_API_BASE}/search`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Notion-Version': NOTION_VERSION,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!result.ok) {
+      return res.status(result.status === 401 ? 401 : 400).json({
+        error: result.data?.message || 'Could not search Notion workspace.',
+      });
+    }
+    const items = (Array.isArray(result.data?.results) ? result.data.results : []).map((item: any) => ({
+      id: String(item?.id || ''),
+      object: item?.object === 'database' ? 'database' : 'page',
+      title: extractNotionTitle(item),
+      url: typeof item?.url === 'string' ? item.url : '',
+      lastEditedTime: typeof item?.last_edited_time === 'string' ? item.last_edited_time : '',
+    }));
+    return res.json({ items });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Notion search timed out.' : 'Unable to search Notion.',
+    });
+  }
+});
+
+app.post('/api/notion/page', chatRateLimit, async (req: Request, res: Response) => {
+  const token = extractConnectorToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Notion integration token is required.' });
+  }
+  const rawPageId = typeof req.body?.pageId === 'string' ? req.body.pageId.trim() : '';
+  if (!NOTION_UUID_RE.test(rawPageId)) {
+    return res.status(400).json({ error: 'Invalid Notion page ID.' });
+  }
+  try {
+    const result = await fetchJsonWithTimeout(
+      `${NOTION_API_BASE}/blocks/${encodeURIComponent(rawPageId)}/children?page_size=40`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Notion-Version': NOTION_VERSION,
+        },
+      }
+    );
+    if (!result.ok) {
+      return res.status(result.status === 401 ? 401 : 400).json({
+        error: result.data?.message || 'Could not read Notion page content.',
+      });
+    }
+    const lines = (Array.isArray(result.data?.results) ? result.data.results : [])
+      .map(extractNotionBlockText)
+      .filter(Boolean);
+    return res.json({
+      pageId: rawPageId,
+      excerpt: lines.join('\n').slice(0, 3500),
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Notion page read timed out.' : 'Unable to read Notion page.',
+    });
+  }
+});
+
+async function runLinearGraphQL(
+  apiKey: string,
+  query: string,
+  variables?: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: any; errorMessage?: string }> {
+  const result = await fetchJsonWithTimeout(LINEAR_GRAPHQL_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(variables ? { query, variables } : { query }),
+  });
+  const gqlErrors = Array.isArray(result.data?.errors) ? result.data.errors : [];
+  if (!result.ok || gqlErrors.length > 0) {
+    return {
+      ok: false,
+      status: result.status === 401 ? 401 : 400,
+      data: result.data,
+      errorMessage: String(gqlErrors[0]?.message || result.data?.message || 'Linear API request failed.'),
+    };
+  }
+  return { ok: true, status: 200, data: result.data?.data };
+}
+
+app.post('/api/linear/verify', chatRateLimit, async (req: Request, res: Response) => {
+  const apiKey = extractConnectorToken(req);
+  if (!apiKey) {
+    return res.status(401).json({ error: 'Linear API key is required.' });
+  }
+  try {
+    const result = await runLinearGraphQL(
+      apiKey,
+      `query VerifyViewer {
+        viewer {
+          id
+          name
+          email
+          organization {
+            name
+            urlKey
+          }
+        }
+      }`
+    );
+    if (!result.ok || !result.data?.viewer) {
+      return res.status(result.status).json({
+        error: result.errorMessage || 'Linear rejected the API key.',
+      });
+    }
+    const viewer = result.data.viewer;
+    return res.json({
+      id: String(viewer.id || ''),
+      name: String(viewer.name || 'Linear User').slice(0, 120),
+      email: String(viewer.email || '').slice(0, 160),
+      organizationName: String(viewer.organization?.name || 'Linear Workspace').slice(0, 120),
+      organizationUrlKey: String(viewer.organization?.urlKey || '').slice(0, 80),
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Linear request timed out.' : 'Unable to reach Linear API.',
+    });
+  }
+});
+
+app.post('/api/linear/teams', chatRateLimit, async (req: Request, res: Response) => {
+  const apiKey = extractConnectorToken(req);
+  if (!apiKey) {
+    return res.status(401).json({ error: 'Linear API key is required.' });
+  }
+  try {
+    const result = await runLinearGraphQL(
+      apiKey,
+      `query ListTeams {
+        teams(first: 25) {
+          nodes {
+            id
+            name
+            key
+          }
+        }
+      }`
+    );
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.errorMessage || 'Could not load Linear teams.' });
+    }
+    const teams = (Array.isArray(result.data?.teams?.nodes) ? result.data.teams.nodes : []).map((t: any) => ({
+      id: String(t?.id || ''),
+      name: String(t?.name || ''),
+      key: String(t?.key || ''),
+    }));
+    return res.json({ teams });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Linear request timed out.' : 'Unable to reach Linear API.',
+    });
+  }
+});
+
+app.post('/api/linear/issues', chatRateLimit, async (req: Request, res: Response) => {
+  const apiKey = extractConnectorToken(req);
+  if (!apiKey) {
+    return res.status(401).json({ error: 'Linear API key is required.' });
+  }
+  const first = Math.min(25, Math.max(1, Number(req.body?.first) || 15));
+  const search = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 120) : '';
+  try {
+    const queryStr = search
+      ? `query SearchIssues($first: Int!, $filter: IssueFilter) {
+          issues(first: $first, filter: $filter, orderBy: updatedAt) {
+            nodes {
+              id
+              identifier
+              title
+              description
+              priority
+              url
+              updatedAt
+              state { name type }
+              team { id key name }
+              assignee { name }
+            }
+          }
+        }`
+      : `query RecentIssues($first: Int!) {
+          issues(first: $first, orderBy: updatedAt) {
+            nodes {
+              id
+              identifier
+              title
+              description
+              priority
+              url
+              updatedAt
+              state { name type }
+              team { id key name }
+              assignee { name }
+            }
+          }
+        }`;
+    const variables = search
+      ? { first, filter: { title: { containsIgnoreCase: search } } }
+      : { first };
+    const result = await runLinearGraphQL(apiKey, queryStr, variables);
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.errorMessage || 'Could not load Linear issues.' });
+    }
+    const issues = (Array.isArray(result.data?.issues?.nodes) ? result.data.issues.nodes : []).map((i: any) => ({
+      id: String(i?.id || ''),
+      identifier: String(i?.identifier || ''),
+      title: String(i?.title || ''),
+      description: typeof i?.description === 'string' ? i.description.slice(0, 600) : '',
+      priority: typeof i?.priority === 'number' ? i.priority : 0,
+      url: String(i?.url || ''),
+      updatedAt: String(i?.updatedAt || ''),
+      stateName: String(i?.state?.name || ''),
+      stateType: String(i?.state?.type || ''),
+      teamId: String(i?.team?.id || ''),
+      teamKey: String(i?.team?.key || ''),
+      teamName: String(i?.team?.name || ''),
+      assigneeName: String(i?.assignee?.name || ''),
+    }));
+    return res.json({ issues });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Linear request timed out.' : 'Unable to reach Linear API.',
+    });
+  }
+});
+
+app.post('/api/linear/create-issue', chatRateLimit, async (req: Request, res: Response) => {
+  const apiKey = extractConnectorToken(req);
+  if (!apiKey) {
+    return res.status(401).json({ error: 'Linear API key is required.' });
+  }
+  const teamId = typeof req.body?.teamId === 'string' ? req.body.teamId.trim() : '';
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 200) : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 4000) : '';
+  const rawPriority = Number(req.body?.priority);
+  const priority = Number.isInteger(rawPriority) && rawPriority >= 0 && rawPriority <= 4 ? rawPriority : undefined;
+  if (!teamId || !title) {
+    return res.status(400).json({ error: 'Both teamId and title are required to create a Linear issue.' });
+  }
+  try {
+    const input: Record<string, unknown> = { teamId, title };
+    if (description) input.description = description;
+    if (priority !== undefined) input.priority = priority;
+
+    const result = await runLinearGraphQL(
+      apiKey,
+      `mutation CreateLinearIssue($input: IssueCreateInput!) {
+        issueCreate(input: $input) {
+          success
+          issue {
+            id
+            identifier
+            title
+            url
+            state { name type }
+            team { id key name }
+          }
+        }
+      }`,
+      { input }
+    );
+    if (!result.ok || !result.data?.issueCreate?.success) {
+      return res.status(result.status).json({ error: result.errorMessage || 'Failed to create Linear issue.' });
+    }
+    const created = result.data.issueCreate.issue;
+    return res.status(201).json({
+      issue: {
+        id: String(created?.id || ''),
+        identifier: String(created?.identifier || ''),
+        title: String(created?.title || ''),
+        url: String(created?.url || ''),
+        stateName: String(created?.state?.name || ''),
+        stateType: String(created?.state?.type || ''),
+        teamId: String(created?.team?.id || ''),
+        teamKey: String(created?.team?.key || ''),
+        teamName: String(created?.team?.name || ''),
+      },
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      error: err?.name === 'AbortError' ? 'Linear request timed out.' : 'Unable to create Linear issue.',
+    });
+  }
+});
+
+// ============================================================================
+// Deep Research — Multi-Step Autonomous Web Research (Free-Tier Gemini + Live Web Search)
+// ============================================================================
+
+const DEEP_RESEARCH_SKIP_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'x.com',
+  'www.x.com',
+  'twitter.com',
+  'www.twitter.com',
+  'instagram.com',
+  'www.instagram.com',
+  'tiktok.com',
+  'www.tiktok.com',
+  'facebook.com',
+  'www.facebook.com',
+  'linkedin.com',
+  'www.linkedin.com',
+  'reddit.com',
+  'www.reddit.com',
+]);
+
+function isSafePublicHttpsUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '443') return null;
+
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || !host.includes('.')) return null;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.home.arpa') ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata'
+    ) {
+      return null;
+    }
+    // Reject IPv4 literals and IPv6 literals outright to prevent private/link-local/RFC1918 SSRF
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':') || host.startsWith('[')) {
+      return null;
+    }
+    if (DEEP_RESEARCH_SKIP_HOSTS.has(host)) return null;
+    if (/\.(pdf|zip|tar|gz|rar|7z|mp4|mp3|mov|avi|png|jpe?g|webp|gif|svg|exe|dmg|apk)$/i.test(parsed.pathname)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function decodeHtmlEntitiesForResearch(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
+    })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) && code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
+    });
+}
+
+function extractReadableTextFromHtml(html: string): string {
+  const articleMatch =
+    html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) ||
+    html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const candidate =
+    articleMatch && articleMatch[1] && articleMatch[1].length > 400 ? articleMatch[1] : html;
+
+  const stripped = candidate
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|canvas|iframe|nav|header|footer|aside|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote|br)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+
+  return decodeHtmlEntitiesForResearch(stripped)
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length >= 25)
+    .join('\n')
+    .trim();
+}
+
+async function fetchReadablePageExcerpt(rawUrl: string, timeoutMs = 4_500): Promise<string | null> {
+  const safeUrl = isSafePublicHttpsUrl(rawUrl);
+  if (!safeUrl) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    let targetUrl = safeUrl.toString();
+    let response = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; LongclawResearch/1.4; +https://longclaw.app)',
+        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.8',
+      },
+    });
+
+    // Allow at most 1 validated HTTPS redirect hop
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      if (!location) return null;
+      const redirected = isSafePublicHttpsUrl(new URL(location, targetUrl).toString());
+      if (!redirected) return null;
+      targetUrl = redirected.toString();
+      response = await fetch(targetUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; LongclawResearch/1.4; +https://longclaw.app)',
+          Accept: 'text/html,application/xhtml+xml,text/plain;q=0.8',
+        },
+      });
+    }
+
+    if (!response.ok) return null;
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (
+      !contentType.includes('text/html') &&
+      !contentType.includes('application/xhtml+xml') &&
+      !contentType.includes('text/plain')
+    ) {
+      return null;
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+
+    const MAX_BYTES = 64 * 1024;
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    while (totalBytes < MAX_BYTES) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = MAX_BYTES - totalBytes;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        break;
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+    try {
+      await reader.cancel();
+    } catch {}
+
+    const combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const rawText = new TextDecoder('utf-8', { fatal: false }).decode(combined);
+    const cleaned = contentType.includes('text/plain')
+      ? rawText.replace(/\s+/g, ' ').trim()
+      : extractReadableTextFromHtml(rawText);
+
+    if (cleaned.length < 180) return null;
+    return cleaned.slice(0, 1_800);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseResearchJson(raw: string): Record<string, any> | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      const parsed = JSON.parse(match[0]);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function normalizeResearchUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    const dropParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref', 'fbclid', 'gclid'];
+    for (const p of dropParams) u.searchParams.delete(p);
+    return `${u.origin}${u.pathname.replace(/\/+$/, '')}${u.search}`.toLowerCase();
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function getHostnameSafe(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+app.post('/api/deep-research', osAgentRateLimit, async (req: Request, res: Response) => {
+  const rawTopic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+  const lang: 'en' | 'tr' = req.body?.lang === 'tr' ? 'tr' : 'en';
+  const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+
+  if (!rawTopic || rawTopic.length < 2) {
+    return res.status(400).json({ error: 'Please provide a research topic or question.' });
+  }
+  const topic = rawTopic.slice(0, 2000);
+
+  if (getConfiguredApiKeys().length === 0 && getConfiguredDeepSeekKeys().length === 0) {
+    return res.status(503).json({ error: 'AI backend service is not configured.' });
+  }
+
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Connection', 'keep-alive');
+  if (typeof (res as any).flushHeaders === 'function') {
+    (res as any).flushHeaders();
+  }
+
+  let closed = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+    }
+  });
+
+  const sendEvent = (payload: Record<string, any>) => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(`${JSON.stringify(payload)}\n`);
+    } catch {
+      closed = true;
+    }
+  };
+
+  const heartbeat = setInterval(() => {
+    sendEvent({ t: 'hb' });
+  }, 10_000);
+
+  const startedAt = Date.now();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentYear = new Date().getFullYear();
+
+  const recentContext = rawHistory
+    .slice(-4)
+    .map((m: any) => {
+      const role = m?.role === 'assistant' ? 'Assistant' : 'User';
+      const content = typeof m?.content === 'string' ? m.content.trim().slice(0, 320) : '';
+      return content ? `${role}: ${content}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  interface ResearchSourceItem {
+    title: string;
+    url: string;
+    snippet: string;
+    source: string;
+    publishedAt?: string;
+    excerpt?: string;
+  }
+
+  const sourceMap = new Map<string, ResearchSourceItem>();
+  const liveNotes: string[] = [];
+  const allQueries: string[] = [];
+  const seenQueries = new Set<string>();
+
+  const recordQuery = (q: string): string | null => {
+    const cleaned = q.replace(/\s+/g, ' ').trim().slice(0, 180);
+    if (!cleaned || cleaned.length < 3) return null;
+    const key = cleaned.toLowerCase();
+    if (seenQueries.has(key)) return null;
+    seenQueries.add(key);
+    allQueries.push(cleaned);
+    return cleaned;
+  };
+
+  const ingestSearchResponse = (resp: Awaited<ReturnType<typeof executeLiveWebSearch>>) => {
+    if (resp.liveSummary && !liveNotes.includes(resp.liveSummary)) {
+      liveNotes.push(resp.liveSummary);
+    }
+    for (const item of resp.results || []) {
+      if (!item?.url || !/^https?:\/\//i.test(item.url)) continue;
+      const norm = normalizeResearchUrl(item.url);
+      if (!norm) continue;
+      const existing = sourceMap.get(norm);
+      if (!existing) {
+        sourceMap.set(norm, {
+          title: (item.title || getHostnameSafe(item.url) || 'Web Source').trim().slice(0, 180),
+          url: item.url.trim(),
+          snippet: (item.snippet || '').trim().slice(0, 420),
+          source: (item.source || getHostnameSafe(item.url)).trim().slice(0, 80),
+          ...(item.publishedAt ? { publishedAt: String(item.publishedAt).slice(0, 40) } : {}),
+        });
+      } else if ((item.snippet || '').length > existing.snippet.length) {
+        existing.snippet = item.snippet.trim().slice(0, 420);
+      }
+    }
+  };
+
+  const buildPublicSources = (limit = 16) => {
+    const list = Array.from(sourceMap.values());
+    // Put full-page-read sources first, then richer snippets
+    list.sort((a, b) => {
+      const aRead = a.excerpt ? 1 : 0;
+      const bRead = b.excerpt ? 1 : 0;
+      if (bRead !== aRead) return bRead - aRead;
+      return b.snippet.length - a.snippet.length;
+    });
+    return list.slice(0, limit);
+  };
+
+  try {
+    // ── STAGE 1: Research Planning ─────────────────────────────────────────
+    sendEvent({ t: 'dr_stage', stage: 'planning' });
+
+    const planPrompt = [
+      `Today's date: ${todayIso}.`,
+      `UI language preference: ${lang === 'tr' ? 'Turkish' : 'English'}.`,
+      recentContext ? `Recent chat context:\n${recentContext}\n` : '',
+      `Research topic from user:\n"""${topic}"""`,
+      '',
+      'Create a concise, high-signal multi-angle web research plan as strict JSON:',
+      '{',
+      '  "objective": "1 clear sentence describing the exact research goal in the SAME language as the user prompt",',
+      '  "angles": ["3 to 4 distinct sub-questions or analytical dimensions to cover, in the user language"],',
+      '  "queries": ["4 to 5 concrete, diverse web search queries (use concise keywords; include year ' + currentYear + ' when recency matters; prefer English queries for global tech/science topics or local language for regional topics)"]',
+      '}',
+      'Return ONLY valid JSON.',
+    ].join('\n');
+
+    let objective = topic.length > 140 ? `${topic.slice(0, 137)}...` : topic;
+    let angles: string[] = [];
+    let round1Queries: string[] = [];
+
+    try {
+      const planRes = await generateContentWithFailover(
+        {
+          model: DEFAULT_BACKEND_MODEL,
+          contents: planPrompt,
+          config: {
+            responseMimeType: 'application/json',
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+              includeThoughts: false,
+            },
+          },
+        },
+        14_000,
+        undefined,
+        'chat'
+      );
+      const parsed = parseResearchJson(planRes?.text || '');
+      if (parsed) {
+        if (typeof parsed.objective === 'string' && parsed.objective.trim().length > 5) {
+          objective = parsed.objective.trim().slice(0, 260);
+        }
+        if (Array.isArray(parsed.angles)) {
+          angles = parsed.angles
+            .filter((a: unknown): a is string => typeof a === 'string' && a.trim().length > 3)
+            .map((a) => a.trim().slice(0, 160))
+            .slice(0, 4);
+        }
+        if (Array.isArray(parsed.queries)) {
+          for (const q of parsed.queries) {
+            if (typeof q === 'string') {
+              const recorded = recordQuery(q);
+              if (recorded) round1Queries.push(recorded);
+            }
+            if (round1Queries.length >= 5) break;
+          }
+        }
+      }
+    } catch (planErr) {
+      console.warn('Deep Research planner fallback:', sanitizeForLog(planErr));
+    }
+
+    if (round1Queries.length === 0) {
+      const base = topic.replace(/[?!.]+$/, '').slice(0, 120);
+      for (const fallbackQ of [base, `${base} ${currentYear}`, `${base} analysis comparison`]) {
+        const rec = recordQuery(fallbackQ);
+        if (rec) round1Queries.push(rec);
+      }
+    }
+    if (angles.length === 0) {
+      angles =
+        lang === 'tr'
+          ? ['Temel bulgular ve güncel durum', 'Karşılaştırmalı analiz ve veriler', 'Riskler ve açık sorular']
+          : ['Core findings & current state', 'Comparative data & benchmarks', 'Trade-offs & open questions'];
+    }
+
+    if (closed) return;
+    sendEvent({
+      t: 'dr_stage',
+      stage: 'planning',
+      objective,
+      angles,
+      queries: round1Queries,
+    });
+
+    // ── STAGE 2: Parallel Web Search (Round 1) ─────────────────────────────
+    sendEvent({
+      t: 'dr_stage',
+      stage: 'searching',
+      objective,
+      angles,
+      queries: allQueries,
+    });
+
+    const round1Results = await Promise.all(
+      round1Queries.map((q) =>
+        withTimeout(executeLiveWebSearch(q, { lang }), 8_000, `DeepSearch R1`).catch(() => ({
+          query: q,
+          results: [],
+        }))
+      )
+    );
+    for (const r of round1Results) {
+      ingestSearchResponse(r as any);
+    }
+
+    if (closed) return;
+    const round1PublicSources = buildPublicSources(16);
+    sendEvent({
+      t: 'dr_sources',
+      sources: round1PublicSources.map((s) => ({ title: s.title, url: s.url })),
+      queries: allQueries,
+    });
+
+    // ── STAGE 3: Gap Analysis Follow-Up Search + Deep Page Reading ─────────
+    sendEvent({
+      t: 'dr_stage',
+      stage: 'reading',
+      objective,
+      angles,
+      queries: allQueries,
+      sourceCount: sourceMap.size,
+    });
+
+    // Select up to 4 diverse HTTPS URLs to read full readable excerpts
+    const urlsToRead: ResearchSourceItem[] = [];
+    const readHosts = new Set<string>();
+    for (const src of round1PublicSources) {
+      if (urlsToRead.length >= 4) break;
+      if (!isSafePublicHttpsUrl(src.url)) continue;
+      const host = getHostnameSafe(src.url);
+      if (host && readHosts.has(host)) continue;
+      if (host) readHosts.add(host);
+      urlsToRead.push(src);
+    }
+
+    const followUpQueries: string[] = [];
+    const snippetPreview = round1PublicSources
+      .slice(0, 10)
+      .map((s, idx) => `[${idx + 1}] ${s.title} (${s.source}): ${s.snippet.slice(0, 180)}`)
+      .join('\n');
+
+    const gapPrompt = [
+      `Today's date: ${todayIso}.`,
+      `Research topic: """${topic}"""`,
+      `Planned angles: ${angles.join(' | ')}`,
+      `Queries already run: ${allQueries.join(' | ')}`,
+      snippetPreview ? `Initial findings:\n${snippetPreview}` : 'Initial findings: sparse.',
+      '',
+      'Identify the biggest factual gaps (missing numbers, official primary sources, recent developments, or counterarguments) and return 2 to 3 targeted follow-up search queries as strict JSON:',
+      '{ "followUpQueries": ["query 1", "query 2"] }',
+      'Return ONLY valid JSON.',
+    ].join('\n');
+
+    const [pageReadOutcomes, gapPlanRes] = await Promise.all([
+      Promise.all(
+        urlsToRead.map(async (src) => {
+          const excerpt = await fetchReadablePageExcerpt(src.url, 4_500);
+          return { src, excerpt };
+        })
+      ),
+      generateContentWithFailover(
+        {
+          model: DEFAULT_BACKEND_MODEL,
+          contents: gapPrompt,
+          config: {
+            responseMimeType: 'application/json',
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+              includeThoughts: false,
+            },
+          },
+        },
+        10_000,
+        undefined,
+        'chat'
+      ).catch(() => null),
+    ]);
+
+    let pagesRead = 0;
+    for (const outcome of pageReadOutcomes) {
+      if (outcome.excerpt) {
+        outcome.src.excerpt = outcome.excerpt;
+        pagesRead += 1;
+      }
+    }
+
+    const parsedGap = parseResearchJson(gapPlanRes?.text || '');
+    if (parsedGap && Array.isArray(parsedGap.followUpQueries)) {
+      for (const fq of parsedGap.followUpQueries) {
+        if (typeof fq === 'string') {
+          const rec = recordQuery(fq);
+          if (rec) followUpQueries.push(rec);
+        }
+        if (followUpQueries.length >= 3) break;
+      }
+    }
+
+    if (followUpQueries.length > 0 && !closed) {
+      const round2Results = await Promise.all(
+        followUpQueries.map((q) =>
+          withTimeout(executeLiveWebSearch(q, { lang }), 7_500, `DeepSearch R2`).catch(() => ({
+            query: q,
+            results: [],
+          }))
+        )
+      );
+      for (const r of round2Results) {
+        ingestSearchResponse(r as any);
+      }
+    }
+
+    if (closed) return;
+    const finalSources = buildPublicSources(16);
+    sendEvent({
+      t: 'dr_sources',
+      sources: finalSources.map((s) => ({ title: s.title, url: s.url })),
+      queries: allQueries,
+    });
+    sendEvent({
+      t: 'dr_stage',
+      stage: 'reading',
+      objective,
+      angles,
+      queries: allQueries,
+      followUpQueries,
+      pagesRead,
+      sourceCount: finalSources.length,
+    });
+
+    // ── STAGE 4: Cited Synthesis Report Streaming ──────────────────────────
+    sendEvent({
+      t: 'dr_stage',
+      stage: 'writing',
+      objective,
+      angles,
+      queries: allQueries,
+      followUpQueries,
+      pagesRead,
+      sourceCount: finalSources.length,
+    });
+
+    const dossierLines: string[] = [
+      `TODAY'S DATE: ${todayIso}`,
+      `RESEARCH OBJECTIVE: ${objective}`,
+      `SUB-ANGLES TO COVER:\n${angles.map((a, i) => `${i + 1}. ${a}`).join('\n')}`,
+    ];
+    if (liveNotes.length > 0) {
+      dossierLines.push(`LIVE DATA NOTES:\n${liveNotes.slice(0, 4).join('\n')}`);
+    }
+    if (finalSources.length > 0) {
+      const formattedSources = finalSources
+        .map((s, idx) => {
+          const num = idx + 1;
+          const meta = [s.source, s.publishedAt].filter(Boolean).join(' · ');
+          const parts = [
+            `[${num}] ${s.title}${meta ? ` (${meta})` : ''}`,
+            `URL: ${s.url}`,
+            s.snippet ? `Snippet: ${s.snippet}` : '',
+            s.excerpt ? `Extracted Page Excerpt:\n${s.excerpt}` : '',
+          ].filter(Boolean);
+          return parts.join('\n');
+        })
+        .join('\n\n---\n\n');
+      dossierLines.push(`NUMBERED EVIDENCE SOURCES (${finalSources.length} total):\n\n${formattedSources}`);
+    } else {
+      dossierLines.push('NUMBERED EVIDENCE SOURCES: None returned by live web search. Be transparent about live search limitations while giving the clearest verified analysis possible.');
+    }
+
+    const reportSystemInstruction = [
+      'You are Longclaw Deep Research, an investigative research analyst producing publication-grade, rigorously cited research reports.',
+      'LANGUAGE: Write the ENTIRE report in the exact language of the user prompt (if Turkish, use crisp, natural Turkish headings and prose; if English, use crisp English).',
+      'STRUCTURE:',
+      '- Start with a clear `# Report Title` (concise, informative).',
+      '- Follow with `## Executive Summary` (or Turkish equivalent `## Yönetici Özeti`): 3–4 sharp, high-signal bullet takeaways with concrete findings.',
+      '- Organize the body into 3–5 clear `##` thematic sections covering every planned angle in depth. Use clean Markdown tables whenever comparing options, benchmarks, specs, pricing, or timelines.',
+      '- End with `## Caveats & Open Questions` (or `## Sınırlamalar ve Açık Sorular`): note conflicting sources, data gaps, or fast-moving uncertainties.',
+      'CITATIONS & GROUNDING (CRITICAL):',
+      '- Cite specific claims, numbers, dates, and attributes inline using clickable Markdown numbered links matching the Evidence Dossier, formatted strictly as `[[1]](EXACT_URL_FROM_DOSSIER)` — for example `[[2]](https://example.com/article)`.',
+      '- NEVER fabricate URLs, statistics, quotes, dates, or source numbers that are not in the dossier.',
+      '- If a planned angle has thin or conflicting evidence in the dossier, state that honestly instead of guessing.',
+      '- Do NOT add a redundant raw URL dump at the very bottom (sources are already displayed as interactive citations below the report).',
+      '- Keep prose crisp, analytical, and authoritative — zero filler intros like "Sure, here is your report."',
+    ].join('\n');
+
+    const writerPrompt = [
+      `USER RESEARCH PROMPT:\n"""${topic}"""`,
+      recentContext ? `\nCONVERSATION CONTEXT:\n${recentContext}` : '',
+      `\nEVIDENCE DOSSIER:\n${dossierLines.join('\n\n')}`,
+      '\nWrite the complete cited Deep Research report now.',
+    ].join('\n');
+
+    const reportParams = {
+      model: DEFAULT_BACKEND_MODEL,
+      contents: writerPrompt,
+      config: {
+        systemInstruction: reportSystemInstruction,
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.HIGH,
+          includeThoughts: false,
+        },
+      },
+    };
+
+    const { all: streamKeys } = getOrderedApiKeys(DEFAULT_BACKEND_MODEL);
+    let streamedChars = 0;
+    let streamSucceeded = false;
+    let lastStreamErr: any = null;
+
+    for (const apiKey of streamKeys) {
+      if (closed) break;
+      const attemptStart = Date.now();
+      try {
+        const client = getGeminiClient(apiKey);
+        const stream = await withTimeout(
+          client.models.generateContentStream(reportParams),
+          30_000,
+          'Deep Research Report Stream'
+        );
+        let usageMeta: any = undefined;
+        for await (const chunk of stream) {
+          if (closed) break;
+          if ((chunk as any)?.usageMetadata) {
+            usageMeta = (chunk as any).usageMetadata;
+          }
+          const delta = typeof (chunk as any)?.text === 'string' ? (chunk as any).text : '';
+          if (delta) {
+            streamedChars += delta.length;
+            sendEvent({ t: 'tx', x: delta });
+          }
+        }
+        markKeySuccess(apiKey, DEFAULT_BACKEND_MODEL);
+        usageTracker.recordGeminiUsage({
+          endpoint: 'chat',
+          modelId: DEFAULT_BACKEND_MODEL,
+          usageMetadata: usageMeta,
+          latencyMs: Date.now() - attemptStart,
+          ok: true,
+          statusCode: 200,
+        });
+        streamSucceeded = true;
+        break;
+      } catch (err: any) {
+        lastStreamErr = err;
+        markKeyFailure(apiKey, DEFAULT_BACKEND_MODEL, err);
+        usageTracker.recordGeminiUsage({
+          endpoint: 'chat',
+          modelId: DEFAULT_BACKEND_MODEL,
+          latencyMs: Date.now() - attemptStart,
+          ok: false,
+          statusCode: Number(err?.status || err?.code) || 500,
+        });
+        if (streamedChars > 0) {
+          // Already streamed partial output; don't duplicate from scratch
+          break;
+        }
+      }
+    }
+
+    if (!streamSucceeded && streamedChars === 0 && !closed) {
+      // Fallback to non-streaming failover helper (also supports DeepSeek fallback if configured)
+      try {
+        const fallbackRes = await generateContentWithFailover(
+          reportParams,
+          45_000,
+          undefined,
+          'chat'
+        );
+        const fallbackText = typeof fallbackRes?.text === 'string' ? fallbackRes.text : '';
+        if (fallbackText) {
+          streamedChars += fallbackText.length;
+          sendEvent({ t: 'tx', x: fallbackText });
+          streamSucceeded = true;
+        }
+      } catch (fallbackErr: any) {
+        lastStreamErr = fallbackErr;
+      }
+    }
+
+    if (!streamSucceeded && streamedChars === 0 && !closed) {
+      throw lastStreamErr || new Error('Deep Research synthesis failed.');
+    }
+
+    if (!closed) {
+      sendEvent({
+        t: 'dr_done',
+        objective,
+        angles,
+        queries: allQueries,
+        followUpQueries,
+        pagesRead,
+        sourceCount: finalSources.length,
+        durationMs: Date.now() - startedAt,
+      });
+    }
+  } catch (err: any) {
+    console.error('Deep Research error:', sanitizeForLog(err));
+    if (!closed) {
+      sendEvent({
+        t: 'err',
+        msg:
+          lang === 'tr'
+            ? 'Derin araştırma tamamlanamadı. Lütfen tekrar dene.'
+            : 'Deep Research could not complete right now. Please try again.',
+      });
+    }
+  } finally {
+    clearInterval(heartbeat);
+    if (!res.writableEnded) {
+      try {
+        res.end();
+      } catch {}
+    }
   }
 });
 

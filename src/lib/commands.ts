@@ -4,8 +4,10 @@ import { ConnectorId } from './workspace';
 
 export type SlashActionType =
   | 'new'
+  | 'deep_research'
   | 'connectors'
   | 'schedule'
+  | 'maps'
   | 'settings'
   | 'depth_fast'
   | 'depth_mid'
@@ -59,6 +61,21 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
   const isTr = lang === 'tr';
   return [
     {
+      id: 'builtin-deep-research',
+      name: isTr ? 'araştır' : 'research',
+      aliases: isTr
+        ? ['arastir', 'research', 'deepresearch', 'deep-research', 'derinarastirma']
+        : ['deepresearch', 'deep-research', 'araştır', 'arastir', 'derinarastirma'],
+      description: isTr
+        ? 'Çok adımlı canlı web taraması ve kaynak okumayla detaylı araştırma raporu üret'
+        : 'Run multi-step live web research with source reading and a cited report',
+      usage: isTr ? '/araştır <konu>' : '/research <topic>',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'deep_research',
+      expectsArgs: true,
+    },
+    {
       id: 'builtin-gmail',
       name: 'gmail',
       aliases: ['mail', 'eposta'],
@@ -111,6 +128,45 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
       expectsArgs: true,
     },
     {
+      id: 'builtin-sheets',
+      name: isTr ? 'tablolar' : 'sheets',
+      aliases: isTr ? ['sheets', 'etablo', 'spreadsheet'] : ['tablolar', 'etablo', 'spreadsheet'],
+      description: isTr
+        ? 'Google E-Tablolar bağlayıcısını aç, canlı tablolarını incele ve sohbete bağla'
+        : 'Open Google Sheets to inspect live spreadsheets and attach tables to chat',
+      usage: isTr ? '/tablolar [soru]' : '/sheets [question]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'sheets',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-slides',
+      name: isTr ? 'sunumlar' : 'slides',
+      aliases: isTr ? ['slides', 'slayt', 'presentation'] : ['sunumlar', 'slayt', 'deck'],
+      description: isTr
+        ? 'Google Slaytlar bağlayıcısını aç, sunum taslaklarını oku ve sohbete ekle'
+        : 'Open Google Slides to read deck outlines and attach presentations to chat',
+      usage: isTr ? '/sunumlar [soru]' : '/slides [question]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'slides',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-contacts',
+      name: isTr ? 'kişiler' : 'contacts',
+      aliases: isTr ? ['kisiler', 'contacts', 'rehber'] : ['kişiler', 'kisiler', 'rehber', 'people'],
+      description: isTr
+        ? 'Google Kişiler rehberini ara ve kişi bilgilerini sohbete ekle'
+        : 'Search Google Contacts and attach people details to chat',
+      usage: isTr ? '/kişiler [isim]' : '/contacts [name]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'contacts',
+      expectsArgs: false,
+    },
+    {
       id: 'builtin-gorev',
       name: isTr ? 'görev' : 'tasks',
       aliases: isTr ? ['gorev', 'tasks', 'task'] : ['görev', 'gorev', 'task'],
@@ -134,6 +190,47 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
       isCustom: false,
       kind: 'connector',
       connectorId: 'github',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-notion',
+      name: 'notion',
+      aliases: ['wiki', 'not'],
+      description: isTr
+        ? 'Notion çalışma alanını bağla, sayfaları ara ve içerikleri sohbete ekle'
+        : 'Connect Notion workspace to search pages and attach content to chat',
+      usage: isTr ? '/notion [arama]' : '/notion [search]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'notion',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-linear',
+      name: 'linear',
+      aliases: ['issues', 'sprint'],
+      description: isTr
+        ? 'Linear görevlerini görüntüle, yeni kayıt oluştur ve sohbete bağla'
+        : 'Browse Linear issues, create new issues, and attach context to chat',
+      usage: isTr ? '/linear [arama]' : '/linear [search]',
+      isCustom: false,
+      kind: 'connector',
+      connectorId: 'linear',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-maps',
+      name: isTr ? 'harita' : 'maps',
+      aliases: isTr
+        ? ['maps', 'map', 'haritalar', 'yoltarifi', 'directions']
+        : ['harita', 'haritalar', 'map', 'directions', 'yoltarifi'],
+      description: isTr
+        ? 'Google Haritalar ile canlı yer ara veya adım adım yol tarifi al'
+        : 'Search live places or get turn-by-turn directions on Google Maps',
+      usage: isTr ? '/harita [yer veya A -> B]' : '/maps [place or A -> B]',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'maps',
       expectsArgs: false,
     },
     {

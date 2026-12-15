@@ -1,5 +1,16 @@
-import React, { useState } from 'react';
-import { Check, Copy, Play, WrapText } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  Copy,
+  Download,
+  Maximize2,
+  Play,
+  WrapText,
+  X,
+} from 'lucide-react';
 import { copyTextReliable } from './clipboard';
 import {
   isPreviewableCode,
@@ -13,6 +24,7 @@ export interface MarkdownRenderOptions {
   copiedCodeLabel?: string;
   enablePreviewButtons?: boolean;
   isStreaming?: boolean;
+  lang?: 'en' | 'tr';
 }
 
 function StreamCursor() {
@@ -269,16 +281,500 @@ function renderInlineMarkdown(
   return nodes;
 }
 
+type TableAlign = 'left' | 'center' | 'right';
+
 function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
+  let trimmed = line.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1);
+
+  const cells: string[] = [];
+  let current = '';
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && i + 1 < trimmed.length && trimmed[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
 function isTableSeparatorLine(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
   const cells = splitTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
+}
+
+function parseTableAlignments(separatorLine: string, colCount: number): Array<TableAlign | null> {
+  const cells = splitTableRow(separatorLine);
+  const aligns: Array<TableAlign | null> = [];
+  for (let i = 0; i < colCount; i++) {
+    const c = (cells[i] || '').trim();
+    const left = c.startsWith(':');
+    const right = c.endsWith(':');
+    if (left && right) aligns.push('center');
+    else if (right) aligns.push('right');
+    else if (left) aligns.push('left');
+    else aligns.push(null);
+  }
+  return aligns;
+}
+
+function stripCellMarkdownToPlainText(raw: string): string {
+  return raw
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/~~([^~\n]+)~~/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/(^|[^\w*])\*([^*]+)\*(?!\w)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isNumericLikeCell(raw: string): boolean {
+  const clean = stripCellMarkdownToPlainText(raw);
+  if (!clean || clean === '-' || clean === '—' || clean === '–') return false;
+  // Matches integers, decimals (dot or comma), percentages (%25, 25%), currency ($12, ₺450), fractions (5/20), signed numbers
+  return /^[+\-−]?[%₺$€£]?\s*\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?\s*[%₺$€£]?$/.test(
+    clean
+  );
+}
+
+function parseSortableNumber(raw: string): number | null {
+  const clean = stripCellMarkdownToPlainText(raw);
+  if (!clean) return null;
+  // Fraction like "5/20"
+  const frac = clean.match(/^([+\-]?\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)$/);
+  if (frac) {
+    const num = parseFloat(frac[1].replace(',', '.'));
+    const den = parseFloat(frac[2].replace(',', '.'));
+    if (Number.isFinite(num) && Number.isFinite(den) && den !== 0) return num / den;
+  }
+  // Class interval like "10 - 19" or "10–20" -> sort by lower bound
+  const interval = clean.match(/^([+\-]?\d+(?:[.,]\d+)?)\s*[-–—]\s*\d+(?:[.,]\d+)?$/);
+  if (interval) {
+    const low = parseFloat(interval[1].replace(',', '.'));
+    if (Number.isFinite(low)) return low;
+  }
+  // Standard numeric/percentage/currency value
+  const stripped = clean.replace(/[%₺$€£\s]/g, '').replace(/−/g, '-');
+  if (!/^[+\-]?\d[\d.,]*$/.test(stripped)) return null;
+  // Distinguish Turkish/EU thousand-dot + decimal-comma vs US thousand-comma + decimal-dot
+  let normalized = stripped;
+  if (stripped.includes(',') && stripped.includes('.')) {
+    normalized =
+      stripped.lastIndexOf(',') > stripped.lastIndexOf('.')
+        ? stripped.replace(/\./g, '').replace(',', '.')
+        : stripped.replace(/,/g, '');
+  } else if (stripped.includes(',')) {
+    const parts = stripped.split(',');
+    normalized = parts.length === 2 && parts[1].length !== 3 ? stripped.replace(',', '.') : stripped.replace(/,/g, '');
+  }
+  const n = Number(normalized);
+  return Number.isFinite(n) ? n : null;
+}
+
+function isSummaryTableRow(row: string[]): boolean {
+  if (!row || row.length === 0) return false;
+  const first = stripCellMarkdownToPlainText(row[0] || '').toLocaleLowerCase('tr-TR');
+  return /^(toplam|genel toplam|ara toplam|total|grand total|subtotal|sum|∑|σ|ortalama|average|mean)\b/.test(
+    first
+  );
+}
+
+function renderTableCellContent(
+  raw: string,
+  keyPrefix: string,
+  animateTail = false
+): React.ReactNode {
+  if (!raw) return null;
+  const parts = raw.split(/<br\s*\/?>/i);
+  if (parts.length === 1) {
+    return renderInlineMarkdown(raw, keyPrefix, animateTail);
+  }
+  return parts.map((part, pIdx) => (
+    <React.Fragment key={`${keyPrefix}-br-${pIdx}`}>
+      {pIdx > 0 && <br />}
+      {renderInlineMarkdown(part.trim(), `${keyPrefix}-ln-${pIdx}`, animateTail && pIdx === parts.length - 1)}
+    </React.Fragment>
+  ));
+}
+
+function escapeCsvCell(value: string): string {
+  const safe = value.replace(/\r?\n/g, ' ');
+  if (/[",\n;]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+interface MarkdownTableProps {
+  headers: string[];
+  rows: string[][];
+  explicitAlignments: Array<TableAlign | null>;
+  tableKey: string;
+  isStreaming: boolean;
+  isTailTable: boolean;
+  isTr: boolean;
+}
+
+function MarkdownTable({
+  headers,
+  rows,
+  explicitAlignments,
+  tableKey,
+  isStreaming,
+  isTailTable,
+  isTr,
+}: MarkdownTableProps) {
+  const [sortState, setSortState] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
+  const [copiedMode, setCopiedMode] = useState<'tsv' | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expanded]);
+
+  const hasSummaryFooter = rows.length >= 2 && isSummaryTableRow(rows[rows.length - 1]);
+  const dataRows = useMemo(
+    () => (hasSummaryFooter ? rows.slice(0, -1) : rows),
+    [rows, hasSummaryFooter]
+  );
+  const footerRow = hasSummaryFooter ? rows[rows.length - 1] : null;
+
+  // Resolve per-column alignment: explicit GFM alignment wins, otherwise auto right-align numeric columns
+  const colAlignments = useMemo<TableAlign[]>(() => {
+    return headers.map((_, cIdx) => {
+      const explicit = explicitAlignments[cIdx];
+      if (explicit) return explicit;
+      if (dataRows.length === 0) return 'left';
+      let nonEmpty = 0;
+      let numeric = 0;
+      for (const r of dataRows) {
+        const cell = (r[cIdx] || '').trim();
+        if (!cell) continue;
+        nonEmpty += 1;
+        if (isNumericLikeCell(cell)) numeric += 1;
+      }
+      if (nonEmpty > 0 && numeric / nonEmpty >= 0.75) {
+        return 'right';
+      }
+      return 'left';
+    });
+  }, [headers, explicitAlignments, dataRows]);
+
+  const sortedDataRows = useMemo(() => {
+    if (!sortState || isStreaming) return dataRows;
+    const { col, dir } = sortState;
+    const mult = dir === 'asc' ? 1 : -1;
+    return [...dataRows].sort((a, b) => {
+      const aVal = a[col] || '';
+      const bVal = b[col] || '';
+      const aNum = parseSortableNumber(aVal);
+      const bNum = parseSortableNumber(bVal);
+      if (aNum !== null && bNum !== null) {
+        return (aNum - bNum) * mult;
+      }
+      const aText = stripCellMarkdownToPlainText(aVal);
+      const bText = stripCellMarkdownToPlainText(bVal);
+      return aText.localeCompare(bText, isTr ? 'tr-TR' : undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      }) * mult;
+    });
+  }, [dataRows, sortState, isStreaming, isTr]);
+
+  const displayRows = footerRow ? [...sortedDataRows, footerRow] : sortedDataRows;
+  const canSort = !isStreaming && dataRows.length > 1;
+
+  const handleToggleSort = (colIdx: number) => {
+    if (!canSort) return;
+    setSortState((prev) => {
+      if (!prev || prev.col !== colIdx) return { col: colIdx, dir: 'asc' };
+      if (prev.dir === 'asc') return { col: colIdx, dir: 'desc' };
+      return null;
+    });
+  };
+
+  const handleCopySpreadsheet = async () => {
+    const tsvLines = [
+      headers.map(stripCellMarkdownToPlainText).join('\t'),
+      ...displayRows.map((row) =>
+        headers.map((_, cIdx) => stripCellMarkdownToPlainText(row[cIdx] || '')).join('\t')
+      ),
+    ];
+    const ok = await copyTextReliable(tsvLines.join('\n'));
+    if (ok) {
+      setCopiedMode('tsv');
+      setTimeout(() => setCopiedMode(null), 1800);
+    }
+  };
+
+  const handleDownloadCsv = () => {
+    const csvLines = [
+      headers.map((h) => escapeCsvCell(stripCellMarkdownToPlainText(h))).join(','),
+      ...displayRows.map((row) =>
+        headers
+          .map((_, cIdx) => escapeCsvCell(stripCellMarkdownToPlainText(row[cIdx] || '')))
+          .join(',')
+      ),
+    ];
+    // Prepend UTF-8 BOM so Turkish characters open cleanly in Microsoft Excel & Google Sheets
+    const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `longclaw-table-${Date.now().toString().slice(-5)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const alignClass = (align: TableAlign) =>
+    align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
+
+  const justifyClass = (align: TableAlign) =>
+    align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start';
+
+  const labels = isTr
+    ? {
+        rows: `${rows.length} satır`,
+        cols: `${headers.length} sütun`,
+        copy: 'Kopyala',
+        copied: 'Kopyalandı',
+        copyTitle: 'Tabloyu kopyala (Excel / Sheets uyumlu)',
+        csv: 'CSV',
+        csvTitle: 'CSV olarak indir',
+        expandTitle: 'Tabloyu genişlet',
+        closeTitle: 'Kapat',
+        sortTitle: 'Sırala',
+      }
+    : {
+        rows: `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+        cols: `${headers.length} ${headers.length === 1 ? 'col' : 'cols'}`,
+        copy: 'Copy',
+        copied: 'Copied',
+        copyTitle: 'Copy table (Excel / Sheets ready)',
+        csv: 'CSV',
+        csvTitle: 'Download as CSV',
+        expandTitle: 'Expand table',
+        closeTitle: 'Close',
+        sortTitle: 'Sort column',
+      };
+
+  const renderTableElement = (isModalView: boolean) => (
+    <table className="w-full border-collapse text-xs sm:text-[13.5px] tabular-nums">
+      <thead>
+        <tr className="border-b border-[var(--bd)] bg-[var(--surf)]/75">
+          {headers.map((header, hIdx) => {
+            const isActiveCell =
+              isTailTable && rows.length === 0 && hIdx === headers.length - 1;
+            const align = colAlignments[hIdx] || 'left';
+            const isSorted = sortState?.col === hIdx;
+            return (
+              <th
+                key={hIdx}
+                scope="col"
+                aria-sort={
+                  isSorted ? (sortState?.dir === 'asc' ? 'ascending' : 'descending') : 'none'
+                }
+                className={`px-3.5 sm:px-4 py-2.5 font-semibold text-[var(--tx)] whitespace-nowrap ${alignClass(
+                  align
+                )} ${isModalView ? 'sticky top-0 bg-[var(--surf)] z-10' : ''}`}
+              >
+                {canSort ? (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSort(hIdx)}
+                    title={labels.sortTitle}
+                    className={`inline-flex items-center gap-1.5 w-full ${justifyClass(
+                      align
+                    )} hover:text-[var(--editorial-accent)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--editorial-accent)] rounded`}
+                  >
+                    <span>
+                      {renderTableCellContent(header, `${tableKey}-h-${hIdx}`, isActiveCell)}
+                      {isActiveCell && <StreamCursor />}
+                    </span>
+                    <span className="text-[var(--mut)]/65 shrink-0" aria-hidden="true">
+                      {isSorted ? (
+                        sortState?.dir === 'asc' ? (
+                          <ArrowUp className="w-3 h-3 text-[var(--editorial-accent)]" />
+                        ) : (
+                          <ArrowDown className="w-3 h-3 text-[var(--editorial-accent)]" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="w-3 h-3 opacity-45" />
+                      )}
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    {renderTableCellContent(header, `${tableKey}-h-${hIdx}`, isActiveCell)}
+                    {isActiveCell && <StreamCursor />}
+                  </>
+                )}
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody>
+        {displayRows.map((row, rIdx) => {
+          const isFooterRow = hasSummaryFooter && rIdx === displayRows.length - 1;
+          let lastPopulatedCol = headers.length - 1;
+          if (isTailTable && rIdx === displayRows.length - 1) {
+            for (let c = headers.length - 1; c >= 0; c--) {
+              if ((row[c] || '').trim()) {
+                lastPopulatedCol = c;
+                break;
+              }
+            }
+          }
+          return (
+            <tr
+              key={rIdx}
+              className={
+                isFooterRow
+                  ? 'border-t-2 border-[var(--bd)] bg-[var(--surf)]/55 font-semibold text-[var(--tx)]'
+                  : 'border-b last:border-b-0 border-[var(--bd)]/65 hover:bg-[var(--surf)]/45 transition-colors'
+              }
+            >
+              {headers.map((_, cIdx) => {
+                const isActiveCell =
+                  isTailTable &&
+                  rIdx === displayRows.length - 1 &&
+                  cIdx === lastPopulatedCol;
+                const align = colAlignments[cIdx] || 'left';
+                return (
+                  <td
+                    key={cIdx}
+                    className={`px-3.5 sm:px-4 py-2.5 text-[var(--tx)] align-top leading-snug ${alignClass(
+                      align
+                    )} ${align === 'right' ? 'whitespace-nowrap' : ''}`}
+                  >
+                    {renderTableCellContent(
+                      row[cIdx] || '',
+                      `${tableKey}-r-${rIdx}-c-${cIdx}`,
+                      isActiveCell
+                    )}
+                    {isActiveCell && <StreamCursor />}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  const renderToolbar = (isModalView: boolean) => (
+    <div className="px-3.5 py-1.5 border-b border-[var(--bd)]/75 bg-[var(--surf)]/45 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5 text-[11px] text-[var(--mut)] tabular-nums min-w-0">
+        <span className="whitespace-nowrap">{labels.rows}</span>
+        <span aria-hidden="true">·</span>
+        <span className="whitespace-nowrap">{labels.cols}</span>
+      </div>
+
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={handleCopySpreadsheet}
+          title={labels.copyTitle}
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          {copiedMode === 'tsv' ? (
+            <>
+              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-emerald-600 dark:text-emerald-400">{labels.copied}</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" />
+              <span>{labels.copy}</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleDownloadCsv}
+          title={labels.csvTitle}
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <Download className="w-3 h-3" />
+          <span>{labels.csv}</span>
+        </button>
+
+        {isModalView ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            title={labels.closeTitle}
+            aria-label={labels.closeTitle}
+            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            title={labels.expandTitle}
+            aria-label={labels.expandTitle}
+            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="my-4 w-full rounded-xl border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)] overflow-hidden">
+        {!isStreaming && rows.length > 0 && renderToolbar(false)}
+        <div className="w-full overflow-x-auto">{renderTableElement(false)}</div>
+      </div>
+
+      {expanded && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+          onClick={() => setExpanded(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-5xl max-h-[85vh] flex flex-col rounded-xl border border-[var(--bd)] bg-[var(--card)] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderToolbar(true)}
+            <div className="flex-1 overflow-auto">{renderTableElement(true)}</div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 type MarkdownSegment =
@@ -376,7 +872,7 @@ export function renderMarkdown(
         />
       );
     }
-    return renderTextSegment(seg.text, seg.startIndex, isTail);
+    return renderTextSegment(seg.text, seg.startIndex, isTail, options);
   });
 
   if (isStreaming && cursorOwnerSegmentIdx === -1) {
@@ -393,7 +889,8 @@ export function renderMarkdown(
 function renderTextSegment(
   text: string,
   baseKey: number,
-  isStreamingTail = false
+  isStreamingTail = false,
+  options?: MarkdownRenderOptions
 ): React.ReactNode {
   const lines = text.split('\n');
   const elements: React.ReactNode[] = [];
@@ -474,6 +971,7 @@ function renderTextSegment(
     ) {
       flushList();
       const headers = splitTableRow(trimmed);
+      const explicitAlignments = parseTableAlignments(lines[idx + 1], headers.length);
       const rows: string[][] = [];
       let rowCursor = idx + 2;
       while (rowCursor < lines.length) {
@@ -486,71 +984,22 @@ function renderTextSegment(
       const isTailTable =
         isStreamingTail && lastContentLineIdx >= idx && lastContentLineIdx <= rowCursor - 1;
       if (isTailTable) cursorPlaced = true;
+      const isTr =
+        options?.lang === 'tr' ||
+        options?.copyCodeLabel === 'Kopyala' ||
+        options?.openResultLabel === 'Sonucu aç';
 
       elements.push(
-        <div
+        <MarkdownTable
           key={tableKey}
-          className="my-4 w-full overflow-x-auto rounded-xl border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)]"
-        >
-          <table className="w-full border-collapse text-left text-xs sm:text-[13.5px] tabular-nums">
-            <thead>
-              <tr className="border-b border-[var(--bd)] bg-[var(--surf)]/75">
-                {headers.map((header, hIdx) => {
-                  const isActiveCell =
-                    isTailTable && rows.length === 0 && hIdx === headers.length - 1;
-                  return (
-                    <th
-                      key={hIdx}
-                      className="px-4 py-2.5 font-semibold text-[var(--tx)] whitespace-nowrap"
-                    >
-                      {renderInlineMarkdown(header, `${tableKey}-h-${hIdx}`, isActiveCell)}
-                      {isActiveCell && <StreamCursor />}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rIdx) => {
-                let lastPopulatedCol = headers.length - 1;
-                if (isTailTable && rIdx === rows.length - 1) {
-                  for (let c = headers.length - 1; c >= 0; c--) {
-                    if ((row[c] || '').trim()) {
-                      lastPopulatedCol = c;
-                      break;
-                    }
-                  }
-                }
-                return (
-                  <tr
-                    key={rIdx}
-                    className="border-b last:border-b-0 border-[var(--bd)]/65 hover:bg-[var(--surf)]/45 transition-colors"
-                  >
-                    {headers.map((_, cIdx) => {
-                      const isActiveCell =
-                        isTailTable &&
-                        rIdx === rows.length - 1 &&
-                        cIdx === lastPopulatedCol;
-                      return (
-                        <td
-                          key={cIdx}
-                          className="px-4 py-2.5 text-[var(--tx)] align-top"
-                        >
-                          {renderInlineMarkdown(
-                            row[cIdx] || '',
-                            `${tableKey}-r-${rIdx}-c-${cIdx}`,
-                            isActiveCell
-                          )}
-                          {isActiveCell && <StreamCursor />}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+          headers={headers}
+          rows={rows}
+          explicitAlignments={explicitAlignments}
+          tableKey={tableKey}
+          isStreaming={Boolean(options?.isStreaming)}
+          isTailTable={isTailTable}
+          isTr={isTr}
+        />
       );
       idx = rowCursor - 1;
       continue;

@@ -27,6 +27,12 @@ service cloud.firestore {
         || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isEndOfEraActive() {
+      return !exists(/databases/$(database)/documents/platform/config)
+        || !('endOfEraEnabled' in get(/databases/$(database)/documents/platform/config).data)
+        || get(/databases/$(database)/documents/platform/config).data.endOfEraEnabled != false;
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -240,6 +246,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.keys().hasOnly([
+          'endOfEraEnabled',
           'maintenanceMode',
           'maintenanceMessage',
           'announcementEnabled',
@@ -252,6 +259,7 @@ service cloud.firestore {
           'updatedBy',
           'updatedAt'
         ])
+        && (!('endOfEraEnabled' in data) || data.endOfEraEnabled is bool)
         && data.maintenanceMode is bool
         && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
         && data.announcementEnabled is bool
@@ -303,6 +311,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isOwner(userId)
+        && (!isEndOfEraActive() || isAdmin())
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && hasNoAdminProfileFields(incoming())
@@ -332,6 +341,7 @@ service cloud.firestore {
         allow get: if isValidId(userId) && isValidId(chatId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create: if isOwner(userId)
+          && !isEndOfEraActive()
           && isValidId(userId)
           && isValidId(chatId)
           && isValidChatSession(incoming())
@@ -341,6 +351,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && isUserNotRestricted(userId);
         allow update: if isOwner(userId)
+          && !isEndOfEraActive()
           && isValidId(userId)
           && isValidId(chatId)
           && isValidChatSession(incoming())
@@ -382,6 +393,7 @@ service cloud.firestore {
         allow get: if isValidId(userId) && isValidId(taskId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin());
         allow create: if isOwner(userId)
+          && !isEndOfEraActive()
           && isValidId(userId)
           && isValidId(taskId)
           && isValidScheduledTask(incoming())
@@ -401,6 +413,7 @@ service cloud.firestore {
           && (
             (
               isOwner(userId)
+              && !isEndOfEraActive()
               && isUserNotRestricted(userId)
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'title',

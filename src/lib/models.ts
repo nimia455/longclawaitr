@@ -1,5 +1,7 @@
 export type ChatModelId =
   | 'longclaw-auto'
+  | 'longclaw-shina'
+  | 'longclaw-clana'
   | 'longclaw-ultracode-1.1'
   | 'longclaw-ultracode-1'
   | 'longclaw-clawing-1.3-ultra'
@@ -38,7 +40,25 @@ export const CHAT_MODELS: ChatModelOption[] = [
     shortName: 'Otomatik',
     tagline: 'Akıllı Seçim',
     description:
-      'İsteğini okuyup basit sorulara Clawing 1.3 Low ile anında, kodlamaya UltraCode 1.1 ile, derin analizlere Clawing 1.3 Ultra ile yanıt verir.',
+      'İsteğini okuyup yaratıcı ve hızlı görevlere Shina, derin akıl yürütmeye Clana, kodlamaya UltraCode 1.1 ile yanıt verir.',
+    inFamily: true,
+  },
+  {
+    id: 'longclaw-shina',
+    name: 'Longclaw Shina',
+    shortName: 'Shina',
+    tagline: 'Hızlı Yaratıcılık',
+    description:
+      'Anında akan, enerjik ve yaratıcı yeni nesil model: metin yazarlığı, fikir fırtınası, hikâye, tasarım dili ve hızlı üretim.',
+    inFamily: true,
+  },
+  {
+    id: 'longclaw-clana',
+    name: 'Longclaw Clana',
+    shortName: 'Clana',
+    tagline: 'Derin Akıl Yürütme',
+    description:
+      'Sakin, yöntemli ve berrak yeni nesil muhakeme modeli: karmaşık analiz, mantık doğrulaması, strateji ve temiz yapı.',
     inFamily: true,
   },
   {
@@ -63,10 +83,10 @@ export const CHAT_MODELS: ChatModelOption[] = [
     id: 'longclaw-clawing-1.3-pro',
     name: 'Longclaw Clawing 1.3 Pro',
     shortName: 'Clawing 1.3 Pro',
-    tagline: '1.3 Ana Model',
+    tagline: '1.3 Pro',
     description:
-      '1.2 Ultra’yı bile geride bırakan yeni nesil günlük amiral gemisi: daha derin akıl yürütme, keskin yazım ve yüksek hız bir arada.',
-    inFamily: true,
+      '1.2 Ultra’yı bile geride bırakan dengeli Pro sürümü: yüksek doğruluk, temiz yazım ve güvenilir günlük akış.',
+    inFamily: false,
   },
   {
     id: 'longclaw-clawing-1.3-low',
@@ -74,8 +94,8 @@ export const CHAT_MODELS: ChatModelOption[] = [
     shortName: 'Clawing 1.3 Low',
     tagline: '1.3 Anlık Hız',
     description:
-      'Bekletmeden akan yeni nesil hızlı model: anlık sorular, özetler, çeviriler ve hızlı iş akışlarında 1.2 sınıfı zekâ.',
-    inFamily: true,
+      'Bekletmeden akan hafif ve hızlı sürüm: kısa sorular, özetler, çeviriler ve hızlı iş akışları.',
+    inFamily: false,
   },
   {
     id: 'longclaw-ultracode-1',
@@ -146,6 +166,29 @@ export const CHAT_MODELS: ChatModelOption[] = [
 
 export const FAMILY_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => m.inFamily && !m.hidden);
 export const OTHER_MODELS: ChatModelOption[] = CHAT_MODELS.filter((m) => !m.inFamily && !m.hidden);
+
+// Guest accounts are strictly limited to 1.0-generation models (never 1.1, 1.2, 1.3, or Auto).
+export const GUEST_ALLOWED_MODEL_IDS: readonly ChatModelId[] = [
+  'longclaw-clawing-1-pro',
+  'longclaw-ultracode-1',
+];
+
+export const DEFAULT_GUEST_MODEL: ChatModelId = 'longclaw-clawing-1-pro';
+
+export const GUEST_MODELS: ChatModelOption[] = GUEST_ALLOWED_MODEL_IDS.map(
+  (id) => CHAT_MODELS.find((m) => m.id === id)!
+).filter(Boolean);
+
+export function isGuestAllowedModel(value: unknown): value is ChatModelId {
+  return typeof value === 'string' && (GUEST_ALLOWED_MODEL_IDS as readonly string[]).includes(value);
+}
+
+export function clampModelForGuest(value: unknown): ChatModelId {
+  if (value === 'longclaw-ultracode-1' || value === 'longclaw-ultracode-1.1') {
+    return 'longclaw-ultracode-1';
+  }
+  return DEFAULT_GUEST_MODEL;
+}
 
 export function isValidChatModel(value: unknown): value is ChatModelId {
   return typeof value === 'string' && CHAT_MODELS.some((m) => m.id === value);

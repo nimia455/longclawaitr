@@ -216,6 +216,8 @@ const MODEL_QUALITATIVE_PROFILES: Record<
   { speed: number; depth: number; creativity: number }
 > = {
   'longclaw-auto': { speed: 97, depth: 99, creativity: 97 },
+  'longclaw-shina': { speed: 98, depth: 84, creativity: 100 },
+  'longclaw-clana': { speed: 86, depth: 100, creativity: 88 },
   'longclaw-ultracode-1.1': { speed: 89, depth: 100, creativity: 100 },
   'longclaw-ultracode-1': { speed: 84, depth: 99, creativity: 99 },
   'longclaw-clawing-1.3-ultra': { speed: 78, depth: 100, creativity: 99 },

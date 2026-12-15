@@ -37,10 +37,15 @@ import {
   GitHubIcon,
   GmailIcon,
   GoogleCalendarIcon,
+  GoogleContactsIcon,
   GoogleDocsIcon,
   GoogleDriveIcon,
   GoogleIcon,
+  GoogleSheetsIcon,
+  GoogleSlidesIcon,
   GoogleTasksIcon,
+  LinearIcon,
+  NotionIcon,
 } from './Icons';
 import {
   CreateGitHubIssuePayload,
@@ -58,6 +63,24 @@ import {
   listGitHubPulls,
   listGitHubRepos,
 } from '../lib/github';
+import {
+  NotionPageItem,
+  NotionWorkspaceProfile,
+  connectNotionWithToken,
+  disconnectNotion,
+  getNotionPageExcerpt,
+  searchNotionPages,
+} from '../lib/notion';
+import {
+  LinearIssueItem,
+  LinearTeamItem,
+  LinearViewerProfile,
+  connectLinearWithKey,
+  createLinearIssue,
+  disconnectLinear,
+  listLinearIssues,
+  listLinearTeams,
+} from '../lib/linear';
 import { copyTextReliable } from '../lib/clipboard';
 import {
   GmailDraftPayload,
@@ -72,6 +95,9 @@ import {
   CreateCalendarEventPayload,
   CreateGoogleTaskPayload,
   DriveFileItem,
+  GoogleContactItem,
+  GoogleSheetPreview,
+  GoogleSlideDeckOutline,
   GoogleTaskItem,
   WorkspaceConnectorToggles,
   connectWorkspace,
@@ -80,9 +106,14 @@ import {
   disconnectWorkspace,
   formatMimeTypeLabel,
   getGoogleDocText,
+  getGoogleSheetPreview,
+  getGoogleSlideOutline,
   listCalendarEvents,
   listDriveFiles,
+  listGoogleContacts,
   listGoogleDocs,
+  listGoogleSheets,
+  listGoogleSlides,
   listGoogleTasks,
   readDriveFileTextPreview,
   updateGoogleTaskStatus,
@@ -100,7 +131,11 @@ export type PendingWorkspaceMutation =
   | { type: 'calendar_create'; payload: CreateCalendarEventPayload }
   | { type: 'task_create'; payload: CreateGoogleTaskPayload }
   | { type: 'task_toggle'; task: GoogleTaskItem; nextCompleted: boolean }
-  | { type: 'github_issue_create'; payload: CreateGitHubIssuePayload };
+  | { type: 'github_issue_create'; payload: CreateGitHubIssuePayload }
+  | {
+      type: 'linear_issue_create';
+      payload: { teamId: string; teamName: string; title: string; description?: string };
+    };
 
 interface GmailConfirmActionDialogProps {
   action: PendingGmailAction | null;
@@ -213,6 +248,16 @@ export function WorkspaceConfirmMutationDialog({
           desc: isTr
             ? `Onayladığında ${action.payload.owner}/${action.payload.repo} deposunda yeni bir issue açılacaktır.`
             : `Once confirmed, a new issue will be opened in ${action.payload.owner}/${action.payload.repo}.`,
+          confirmLabel: isTr ? 'Onayla ve Oluştur' : 'Confirm & Create',
+          busyLabel: isTr ? 'Oluşturuluyor...' : 'Creating...',
+        };
+      case 'linear_issue_create':
+        return {
+          icon: <LinearIcon className="w-6 h-6 shrink-0 mt-0.5 text-[var(--tx)]" />,
+          title: isTr ? 'Bu Linear kaydı oluşturulsun mu?' : 'Create this Linear issue?',
+          desc: isTr
+            ? `Onayladığında ${action.payload.teamName} ekibinde yeni bir Linear issue açılacaktır.`
+            : `Once confirmed, a new issue will be created in ${action.payload.teamName}.`,
           confirmLabel: isTr ? 'Onayla ve Oluştur' : 'Confirm & Create',
           busyLabel: isTr ? 'Oluşturuluyor...' : 'Creating...',
         };
@@ -337,6 +382,22 @@ export function WorkspaceConfirmMutationDialog({
                   )}
                 </>
               )}
+
+              {action.type === 'linear_issue_create' && (
+                <>
+                  <p className="text-[11px] font-medium text-[var(--mut)]">
+                    Linear · {action.payload.teamName}
+                  </p>
+                  <p className="text-[14px] font-semibold text-[var(--tx)]">
+                    {action.payload.title}
+                  </p>
+                  {action.payload.description && (
+                    <p className="text-[var(--tx)]/85 whitespace-pre-wrap pt-1 max-h-40 overflow-y-auto">
+                      {action.payload.description}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -379,12 +440,20 @@ interface ConnectorsModalProps {
   workspaceEmail: string | null;
   githubConnected: boolean;
   githubUser: GitHubUserProfile | null;
+  notionConnected: boolean;
+  notionProfile: NotionWorkspaceProfile | null;
+  linearConnected: boolean;
+  linearViewer: LinearViewerProfile | null;
   connectorToggles: WorkspaceConnectorToggles;
   onToggleConnector: (id: ConnectorId, enabled: boolean) => void;
   onWorkspaceConnected: (email: string) => void;
   onWorkspaceDisconnected: () => void;
   onGitHubConnected: (user: GitHubUserProfile) => void;
   onGitHubDisconnected: () => void;
+  onNotionConnected: (profile: NotionWorkspaceProfile) => void;
+  onNotionDisconnected: () => void;
+  onLinearConnected: (viewer: LinearViewerProfile) => void;
+  onLinearDisconnected: () => void;
   onAttachContextToChat: (formattedSnippet: string) => void;
   onClose: () => void;
 }
@@ -446,12 +515,20 @@ export function ConnectorsModal({
   workspaceEmail,
   githubConnected,
   githubUser,
+  notionConnected,
+  notionProfile,
+  linearConnected,
+  linearViewer,
   connectorToggles,
   onToggleConnector,
   onWorkspaceConnected,
   onWorkspaceDisconnected,
   onGitHubConnected,
   onGitHubDisconnected,
+  onNotionConnected,
+  onNotionDisconnected,
+  onLinearConnected,
+  onLinearDisconnected,
   onAttachContextToChat,
   onClose,
 }: ConnectorsModalProps) {
@@ -459,6 +536,10 @@ export function ConnectorsModal({
   const cText = t.chat.connectors;
   const isTr = lang === 'tr';
 
+  const isDevConnector = (id: ConnectorId) => id === 'github' || id === 'notion' || id === 'linear';
+  const [activeCategory, setActiveCategory] = useState<'google' | 'dev'>(() =>
+    isDevConnector(initialConnector) ? 'dev' : 'google'
+  );
   const [activeConnector, setActiveConnector] = useState<ConnectorId>(initialConnector);
   const [connecting, setConnecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -527,13 +608,56 @@ export function ConnectorsModal({
   const [newIssueTitle, setNewIssueTitle] = useState('');
   const [newIssueBody, setNewIssueBody] = useState('');
 
-  // Mandatory explicit confirmation state for ALL mutating Workspace & GitHub API calls
+  // Sheets state
+  const [sheetsQuery, setSheetsQuery] = useState('');
+  const [sheetFiles, setSheetFiles] = useState<DriveFileItem[]>([]);
+  const [loadingSheets, setLoadingSheets] = useState(false);
+  const [expandedSheetId, setExpandedSheetId] = useState<string | null>(null);
+  const [sheetPreviews, setSheetPreviews] = useState<Record<string, GoogleSheetPreview>>({});
+  const [loadingSheetId, setLoadingSheetId] = useState<string | null>(null);
+
+  // Slides state
+  const [slidesQuery, setSlidesQuery] = useState('');
+  const [slideFiles, setSlideFiles] = useState<DriveFileItem[]>([]);
+  const [loadingSlides, setLoadingSlides] = useState(false);
+  const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
+  const [slideOutlines, setSlideOutlines] = useState<Record<string, GoogleSlideDeckOutline>>({});
+  const [loadingSlideId, setLoadingSlideId] = useState<string | null>(null);
+
+  // Contacts state
+  const [contactsQuery, setContactsQuery] = useState('');
+  const [contactsList, setContactsList] = useState<GoogleContactItem[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+
+  // Notion state
+  const [notionTokenInput, setNotionTokenInput] = useState('');
+  const [notionConnecting, setNotionConnecting] = useState(false);
+  const [notionQuery, setNotionQuery] = useState('');
+  const [notionPages, setNotionPages] = useState<NotionPageItem[]>([]);
+  const [loadingNotion, setLoadingNotion] = useState(false);
+  const [expandedNotionId, setExpandedNotionId] = useState<string | null>(null);
+  const [notionExcerpts, setNotionExcerpts] = useState<Record<string, string>>({});
+  const [loadingNotionPageId, setLoadingNotionPageId] = useState<string | null>(null);
+
+  // Linear state
+  const [linearKeyInput, setLinearKeyInput] = useState('');
+  const [linearConnecting, setLinearConnecting] = useState(false);
+  const [linearQuery, setLinearQuery] = useState('');
+  const [linearIssues, setLinearIssues] = useState<LinearIssueItem[]>([]);
+  const [linearTeams, setLinearTeams] = useState<LinearTeamItem[]>([]);
+  const [loadingLinear, setLoadingLinear] = useState(false);
+  const [newLinearTeamId, setNewLinearTeamId] = useState('');
+  const [newLinearTitle, setNewLinearTitle] = useState('');
+  const [newLinearDesc, setNewLinearDesc] = useState('');
+
+  // Mandatory explicit confirmation state for ALL mutating Workspace, GitHub & Linear API calls
   const [pendingMutation, setPendingMutation] = useState<PendingWorkspaceMutation | null>(null);
   const [executingMutation, setExecutingMutation] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setActiveConnector(initialConnector);
+      setActiveCategory(isDevConnector(initialConnector) ? 'dev' : 'google');
     }
   }, [isOpen, initialConnector]);
 
@@ -700,6 +824,103 @@ export function ConnectorsModal({
     [githubConnected, handleGitHubError]
   );
 
+  const loadSheets = useCallback(
+    async (qOverride?: string) => {
+      if (!workspaceConnected) return;
+      setLoadingSheets(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : sheetsQuery;
+        const files = await listGoogleSheets({ query: q, maxResults: 12 });
+        setSheetFiles(files);
+      } catch (err) {
+        handleSessionError(err);
+      } finally {
+        setLoadingSheets(false);
+      }
+    },
+    [workspaceConnected, sheetsQuery, handleSessionError]
+  );
+
+  const loadSlides = useCallback(
+    async (qOverride?: string) => {
+      if (!workspaceConnected) return;
+      setLoadingSlides(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : slidesQuery;
+        const files = await listGoogleSlides({ query: q, maxResults: 12 });
+        setSlideFiles(files);
+      } catch (err) {
+        handleSessionError(err);
+      } finally {
+        setLoadingSlides(false);
+      }
+    },
+    [workspaceConnected, slidesQuery, handleSessionError]
+  );
+
+  const loadContacts = useCallback(
+    async (qOverride?: string) => {
+      if (!workspaceConnected) return;
+      setLoadingContacts(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : contactsQuery;
+        const items = await listGoogleContacts({ query: q, pageSize: 50 });
+        setContactsList(items);
+      } catch (err) {
+        handleSessionError(err);
+      } finally {
+        setLoadingContacts(false);
+      }
+    },
+    [workspaceConnected, contactsQuery, handleSessionError]
+  );
+
+  const loadNotionPages = useCallback(
+    async (qOverride?: string) => {
+      if (!notionConnected) return;
+      setLoadingNotion(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : notionQuery;
+        const items = await searchNotionPages({ query: q, pageSize: 15 });
+        setNotionPages(items);
+      } catch (err: any) {
+        setErrorMsg(err?.message || (isTr ? 'Notion sayfaları alınamadı.' : 'Failed to load Notion pages.'));
+      } finally {
+        setLoadingNotion(false);
+      }
+    },
+    [notionConnected, notionQuery, isTr]
+  );
+
+  const loadLinearData = useCallback(
+    async (qOverride?: string) => {
+      if (!linearConnected) return;
+      setLoadingLinear(true);
+      setErrorMsg(null);
+      try {
+        const q = qOverride !== undefined ? qOverride : linearQuery;
+        const [issues, teams] = await Promise.all([
+          listLinearIssues({ query: q, first: 18 }),
+          linearTeams.length > 0 ? Promise.resolve(linearTeams) : listLinearTeams(),
+        ]);
+        setLinearIssues(issues);
+        setLinearTeams(teams);
+        if (!newLinearTeamId && teams[0]?.id) {
+          setNewLinearTeamId(teams[0].id);
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || (isTr ? 'Linear verileri alınamadı.' : 'Failed to load Linear issues.'));
+      } finally {
+        setLoadingLinear(false);
+      }
+    },
+    [linearConnected, linearQuery, linearTeams, newLinearTeamId, isTr]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     if (activeConnector === 'github') {
@@ -717,6 +938,18 @@ export function ConnectorsModal({
       }
       return;
     }
+    if (activeConnector === 'notion') {
+      setStatusMsg(null);
+      setErrorMsg(null);
+      if (notionConnected) void loadNotionPages();
+      return;
+    }
+    if (activeConnector === 'linear') {
+      setStatusMsg(null);
+      setErrorMsg(null);
+      if (linearConnected) void loadLinearData();
+      return;
+    }
     if (!workspaceConnected) return;
     setStatusMsg(null);
     setErrorMsg(null);
@@ -728,10 +961,25 @@ export function ConnectorsModal({
       void loadDrive();
     } else if (activeConnector === 'docs') {
       void loadDocs();
+    } else if (activeConnector === 'sheets') {
+      void loadSheets();
+    } else if (activeConnector === 'slides') {
+      void loadSlides();
+    } else if (activeConnector === 'contacts') {
+      void loadContacts();
     } else if (activeConnector === 'tasks') {
       void loadTasks();
     }
-  }, [isOpen, workspaceConnected, githubConnected, activeConnector, gmailSubTab, calendarSubTab]);
+  }, [
+    isOpen,
+    workspaceConnected,
+    githubConnected,
+    notionConnected,
+    linearConnected,
+    activeConnector,
+    gmailSubTab,
+    calendarSubTab,
+  ]);
 
   const handleConnect = async () => {
     setErrorMsg(null);
@@ -755,11 +1003,80 @@ export function ConnectorsModal({
     setCalendarEvents([]);
     setDriveFiles([]);
     setDocFiles([]);
+    setSheetFiles([]);
+    setSlideFiles([]);
+    setContactsList([]);
     setTasksList([]);
     setDocPreviews({});
+    setSheetPreviews({});
+    setSlideOutlines({});
     setErrorMsg(null);
     setStatusMsg(null);
     onWorkspaceDisconnected();
+  };
+
+  const handleConnectNotion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notionTokenInput.trim()) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setNotionConnecting(true);
+    try {
+      const profile = await connectNotionWithToken(notionTokenInput);
+      setNotionTokenInput('');
+      onNotionConnected(profile);
+      setStatusMsg(
+        isTr
+          ? `Notion (${profile.workspaceName}) bağlandı.`
+          : `Connected to Notion (${profile.workspaceName}).`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || (isTr ? 'Notion token doğrulanamadı.' : 'Could not verify Notion token.'));
+    } finally {
+      setNotionConnecting(false);
+    }
+  };
+
+  const handleDisconnectNotion = () => {
+    disconnectNotion();
+    setNotionPages([]);
+    setNotionExcerpts({});
+    setExpandedNotionId(null);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    onNotionDisconnected();
+  };
+
+  const handleConnectLinear = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linearKeyInput.trim()) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setLinearConnecting(true);
+    try {
+      const viewer = await connectLinearWithKey(linearKeyInput);
+      setLinearKeyInput('');
+      onLinearConnected(viewer);
+      setStatusMsg(
+        isTr
+          ? `Linear (${viewer.organizationName}) bağlandı.`
+          : `Connected to Linear (${viewer.organizationName}).`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || (isTr ? 'Linear API anahtarı doğrulanamadı.' : 'Could not verify Linear API key.'));
+    } finally {
+      setLinearConnecting(false);
+    }
+  };
+
+  const handleDisconnectLinear = () => {
+    disconnectLinear();
+    setLinearIssues([]);
+    setLinearTeams([]);
+    setNewLinearTeamId('');
+    setErrorMsg(null);
+    setStatusMsg(null);
+    onLinearDisconnected();
   };
 
   const handleConnectGitHubOAuth = async () => {
@@ -918,11 +1235,29 @@ export function ConnectorsModal({
           );
           break;
         }
+        case 'linear_issue_create': {
+          const created = await createLinearIssue({
+            teamId: pendingMutation.payload.teamId,
+            title: pendingMutation.payload.title,
+            description: pendingMutation.payload.description,
+          });
+          setLinearIssues((prev) => [created, ...prev]);
+          setNewLinearTitle('');
+          setNewLinearDesc('');
+          setStatusMsg(
+            isTr
+              ? `Linear kaydı ${created.identifier} oluşturuldu.`
+              : `Linear issue ${created.identifier} created.`
+          );
+          break;
+        }
       }
       setPendingMutation(null);
-    } catch (err) {
+    } catch (err: any) {
       if (pendingMutation.type === 'github_issue_create') {
         handleGitHubError(err);
+      } else if (pendingMutation.type === 'linear_issue_create') {
+        setErrorMsg(err?.message || (isTr ? 'Linear kaydı oluşturulamadı.' : 'Failed to create Linear issue.'));
       } else {
         handleSessionError(err);
       }
@@ -934,18 +1269,21 @@ export function ConnectorsModal({
 
   const connectorsMeta: Array<{
     id: ConnectorId;
+    category: 'google' | 'dev';
     name: string;
     desc: string;
     icon: React.ReactNode;
   }> = [
     {
       id: 'gmail',
+      category: 'google',
       name: 'Gmail',
       desc: cText.gmailDesc,
       icon: <GmailIcon className="w-5 h-5 shrink-0" />,
     },
     {
       id: 'calendar',
+      category: 'google',
       name: isTr ? 'Takvim' : 'Calendar',
       desc: isTr
         ? 'Yaklaşan etkinliklerini görüntüle, sohbete ekle ve onayınla yeni toplantı oluştur.'
@@ -954,6 +1292,7 @@ export function ConnectorsModal({
     },
     {
       id: 'drive',
+      category: 'google',
       name: 'Drive',
       desc: isTr
         ? 'Google Drive dosyalarını ara, incele ve metin içeriklerini doğrudan sohbete aktar.'
@@ -962,6 +1301,7 @@ export function ConnectorsModal({
     },
     {
       id: 'docs',
+      category: 'google',
       name: isTr ? 'Dokümanlar' : 'Docs',
       desc: isTr
         ? 'Google Dokümanlar belgelerini okuyup özetlemek veya düzenlemek için sohbete ekle.'
@@ -969,7 +1309,35 @@ export function ConnectorsModal({
       icon: <GoogleDocsIcon className="w-5 h-5 shrink-0" />,
     },
     {
+      id: 'sheets',
+      category: 'google',
+      name: isTr ? 'E-Tablolar' : 'Sheets',
+      desc: isTr
+        ? 'Google E-Tablolar sayfalarını gerçek zamanlı oku, sekmeleri incele ve verileri sohbete ekle.'
+        : 'Inspect live Google Sheets tabs and tabular ranges, then attach spreadsheet data to chat.',
+      icon: <GoogleSheetsIcon className="w-5 h-5 shrink-0" />,
+    },
+    {
+      id: 'slides',
+      category: 'google',
+      name: isTr ? 'Slaytlar' : 'Slides',
+      desc: isTr
+        ? 'Google Slaytlar sunumlarının slayt bazlı metin taslaklarını oku ve sohbete aktar.'
+        : 'Extract slide-by-slide outlines from your Google Slides decks and bring them into chat.',
+      icon: <GoogleSlidesIcon className="w-5 h-5 shrink-0" />,
+    },
+    {
+      id: 'contacts',
+      category: 'google',
+      name: isTr ? 'Kişiler' : 'Contacts',
+      desc: isTr
+        ? 'Google Kişiler rehberini ara ve e-posta, telefon veya ekip bilgilerini sohbete ekle.'
+        : 'Search your Google Contacts directory and attach contact details directly into chat.',
+      icon: <GoogleContactsIcon className="w-5 h-5 shrink-0" />,
+    },
+    {
       id: 'tasks',
+      category: 'google',
       name: isTr ? 'Görevler' : 'Tasks',
       desc: isTr
         ? 'Yapılacaklar listeni takip et, onayınla yeni görev ekle veya tamamlandı olarak işaretle.'
@@ -978,15 +1346,114 @@ export function ConnectorsModal({
     },
     {
       id: 'github',
+      category: 'dev',
       name: 'GitHub',
       desc: isTr
         ? 'Depolarını, açık issue ve PR kayıtlarını ile README içeriklerini doğrudan sohbete bağla; onayınla yeni issue aç.'
         : 'Browse your repositories, open issues, pull requests, and READMEs, bring them into chat, or open issues with confirmation.',
       icon: <GitHubIcon className="w-5 h-5 shrink-0 text-[var(--tx)]" />,
     },
+    {
+      id: 'notion',
+      category: 'dev',
+      name: 'Notion',
+      desc: isTr
+        ? 'Notion çalışma alanındaki sayfaları ve veritabanlarını ara, içeriklerini okuyup sohbete bağla.'
+        : 'Search your Notion workspace pages and databases, preview page text, and attach them to chat.',
+      icon: <NotionIcon className="w-5 h-5 shrink-0 text-[var(--tx)]" />,
+    },
+    {
+      id: 'linear',
+      category: 'dev',
+      name: 'Linear',
+      desc: isTr
+        ? 'Linear ekip görevlerini ve sprint durumunu görüntüle, onayınla yeni issue oluştur.'
+        : 'Browse Linear issues across teams, attach sprint context to chat, and create issues with confirmation.',
+      icon: <LinearIcon className="w-5 h-5 shrink-0 text-[var(--tx)]" />,
+    },
   ];
 
+  const isConnectorConnected = (id: ConnectorId): boolean => {
+    if (id === 'github') return githubConnected;
+    if (id === 'notion') return notionConnected;
+    if (id === 'linear') return linearConnected;
+    return workspaceConnected;
+  };
+
   const activeMeta = connectorsMeta.find((c) => c.id === activeConnector) || connectorsMeta[0];
+  const visibleConnectors = connectorsMeta.filter((c) => c.category === activeCategory);
+  const activeIsConnected = isConnectorConnected(activeConnector);
+
+  const handleExpandSheet = async (file: DriveFileItem, sheetTab?: string) => {
+    if (!sheetTab && expandedSheetId === file.id) {
+      setExpandedSheetId(null);
+      return;
+    }
+    setExpandedSheetId(file.id);
+    if (!sheetTab && sheetPreviews[file.id]) return;
+    setLoadingSheetId(file.id);
+    try {
+      const preview = await getGoogleSheetPreview(file.id, sheetTab);
+      setSheetPreviews((prev) => ({ ...prev, [file.id]: preview }));
+    } catch (err) {
+      handleSessionError(err);
+    } finally {
+      setLoadingSheetId(null);
+    }
+  };
+
+  const handleExpandSlide = async (file: DriveFileItem) => {
+    if (expandedSlideId === file.id) {
+      setExpandedSlideId(null);
+      return;
+    }
+    setExpandedSlideId(file.id);
+    if (slideOutlines[file.id]) return;
+    setLoadingSlideId(file.id);
+    try {
+      const outline = await getGoogleSlideOutline(file.id);
+      setSlideOutlines((prev) => ({ ...prev, [file.id]: outline }));
+    } catch (err) {
+      handleSessionError(err);
+    } finally {
+      setLoadingSlideId(null);
+    }
+  };
+
+  const handleExpandNotionPage = async (item: NotionPageItem) => {
+    if (expandedNotionId === item.id) {
+      setExpandedNotionId(null);
+      return;
+    }
+    setExpandedNotionId(item.id);
+    if (notionExcerpts[item.id] !== undefined) return;
+    setLoadingNotionPageId(item.id);
+    try {
+      const excerpt = await getNotionPageExcerpt(item.id);
+      setNotionExcerpts((prev) => ({ ...prev, [item.id]: excerpt }));
+    } catch (err: any) {
+      setErrorMsg(err?.message || (isTr ? 'Sayfa okunamadı.' : 'Could not read page content.'));
+    } finally {
+      setLoadingNotionPageId(null);
+    }
+  };
+
+  const headerConnectionLabel =
+    activeConnector === 'github'
+      ? githubConnected && githubUser
+        ? `· @${githubUser.login}`
+        : '· GitHub'
+      : activeConnector === 'notion'
+        ? notionConnected && notionProfile
+          ? `· ${notionProfile.workspaceName}`
+          : '· Notion'
+        : activeConnector === 'linear'
+          ? linearConnected && linearViewer
+            ? `· ${linearViewer.organizationName}`
+            : '· Linear'
+          : workspaceConnected && workspaceEmail
+            ? `· ${workspaceEmail}`
+            : `· 11 ${isTr ? 'bağlayıcı' : 'connectors'}`;
 
   return (
     <>
@@ -1007,7 +1474,7 @@ export function ConnectorsModal({
               initial={{ opacity: 0, scale: 0.985, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0, transition: MODAL_SHEET_ENTER }}
               exit={{ opacity: 0, scale: 0.985, y: 8, transition: MODAL_SHEET_EXIT }}
-              className="surface-3d-elevated w-full max-w-[640px] max-h-[90dvh] flex flex-col text-[var(--tx)] rounded-2xl overflow-hidden"
+              className="surface-3d-elevated w-full max-w-[680px] max-h-[90dvh] flex flex-col text-[var(--tx)] rounded-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -1019,18 +1486,12 @@ export function ConnectorsModal({
                     </h3>
                     <span
                       className={`text-xs ${
-                        (activeConnector === 'github' ? githubConnected : workspaceConnected)
+                        activeIsConnected
                           ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                           : 'text-[var(--mut)]'
                       }`}
                     >
-                      {activeConnector === 'github'
-                        ? githubConnected && githubUser
-                          ? `· @${githubUser.login}`
-                          : `· GitHub`
-                        : workspaceConnected && workspaceEmail
-                          ? `· ${workspaceEmail}`
-                          : `· 6 ${isTr ? 'bağlayıcı' : 'connectors'}`}
+                      {headerConnectionLabel}
                     </span>
                   </div>
                   <p className="text-xs sm:text-[13px] text-[var(--mut)] mt-1 leading-relaxed">
@@ -1039,29 +1500,27 @@ export function ConnectorsModal({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {activeConnector === 'github'
-                    ? githubConnected && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDisconnectGitHub()}
-                          title={cText.disconnect}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">{cText.disconnect}</span>
-                        </button>
-                      )
-                    : workspaceConnected && (
-                        <button
-                          type="button"
-                          onClick={handleDisconnect}
-                          title={cText.disconnect}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">{cText.disconnect}</span>
-                        </button>
-                      )}
+                  {activeIsConnected && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeConnector === 'github') {
+                          void handleDisconnectGitHub();
+                        } else if (activeConnector === 'notion') {
+                          handleDisconnectNotion();
+                        } else if (activeConnector === 'linear') {
+                          handleDisconnectLinear();
+                        } else {
+                          handleDisconnect();
+                        }
+                      }}
+                      title={cText.disconnect}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{cText.disconnect}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onClose}
@@ -1073,38 +1532,70 @@ export function ConnectorsModal({
                 </div>
               </div>
 
-              {/* 6-Connector Selector Bar — Open Underline Tabs */}
-              <div className="px-5 sm:px-7 border-b border-[var(--bd)]/70 shrink-0 overflow-x-auto no-scrollbar">
-                <div className="flex items-center gap-5 w-max">
-                  {connectorsMeta.map((conn) => {
-                    const isSelected = activeConnector === conn.id;
-                    const isOn =
-                      conn.id === 'github'
-                        ? githubConnected && connectorToggles.github
-                        : workspaceConnected && connectorToggles[conn.id];
-                    return (
-                      <button
-                        key={conn.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveConnector(conn.id);
-                          setErrorMsg(null);
-                          setStatusMsg(null);
-                        }}
-                        className={`inline-flex items-center gap-2 py-3 border-b-2 -mb-[1px] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-[var(--editorial-accent)] text-[var(--tx)] font-semibold'
-                            : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
-                        }`}
-                      >
-                        <span className="shrink-0">{conn.icon}</span>
-                        <span>{conn.name}</span>
-                        {isOn && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        )}
-                      </button>
-                    );
-                  })}
+              {/* Categorized Connector Navigation */}
+              <div className="px-5 sm:px-7 pt-2.5 border-b border-[var(--bd)]/70 shrink-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('google');
+                      if (isDevConnector(activeConnector)) setActiveConnector('gmail');
+                      setErrorMsg(null);
+                      setStatusMsg(null);
+                    }}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      activeCategory === 'google'
+                        ? 'bg-[var(--surf)] text-[var(--tx)]'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                    }`}
+                  >
+                    {isTr ? 'Google Workspace (8)' : 'Google Workspace (8)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('dev');
+                      if (!isDevConnector(activeConnector)) setActiveConnector('github');
+                      setErrorMsg(null);
+                      setStatusMsg(null);
+                    }}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      activeCategory === 'dev'
+                        ? 'bg-[var(--surf)] text-[var(--tx)]'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                    }`}
+                  >
+                    {isTr ? 'Geliştirici & Ekip (3)' : 'Developer & Team (3)'}
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto no-scrollbar">
+                  <div className="flex items-center gap-5 w-max">
+                    {visibleConnectors.map((conn) => {
+                      const isSelected = activeConnector === conn.id;
+                      const isOn = isConnectorConnected(conn.id) && connectorToggles[conn.id];
+                      return (
+                        <button
+                          key={conn.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveConnector(conn.id);
+                            setErrorMsg(null);
+                            setStatusMsg(null);
+                          }}
+                          className={`inline-flex items-center gap-2 py-2.5 border-b-2 -mb-[1px] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-[var(--editorial-accent)] text-[var(--tx)] font-semibold'
+                              : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
+                          }`}
+                        >
+                          <span className="shrink-0">{conn.icon}</span>
+                          <span>{conn.name}</span>
+                          {isOn && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1125,7 +1616,7 @@ export function ConnectorsModal({
                       </div>
                     </div>
 
-                    {(activeConnector === 'github' ? githubConnected : workspaceConnected) && (
+                    {activeIsConnected && (
                       <button
                         type="button"
                         role="switch"
@@ -1149,8 +1640,8 @@ export function ConnectorsModal({
                     )}
                   </div>
 
-                  {/* Google Workspace Sign-In CTA (for the 5 Google connectors) */}
-                  {activeConnector !== 'github' && !workspaceConnected && (
+                  {/* Google Workspace Sign-In CTA (for all 8 Google connectors) */}
+                  {!isDevConnector(activeConnector) && !workspaceConnected && (
                     <div className="pt-1 space-y-3">
                       <button
                         type="button"
@@ -1167,10 +1658,110 @@ export function ConnectorsModal({
                       </button>
                       <p className="text-[11px] text-[var(--mut)] leading-relaxed">
                         {isTr
-                          ? 'Tek girişle Gmail, Takvim, Drive, Dokümanlar ve Görevler bağlayıcılarını etkinleştirebilir, istediğini sohbet için açıp kapatabilirsin.'
-                          : 'One sign-in connects Gmail, Calendar, Drive, Docs, and Tasks—toggle any tool on or off for chat anytime.'}
+                          ? 'Tek girişle Gmail, Takvim, Drive, Dokümanlar, E-Tablolar, Slaytlar, Kişiler ve Görevler bağlayıcılarını etkinleştirebilirsin.'
+                          : 'One sign-in connects Gmail, Calendar, Drive, Docs, Sheets, Slides, Contacts, and Tasks—toggle any tool on or off anytime.'}
                       </p>
                     </div>
+                  )}
+
+                  {/* Notion Connect CTA */}
+                  {activeConnector === 'notion' && !notionConnected && (
+                    <form
+                      onSubmit={handleConnectNotion}
+                      className="rounded-2xl border border-[var(--bd)] bg-[var(--surf)]/55 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[var(--tx)]">
+                          {isTr ? 'Notion Integration Token' : 'Notion Internal Integration Secret'}
+                        </span>
+                        <a
+                          href="https://www.notion.so/profile/integrations"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-2"
+                        >
+                          <span>{isTr ? 'Token oluştur' : 'Create integration'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="password"
+                          value={notionTokenInput}
+                          onChange={(e) => setNotionTokenInput(e.target.value)}
+                          placeholder="ntn_... / secret_..."
+                          autoComplete="off"
+                          className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--bd)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={notionConnecting || !notionTokenInput.trim()}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {notionConnecting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isTr ? 'Bağlan' : 'Connect'}</span>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[var(--mut)] leading-relaxed">
+                        {isTr
+                          ? 'Anahtar yalnızca bu oturum süresince bellekte tutulur; tarayıcı depolamasına kaydedilmez. Notion’da ilgili sayfaları entegrasyonunla paylaştığından emin ol.'
+                          : 'Held strictly in session memory—never saved to browser storage. Make sure you share relevant Notion pages with your integration.'}
+                      </p>
+                    </form>
+                  )}
+
+                  {/* Linear Connect CTA */}
+                  {activeConnector === 'linear' && !linearConnected && (
+                    <form
+                      onSubmit={handleConnectLinear}
+                      className="rounded-2xl border border-[var(--bd)] bg-[var(--surf)]/55 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[var(--tx)]">
+                          {isTr ? 'Linear Personal API Key' : 'Linear Personal API Key'}
+                        </span>
+                        <a
+                          href="https://linear.app/settings/api"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-2"
+                        >
+                          <span>{isTr ? 'API anahtarı al' : 'Get API key'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="password"
+                          value={linearKeyInput}
+                          onChange={(e) => setLinearKeyInput(e.target.value)}
+                          placeholder="lin_api_..."
+                          autoComplete="off"
+                          className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--bg)] border border-[var(--bd)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={linearConnecting || !linearKeyInput.trim()}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {linearConnecting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isTr ? 'Bağlan' : 'Connect'}</span>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[var(--mut)] leading-relaxed">
+                        {isTr
+                          ? 'Anahtar yalnızca bu oturumda bellekte tutulur ve tarayıcıya kaydedilmez. Ekip issue’larını okuyabilir ve onayınla yeni kayıt oluşturabilirsin.'
+                          : 'Held strictly in session memory—never persisted to browser storage. Browse issues across teams and create new ones with your confirmation.'}
+                      </p>
+                    </form>
                   )}
 
                   {/* GitHub Sign-In CTA (OAuth Popup + Personal Access Token) */}
@@ -1315,8 +1906,8 @@ export function ConnectorsModal({
                   )}
                 </div>
 
-                {/* Connected Connector Workspaces */}
-                {activeConnector !== 'github' && workspaceConnected && (
+                {/* Connected Google Workspace Connectors */}
+                {!isDevConnector(activeConnector) && workspaceConnected && (
                   <div className="pt-4 border-t border-[var(--bd)]/70 space-y-4">
                     {/* 1. GMAIL */}
                     {activeConnector === 'gmail' && (
@@ -2113,6 +2704,390 @@ export function ConnectorsModal({
                         )}
                       </div>
                     )}
+
+                    {/* 5b. GOOGLE SHEETS */}
+                    {activeConnector === 'sheets' && (
+                      <div className="space-y-3">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void loadSheets(sheetsQuery);
+                          }}
+                          className="flex items-center gap-2"
+                        >
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={sheetsQuery}
+                              onChange={(e) => setSheetsQuery(e.target.value)}
+                              placeholder={
+                                isTr ? 'Google E-Tablolarında ara...' : 'Search Google Sheets...'
+                              }
+                              className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={loadingSheets}
+                            className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            {cText.searchButton}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loadingSheets}
+                            onClick={() => void loadSheets()}
+                            title={cText.refreshTitle}
+                            className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${loadingSheets ? 'animate-spin' : ''}`} />
+                          </button>
+                        </form>
+
+                        {loadingSheets && sheetFiles.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{isTr ? 'E-Tablolar yükleniyor...' : 'Loading spreadsheets...'}</span>
+                          </div>
+                        ) : sheetFiles.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)]">
+                            {isTr ? 'Google E-Tablo bulunamadı.' : 'No Google Sheets found.'}
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[var(--bd)]/60">
+                            {sheetFiles.map((file) => {
+                              const isExpanded = expandedSheetId === file.id;
+                              const preview = sheetPreviews[file.id];
+                              const isBusy = loadingSheetId === file.id;
+                              return (
+                                <div key={file.id} className="py-3 first:pt-1">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleExpandSheet(file)}
+                                      className="min-w-0 flex-1 text-left cursor-pointer"
+                                    >
+                                      <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                        {file.name}
+                                      </p>
+                                      <p className="text-xs text-[var(--mut)] mt-0.5">
+                                        {formatShortDate(file.modifiedTime, lang)}
+                                      </p>
+                                    </button>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          const data = preview || (await getGoogleSheetPreview(file.id));
+                                          onAttachContextToChat(
+                                            `[Google Sheets · ${data.title}${data.sheetName ? ` · ${data.sheetName}` : ''}]\n\n${data.preview || '(Empty sheet)'}\n\n`
+                                          );
+                                          onClose();
+                                        }}
+                                        className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium cursor-pointer"
+                                      >
+                                        {cText.attachToChat}
+                                      </button>
+                                      {file.webViewLink && (
+                                        <a
+                                          href={file.webViewLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {isExpanded && (
+                                    <div className="mt-3 pt-3 border-t border-[var(--bd)]/50 space-y-2.5">
+                                      {isBusy ? (
+                                        <div className="py-4 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          <span>{isTr ? 'Tablo okunuyor...' : 'Reading spreadsheet...'}</span>
+                                        </div>
+                                      ) : preview ? (
+                                        <>
+                                          {preview.sheetNames.length > 1 && (
+                                            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                                              {preview.sheetNames.map((tabName) => (
+                                                <button
+                                                  key={tabName}
+                                                  type="button"
+                                                  onClick={() => void handleExpandSheet(file, tabName)}
+                                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                                                    preview.sheetName === tabName
+                                                      ? 'bg-[var(--ac)] text-[var(--on)]'
+                                                      : 'bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]'
+                                                  }`}
+                                                >
+                                                  {tabName}
+                                                </button>
+                                              ))}
+                                            </div>
+                                          )}
+                                          {preview.rows.length === 0 ? (
+                                            <p className="text-xs text-[var(--mut)]">
+                                              {isTr ? 'Bu sekme boş.' : 'This sheet tab is empty.'}
+                                            </p>
+                                          ) : (
+                                            <div className="overflow-x-auto rounded-xl border border-[var(--bd)]/70 max-h-56">
+                                              <table className="w-full text-left border-collapse text-[11.5px] tabular-nums">
+                                                <tbody>
+                                                  {preview.rows.slice(0, 12).map((row, rIdx) => (
+                                                    <tr
+                                                      key={rIdx}
+                                                      className={
+                                                        rIdx === 0
+                                                          ? 'bg-[var(--surf)]/80 font-semibold text-[var(--tx)] border-b border-[var(--bd)]/70'
+                                                          : 'border-b border-[var(--bd)]/40 last:border-b-0'
+                                                      }
+                                                    >
+                                                      {row.slice(0, 6).map((cell, cIdx) => (
+                                                        <td
+                                                          key={cIdx}
+                                                          className="px-2.5 py-1.5 whitespace-nowrap max-w-[160px] truncate"
+                                                        >
+                                                          {cell || '—'}
+                                                        </td>
+                                                      ))}
+                                                    </tr>
+                                                  ))}
+                                                </tbody>
+                                              </table>
+                                            </div>
+                                          )}
+                                        </>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5c. GOOGLE SLIDES */}
+                    {activeConnector === 'slides' && (
+                      <div className="space-y-3">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void loadSlides(slidesQuery);
+                          }}
+                          className="flex items-center gap-2"
+                        >
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={slidesQuery}
+                              onChange={(e) => setSlidesQuery(e.target.value)}
+                              placeholder={
+                                isTr ? 'Google Slaytlarında ara...' : 'Search Google Slides...'
+                              }
+                              className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={loadingSlides}
+                            className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            {cText.searchButton}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loadingSlides}
+                            onClick={() => void loadSlides()}
+                            title={cText.refreshTitle}
+                            className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${loadingSlides ? 'animate-spin' : ''}`} />
+                          </button>
+                        </form>
+
+                        {loadingSlides && slideFiles.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{isTr ? 'Sunumlar yükleniyor...' : 'Loading presentations...'}</span>
+                          </div>
+                        ) : slideFiles.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)]">
+                            {isTr ? 'Google Slides sunumu bulunamadı.' : 'No Google Slides found.'}
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[var(--bd)]/60">
+                            {slideFiles.map((file) => {
+                              const isExpanded = expandedSlideId === file.id;
+                              const deck = slideOutlines[file.id];
+                              const isBusy = loadingSlideId === file.id;
+                              return (
+                                <div key={file.id} className="py-3 first:pt-1">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleExpandSlide(file)}
+                                      className="min-w-0 flex-1 text-left cursor-pointer"
+                                    >
+                                      <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                        {file.name}
+                                      </p>
+                                      <p className="text-xs text-[var(--mut)] mt-0.5">
+                                        {formatShortDate(file.modifiedTime, lang)}
+                                        {deck ? ` · ${deck.slideCount} ${isTr ? 'slayt' : 'slides'}` : ''}
+                                      </p>
+                                    </button>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          const data = deck || (await getGoogleSlideOutline(file.id));
+                                          onAttachContextToChat(
+                                            `[Google Slides · ${data.title} (${data.slideCount} slides)]\n\n${data.outline}\n\n`
+                                          );
+                                          onClose();
+                                        }}
+                                        className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium cursor-pointer"
+                                      >
+                                        {cText.attachToChat}
+                                      </button>
+                                      {file.webViewLink && (
+                                        <a
+                                          href={file.webViewLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {isExpanded && (
+                                    <div className="mt-3 pt-3 border-t border-[var(--bd)]/50 space-y-2">
+                                      {isBusy ? (
+                                        <div className="py-4 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          <span>{isTr ? 'Slaytlar okunuyor...' : 'Reading deck...'}</span>
+                                        </div>
+                                      ) : deck ? (
+                                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                          {deck.slides.map((sl) => (
+                                            <div
+                                              key={sl.objectId}
+                                              className="rounded-xl bg-[var(--surf)]/55 px-3 py-2 text-xs"
+                                            >
+                                              <p className="text-[11px] font-semibold text-[var(--mut)] tabular-nums">
+                                                {isTr ? `Slayt ${sl.slideNumber}` : `Slide ${sl.slideNumber}`}
+                                              </p>
+                                              <p className="text-[var(--tx)]/90 mt-0.5 whitespace-pre-wrap leading-relaxed">
+                                                {sl.text || (isTr ? '(Görsel slayt)' : '(Visual slide)')}
+                                              </p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5d. GOOGLE CONTACTS */}
+                    {activeConnector === 'contacts' && (
+                      <div className="space-y-3">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void loadContacts(contactsQuery);
+                          }}
+                          className="flex items-center gap-2"
+                        >
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={contactsQuery}
+                              onChange={(e) => setContactsQuery(e.target.value)}
+                              placeholder={
+                                isTr ? 'İsim, e-posta veya şirket ara...' : 'Search name, email, or org...'
+                              }
+                              className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={loadingContacts}
+                            className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            {cText.searchButton}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loadingContacts}
+                            onClick={() => void loadContacts()}
+                            title={cText.refreshTitle}
+                            className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                          >
+                            <RefreshCw className={`w-4 h-4 ${loadingContacts ? 'animate-spin' : ''}`} />
+                          </button>
+                        </form>
+
+                        {loadingContacts && contactsList.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{isTr ? 'Kişiler yükleniyor...' : 'Loading contacts...'}</span>
+                          </div>
+                        ) : contactsList.length === 0 ? (
+                          <div className="py-10 text-center text-xs text-[var(--mut)]">
+                            {isTr ? 'Eşleşen kişi bulunamadı.' : 'No matching contacts found.'}
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[var(--bd)]/60">
+                            {contactsList.slice(0, 30).map((person) => (
+                              <div
+                                key={person.resourceName || person.name}
+                                className="py-3 first:pt-1 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                    {person.name}
+                                  </p>
+                                  <p className="text-xs text-[var(--mut)] mt-0.5 truncate">
+                                    {[person.email, person.phone, person.organization]
+                                      .filter(Boolean)
+                                      .join(' · ') || '—'}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onAttachContextToChat(
+                                      `[Google Contact · ${person.name}]${person.email ? `\nEmail: ${person.email}` : ''}${person.phone ? `\nPhone: ${person.phone}` : ''}${person.organization ? `\nOrganization: ${person.organization}` : ''}\n\n`
+                                    );
+                                    onClose();
+                                  }}
+                                  className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium shrink-0 cursor-pointer"
+                                >
+                                  {cText.attachToChat}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2429,6 +3404,284 @@ export function ConnectorsModal({
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 7. NOTION CONNECTED WORKSPACE */}
+                {activeConnector === 'notion' && notionConnected && (
+                  <div className="pt-4 border-t border-[var(--bd)]/70 space-y-4">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void loadNotionPages(notionQuery);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={notionQuery}
+                          onChange={(e) => setNotionQuery(e.target.value)}
+                          placeholder={
+                            isTr ? 'Notion sayfalarında ara...' : 'Search Notion pages & databases...'
+                          }
+                          className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={loadingNotion}
+                        className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {cText.searchButton}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingNotion}
+                        onClick={() => void loadNotionPages()}
+                        title={cText.refreshTitle}
+                        className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className={`w-4 h-4 ${loadingNotion ? 'animate-spin' : ''}`} />
+                      </button>
+                    </form>
+
+                    {loadingNotion && notionPages.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>{isTr ? 'Notion sayfaları yükleniyor...' : 'Loading Notion workspace...'}</span>
+                      </div>
+                    ) : notionPages.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)]">
+                        {isTr
+                          ? 'Paylaşılan Notion sayfası bulunamadı. Sayfaları entegrasyonunla paylaştığından emin ol.'
+                          : 'No shared Notion pages found. Make sure pages are shared with your integration.'}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--bd)]/60">
+                        {notionPages.map((page) => {
+                          const isExpanded = expandedNotionId === page.id;
+                          const excerpt = notionExcerpts[page.id];
+                          const isBusy = loadingNotionPageId === page.id;
+                          return (
+                            <div key={page.id} className="py-3 first:pt-1">
+                              <div className="flex items-start justify-between gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleExpandNotionPage(page)}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                    {page.title}
+                                  </p>
+                                  <p className="text-xs text-[var(--mut)] mt-0.5">
+                                    {page.object === 'database' ? 'Database' : 'Page'} ·{' '}
+                                    {formatShortDate(page.lastEditedTime, lang)}
+                                  </p>
+                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const text =
+                                        excerpt !== undefined
+                                          ? excerpt
+                                          : await getNotionPageExcerpt(page.id).catch(() => '');
+                                      onAttachContextToChat(
+                                        `[Notion · ${page.title}]${page.url ? `\nURL: ${page.url}` : ''}\n\n${text || '(No text blocks found)'}\n\n`
+                                      );
+                                      onClose();
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium cursor-pointer"
+                                  >
+                                    {cText.attachToChat}
+                                  </button>
+                                  {page.url && (
+                                    <a
+                                      href={page.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+
+                              {isExpanded && (
+                                <div className="mt-2.5 pt-2.5 border-t border-[var(--bd)]/50">
+                                  {isBusy ? (
+                                    <div className="py-3 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>{isTr ? 'Sayfa okunuyor...' : 'Reading page...'}</span>
+                                    </div>
+                                  ) : (
+                                    <p className="text-xs leading-relaxed text-[var(--tx)]/90 whitespace-pre-wrap bg-[var(--surf)]/55 rounded-xl p-3 max-h-48 overflow-y-auto">
+                                      {excerpt || (isTr ? 'Metin bloğu bulunamadı.' : 'No text content found.')}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 8. LINEAR CONNECTED WORKSPACE */}
+                {activeConnector === 'linear' && linearConnected && (
+                  <div className="pt-4 border-t border-[var(--bd)]/70 space-y-4">
+                    {/* Create Linear Issue Form (uses mandatory confirmation dialog) */}
+                    {linearTeams.length > 0 && (
+                      <div className="space-y-2 pb-3 border-b border-[var(--bd)]/60">
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <select
+                            value={newLinearTeamId}
+                            onChange={(e) => setNewLinearTeamId(e.target.value)}
+                            className="px-3 py-2 rounded-xl bg-[var(--surf)]/80 text-xs text-[var(--tx)] outline-none shrink-0"
+                          >
+                            {linearTeams.map((tm) => (
+                              <option key={tm.id} value={tm.id}>
+                                {tm.key} · {tm.name}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={newLinearTitle}
+                            onChange={(e) => setNewLinearTitle(e.target.value)}
+                            placeholder={
+                              isTr ? 'Yeni Linear issue başlığı...' : 'New Linear issue title...'
+                            }
+                            className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--surf)]/80 text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!newLinearTitle.trim() || !newLinearTeamId) return;
+                              const team = linearTeams.find((tm) => tm.id === newLinearTeamId);
+                              setPendingMutation({
+                                type: 'linear_issue_create',
+                                payload: {
+                                  teamId: newLinearTeamId,
+                                  teamName: team ? `${team.key} (${team.name})` : 'Linear',
+                                  title: newLinearTitle.trim(),
+                                  description: newLinearDesc.trim() || undefined,
+                                },
+                              });
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{isTr ? 'Issue Aç' : 'New Issue'}</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={newLinearDesc}
+                          onChange={(e) => setNewLinearDesc(e.target.value)}
+                          placeholder={isTr ? 'Açıklama (isteğe bağlı)' : 'Description (optional)'}
+                          className="w-full px-3.5 py-1.5 rounded-xl bg-[var(--surf)]/55 text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void loadLinearData(linearQuery);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-4 h-4 text-[var(--mut)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={linearQuery}
+                          onChange={(e) => setLinearQuery(e.target.value)}
+                          placeholder={isTr ? 'Linear görevlerinde ara...' : 'Search Linear issues...'}
+                          className="w-full pl-9.5 pr-3 py-2.5 sm:py-2 rounded-2xl bg-[var(--surf)]/80 border border-transparent focus:border-[var(--bd)] focus:bg-[var(--bg)] text-base sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none transition-colors"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={loadingLinear}
+                        className="px-3.5 py-2.5 sm:py-2 rounded-2xl bg-[var(--ac)] text-[var(--on)] text-xs font-medium hover:opacity-90 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {cText.searchButton}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingLinear}
+                        onClick={() => void loadLinearData()}
+                        title={cText.refreshTitle}
+                        className="w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center rounded-2xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className={`w-4 h-4 ${loadingLinear ? 'animate-spin' : ''}`} />
+                      </button>
+                    </form>
+
+                    {loadingLinear && linearIssues.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)] flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>{isTr ? 'Linear kayıtları yükleniyor...' : 'Loading Linear issues...'}</span>
+                      </div>
+                    ) : linearIssues.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-[var(--mut)]">
+                        {isTr ? 'Eşleşen Linear kaydı bulunamadı.' : 'No matching Linear issues found.'}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--bd)]/60">
+                        {linearIssues.map((iss) => (
+                          <div
+                            key={iss.id}
+                            className="py-3 first:pt-1 flex items-start justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
+                                <span className="font-mono text-xs text-[var(--mut)] mr-1.5">
+                                  {iss.identifier}
+                                </span>
+                                {iss.title}
+                              </p>
+                              <p className="text-xs text-[var(--mut)] mt-0.5 truncate">
+                                {[iss.stateName, iss.teamKey, iss.assigneeName]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onAttachContextToChat(
+                                    `[Linear · ${iss.identifier}: ${iss.title}]\nState: ${iss.stateName} · Team: ${iss.teamKey}${iss.assigneeName ? ` · Assignee: ${iss.assigneeName}` : ''}\nURL: ${iss.url}${iss.description ? `\n\n${iss.description}` : ''}\n\n`
+                                  );
+                                  onClose();
+                                }}
+                                className="px-3 py-1.5 rounded-full bg-[var(--surf)] hover:bg-[var(--bd)]/70 text-[var(--tx)] text-xs font-medium cursor-pointer"
+                              >
+                                {cText.attachToChat}
+                              </button>
+                              {iss.url && (
+                                <a
+                                  href={iss.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)]"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

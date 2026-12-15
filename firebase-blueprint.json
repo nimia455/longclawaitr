@@ -258,6 +258,10 @@
       "description": "Global platform configuration controlled exclusively by verified administrators",
       "type": "object",
       "properties": {
+        "endOfEraEnabled": {
+          "type": "boolean",
+          "description": "When true, gates non-admin visitors behind the End of an Era screen and LongClaw Wrapped"
+        },
         "maintenanceMode": {
           "type": "boolean"
         },

@@ -8,8 +8,14 @@ import {
   Globe,
   Terminal,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BotActionReceipt, BotDiscussionTurn } from '../lib/firebase';
+import {
+  MESSAGE_ENTRY_SPRING,
+  SPRING_ENTRY_ANIMATE,
+  TOOL_CARD_INITIAL,
+  TOOL_CARD_SPRING,
+} from '../lib/motion';
 
 interface BotDiscussionCardProps {
   turns: BotDiscussionTurn[];
@@ -73,12 +79,18 @@ export function BotDiscussionCard({
   defaultOpen = true,
 }: BotDiscussionCardProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const prefersReducedMotion = useReducedMotion();
   const isTr = lang === 'tr';
 
   const effectiveOpen = isLive ? true : open;
 
   return (
-    <div className="rounded-2xl border border-[var(--bd)]/80 bg-[var(--surf)]/55 overflow-hidden">
+    <motion.div
+      initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+      animate={SPRING_ENTRY_ANIMATE}
+      transition={TOOL_CARD_SPRING}
+      className="rounded-2xl border border-[var(--bd)]/80 bg-[var(--surf)]/55 overflow-hidden"
+    >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--bd)]/55">
         <button
@@ -133,9 +145,9 @@ export function BotDiscussionCard({
                   return (
                     <motion.div
                       key={turn.id}
-                      initial={{ opacity: 0, y: 5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 7, scale: 0.99 }}
+                      animate={SPRING_ENTRY_ANIMATE}
+                      transition={MESSAGE_ENTRY_SPRING}
                       className={`pl-3 border-l-2 ${meta.railClass}`}
                     >
                       <div className="flex items-center gap-1.5 mb-0.5">
@@ -158,9 +170,12 @@ export function BotDiscussionCard({
               {/* Concrete Background Actions Executed Inside Hidden OS */}
               {actions.length > 0 && (
                 <div className="pt-2 mt-1 border-t border-[var(--bd)]/55 space-y-1">
-                  {actions.map((act) => (
-                    <div
+                  {actions.map((act, aIdx) => (
+                    <motion.div
                       key={act.id}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ ...MESSAGE_ENTRY_SPRING, delay: Math.min(aIdx * 0.03, 0.15) }}
                       className="flex items-center gap-2 text-[11.5px] text-[var(--mut)]"
                     >
                       <ActionIcon kind={act.kind} />
@@ -168,7 +183,7 @@ export function BotDiscussionCard({
                       {act.detail && (
                         <span className="text-[var(--mut)] truncate">· {act.detail}</span>
                       )}
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               )}
@@ -176,6 +191,6 @@ export function BotDiscussionCard({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }

@@ -1,6 +1,34 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
 
+// Tier 1 Google Maps Platform demo-key quota defense (registered at module root before React mounts)
+if (typeof window !== 'undefined') {
+  const gmpWin = window as unknown as {
+    gm_authFailure?: () => void;
+    __lcGmpConsoleTapInstalled?: boolean;
+  };
+  gmpWin.gm_authFailure = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+  if (!gmpWin.__lcGmpConsoleTapInstalled) {
+    gmpWin.__lcGmpConsoleTapInstalled = true;
+    const origConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      try {
+        const msg = args
+          .map((arg) => (typeof arg === 'string' ? arg : arg instanceof Error ? arg.message : String(arg)))
+          .join(' ');
+        if (/OverQuotaMapError|QuotaExceededError/i.test(msg)) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+      } catch {
+        // Ignore logging inspection errors
+      }
+      origConsoleError.apply(console, args);
+    };
+  }
+}
+
 const isInsideCodePreviewSandbox =
   typeof window !== 'undefined' &&
   ((window as unknown as { __LC_BLOCKED_NESTED_PREVIEW__?: boolean })

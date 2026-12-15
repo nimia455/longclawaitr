@@ -1,0 +1,76 @@
+name: Build Longclaw PC Setup (Windows / macOS / Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Live Longclaw Web URL embedded in the desktop installer'
+        required: false
+        default: 'https://longclaw.vercel.app'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/build-desktop-setup.yml'
+
+jobs:
+  build-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            build_cmd: npm run build:win
+            artifact_name: Longclaw-1.3.0-Windows-Setup
+            artifact_glob: desktop/dist-installers/*.exe
+          - os: macos-latest
+            platform: mac
+            build_cmd: npm run build:mac
+            artifact_name: Longclaw-1.3.0-macOS-DMG
+            artifact_glob: desktop/dist-installers/*.dmg
+          - os: ubuntu-latest
+            platform: linux
+            build_cmd: npm run build:linux
+            artifact_name: Longclaw-1.3.0-Linux-Installers
+            artifact_glob: |
+              desktop/dist-installers/*.AppImage
+              desktop/dist-installers/*.deb
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Prepare desktop icon & live app URL
+        shell: bash
+        env:
+          APP_URL: ${{ github.event.inputs.app_url || 'https://longclaw.vercel.app' }}
+        run: |
+          cp public/icon-512.png desktop/icon.png
+          node -e '
+            const fs = require("fs");
+            const cfg = { appUrl: process.env.APP_URL, version: "1.3.0" };
+            fs.writeFileSync("desktop/config.json", JSON.stringify(cfg, null, 2) + "\n");
+          '
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build native installer (${{ matrix.platform }})
+        working-directory: desktop
+        run: ${{ matrix.build_cmd }}
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_glob }}
+          retention-days: 30

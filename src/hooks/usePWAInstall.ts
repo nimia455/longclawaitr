@@ -21,9 +21,19 @@ export interface LongclawAndroidBridgeApi {
   shareText?: (title: string, text: string) => void;
 }
 
+export interface LongclawDesktopBridgeApi {
+  isDesktopApp?: boolean;
+  platform?: string;
+  version?: string;
+  minimize?: () => void;
+  toggleMaximize?: () => void;
+  openAction?: (action: string) => void;
+}
+
 declare global {
   interface Window {
     LongclawAndroid?: LongclawAndroidBridgeApi;
+    LongclawDesktop?: LongclawDesktopBridgeApi;
   }
 }
 
@@ -34,6 +44,15 @@ export function isRunningInsideNativeAndroidApp(): boolean {
       Boolean(window.LongclawAndroid?.isNativeApp?.()) ||
       /LongclawAndroid\//i.test(window.navigator.userAgent || '')
     );
+  } catch {
+    return false;
+  }
+}
+
+export function isRunningInsideDesktopApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.LongclawDesktop?.isDesktopApp);
   } catch {
     return false;
   }
@@ -60,6 +79,7 @@ function detectStandalone(): boolean {
   try {
     return (
       isRunningInsideNativeAndroidApp() ||
+      isRunningInsideDesktopApp() ||
       window.matchMedia('(display-mode: standalone)').matches ||
       window.matchMedia('(display-mode: minimal-ui)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true ||

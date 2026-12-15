@@ -12,6 +12,7 @@ import {
   Smartphone,
   Terminal,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { buildPreviewDocument, normalizeCodeLanguage } from '../lib/codeRunner';
@@ -34,6 +35,8 @@ interface CodePreviewPanelProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   onClose: () => void;
+  isStreaming?: boolean;
+  onFixError?: (payload: { errorText: string; code: string; language: string }) => void;
 }
 
 function hashPreviewContent(input: string): string {
@@ -55,6 +58,8 @@ export function CodePreviewPanel({
   isExpanded,
   onToggleExpand,
   onClose,
+  isStreaming = false,
+  onFixError,
 }: CodePreviewPanelProps) {
   const cp = TRANSLATIONS[lang].chat.codePreview;
   const normalizedLang = normalizeCodeLanguage(language, code) || language || 'code';
@@ -180,7 +185,20 @@ export function CodePreviewPanel({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const errorCount = consoleLogs.filter((l) => l.level === 'error').length;
+  const errorEntries = consoleLogs.filter((l) => l.level === 'error');
+  const errorCount = errorEntries.length;
+
+  const handleFixWithAI = () => {
+    if (!onFixError || errorEntries.length === 0 || isStreaming) return;
+    const uniqueErrors = Array.from(new Set(errorEntries.map((e) => e.text.trim()).filter(Boolean)))
+      .slice(0, 6)
+      .join('\n');
+    onFixError({
+      errorText: uniqueErrors || 'Runtime error in preview',
+      code,
+      language: normalizedLang,
+    });
+  };
 
   return (
     <div
@@ -430,6 +448,17 @@ export function CodePreviewPanel({
             </button>
 
             <div className="flex items-center gap-2">
+              {errorCount > 0 && onFixError && (
+                <button
+                  type="button"
+                  onClick={handleFixWithAI}
+                  disabled={isStreaming}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/25 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Wrench className="w-3 h-3 shrink-0" />
+                  <span>{lang === 'tr' ? 'Yapay zekâ ile düzelt' : 'Fix with AI'}</span>
+                </button>
+              )}
               {consoleOpen && consoleLogs.length > 0 && (
                 <button
                   type="button"

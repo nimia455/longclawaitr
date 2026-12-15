@@ -441,7 +441,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'longclaw-auto': {
         tagline: 'Akıllı Seçim',
         description:
-          'İsteğini okuyup hızlı soruları Clawing 1.3 Low’a, kodlamayı UltraCode 1.1’e, derin analizleri Clawing 1.3 Ultra’ya yönlendirir.',
+          'İsteğini okuyup yaratıcı ve hızlı görevleri Shina’ya, derin akıl yürütmeyi Clana’ya, kodlamayı UltraCode 1.1’e yönlendirir.',
+      },
+      'longclaw-shina': {
+        tagline: 'Hızlı Yaratıcılık',
+        description:
+          'Anında akan, enerjik ve yaratıcı yeni nesil model: metin yazarlığı, hikâye, fikir fırtınası ve tasarım dili.',
+      },
+      'longclaw-clana': {
+        tagline: 'Derin Akıl Yürütme',
+        description:
+          'Sakin, yöntemli ve berrak muhakeme modeli: çok adımlı mantık, strateji, araştırma ve net karar analizi.',
       },
       'longclaw-ultracode-1.1': {
         tagline: 'Yeni Nesil Kod',
@@ -501,7 +511,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       whatItDoes: 'Komutlar',
       depths: 'Derinlikler',
       benchmarks: 'Ölçümler',
-      android: 'Android',
+      android: 'İndir',
       api: 'API',
       faq: 'SSS',
       toggleTheme: 'Temayı değiştir',
@@ -1186,7 +1196,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       'longclaw-auto': {
         tagline: 'Smart Routing',
         description:
-          'Reads each prompt and routes instant tasks to Clawing 1.3 Low, coding to UltraCode 1.1, and deep reasoning to Clawing 1.3 Ultra.',
+          'Reads each prompt and routes fast creativity to Shina, deep reasoning to Clana, and coding to UltraCode 1.1.',
+      },
+      'longclaw-shina': {
+        tagline: 'Fast Creativity',
+        description:
+          'Expressive, low-latency creative engine built for writing, ideation, storytelling, marketing copy, and fresh UI flair.',
+      },
+      'longclaw-clana': {
+        tagline: 'Deep Reasoning',
+        description:
+          'Calm, methodical reasoning engine for multi-step logic, structured analysis, research synthesis, and clear trade-offs.',
       },
       'longclaw-ultracode-1.1': {
         tagline: 'Next-Gen Coding',
@@ -1246,7 +1266,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       whatItDoes: 'Commands',
       depths: 'Depths',
       benchmarks: 'Benchmarks',
-      android: 'Android',
+      android: 'Downloads',
       api: 'API',
       faq: 'FAQ',
       toggleTheme: 'Switch theme',

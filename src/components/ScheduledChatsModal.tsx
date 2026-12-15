@@ -26,9 +26,11 @@ import {
 } from '../lib/firebase';
 import {
   CHAT_MODELS,
+  GUEST_MODELS,
   ChatDepth,
   ChatModelId,
   DEFAULT_CHAT_MODEL,
+  clampModelForGuest,
   isUltraCodeModel,
 } from '../lib/models';
 import { Language } from '../lib/i18n';
@@ -41,6 +43,7 @@ interface ScheduledChatsModalProps {
   initialPromptDraft?: string;
   defaultModel: ChatModelId;
   defaultDepth: ChatDepth;
+  isGuest?: boolean;
   onSaveTask: (
     task: Omit<ScheduledTask, 'userId' | 'createdAt' | 'updatedAt'>,
     isNew: boolean
@@ -118,6 +121,7 @@ export function ScheduledChatsModal({
   initialPromptDraft = '',
   defaultModel,
   defaultDepth,
+  isGuest = false,
   onSaveTask,
   onDeleteTask,
   onTogglePause,
@@ -126,6 +130,7 @@ export function ScheduledChatsModal({
   onClose,
 }: ScheduledChatsModalProps) {
   const tr = lang === 'tr';
+  const selectableModels = isGuest ? GUEST_MODELS : CHAT_MODELS;
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
 
@@ -134,7 +139,9 @@ export function ScheduledChatsModal({
   const [prompt, setPrompt] = useState('');
   const [scheduleType, setScheduleType] = useState<ScheduledTaskFrequency>('daily');
   const [runAtInput, setRunAtInput] = useState('');
-  const [model, setModel] = useState<ChatModelId>(defaultModel || DEFAULT_CHAT_MODEL);
+  const [model, setModel] = useState<ChatModelId>(
+    isGuest ? clampModelForGuest(defaultModel) : defaultModel || DEFAULT_CHAT_MODEL
+  );
   const [depth, setDepth] = useState<ChatDepth>(defaultDepth || 'mid');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -173,7 +180,9 @@ export function ScheduledChatsModal({
     setPrompt(prefillPrompt);
     setScheduleType('daily');
     setRunAtInput(toDatetimeLocalValue(Date.now() + 10 * 60_000));
-    const nextModel = defaultModel || DEFAULT_CHAT_MODEL;
+    const nextModel = isGuest
+      ? clampModelForGuest(defaultModel)
+      : defaultModel || DEFAULT_CHAT_MODEL;
     setModel(nextModel);
     setDepth(defaultDepth === 'vision' && !isUltraCodeModel(nextModel) ? 'mid' : defaultDepth || 'mid');
     setFormError(null);
@@ -190,9 +199,10 @@ export function ScheduledChatsModal({
         task.nextRunAt > Date.now() ? task.nextRunAt : Date.now() + 10 * 60_000
       )
     );
-    const taskModel = (CHAT_MODELS.some((m) => m.id === task.model)
+    const rawTaskModel = (CHAT_MODELS.some((m) => m.id === task.model)
       ? task.model
       : DEFAULT_CHAT_MODEL) as ChatModelId;
+    const taskModel = isGuest ? clampModelForGuest(rawTaskModel) : rawTaskModel;
     setModel(taskModel);
     setDepth(task.depth === 'vision' && !isUltraCodeModel(taskModel) ? 'deep' : task.depth);
     setFormError(null);
@@ -444,12 +454,19 @@ export function ScheduledChatsModal({
                         }}
                         className="w-full px-3 py-2.5 rounded-xl bg-[var(--surf)]/80 border border-[var(--bd)]/70 text-base sm:text-xs text-[var(--tx)] outline-none"
                       >
-                        {CHAT_MODELS.map((m) => (
+                        {selectableModels.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.shortName}
                           </option>
                         ))}
                       </select>
+                      {isGuest && (
+                        <p className="text-[11px] text-[var(--mut)]">
+                          {tr
+                            ? 'Misafir hesaplar yalnızca 1.0 modellerini kullanabilir.'
+                            : 'Guest accounts are limited to 1.0 models.'}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">

@@ -56,6 +56,42 @@ export const LIQUID_TAP = {
   mass: 0.7,
 };
 
+/**
+ * Subtle, critically-damped spring entries for new chat messages & inline tool cards.
+ * Uses strictly compositor-only properties (opacity, transform) with zero rubbery bounce.
+ */
+export const MESSAGE_ENTRY_SPRING = {
+  type: 'spring' as const,
+  stiffness: 430,
+  damping: 34,
+  mass: 0.72,
+};
+
+export const TOOL_CARD_SPRING = {
+  type: 'spring' as const,
+  stiffness: 390,
+  damping: 31,
+  mass: 0.78,
+};
+
+export const MESSAGE_ENTRY_INITIAL = {
+  opacity: 0,
+  y: 10,
+  scale: 0.985,
+} as const;
+
+export const TOOL_CARD_INITIAL = {
+  opacity: 0,
+  y: 12,
+  scale: 0.975,
+} as const;
+
+export const SPRING_ENTRY_ANIMATE = {
+  opacity: 1,
+  y: 0,
+  scale: 1,
+} as const;
+
 export const LIQUID_BAR = {
   duration: 0.55,
   ease: [0.22, 1, 0.36, 1] as const,

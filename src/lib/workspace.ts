@@ -9,18 +9,37 @@ export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/documents.readonly',
   'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/spreadsheets.readonly',
+  'https://www.googleapis.com/auth/presentations.readonly',
+  'https://www.googleapis.com/auth/contacts.readonly',
   'https://www.googleapis.com/auth/tasks',
 ] as const;
 
-export type ConnectorId = 'gmail' | 'calendar' | 'drive' | 'docs' | 'tasks' | 'github';
+export type ConnectorId =
+  | 'gmail'
+  | 'calendar'
+  | 'drive'
+  | 'docs'
+  | 'sheets'
+  | 'slides'
+  | 'contacts'
+  | 'tasks'
+  | 'github'
+  | 'notion'
+  | 'linear';
 
 export interface WorkspaceConnectorToggles {
   gmail: boolean;
   calendar: boolean;
   drive: boolean;
   docs: boolean;
+  sheets: boolean;
+  slides: boolean;
+  contacts: boolean;
   tasks: boolean;
   github: boolean;
+  notion: boolean;
+  linear: boolean;
 }
 
 export const DEFAULT_CONNECTOR_TOGGLES: WorkspaceConnectorToggles = {
@@ -28,8 +47,13 @@ export const DEFAULT_CONNECTOR_TOGGLES: WorkspaceConnectorToggles = {
   calendar: true,
   drive: true,
   docs: true,
+  sheets: true,
+  slides: true,
+  contacts: true,
   tasks: true,
   github: true,
+  notion: true,
+  linear: true,
 };
 
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
@@ -664,16 +688,245 @@ export async function deleteGoogleTask(taskId: string, taskListId = '@default'):
 }
 
 /* ===========================
+   5. GOOGLE SHEETS API v4
+   =========================== */
+export interface GoogleSheetPreview {
+  id: string;
+  title: string;
+  sheetName: string;
+  sheetNames: string[];
+  rows: string[][];
+  preview: string;
+}
+
+export async function listGoogleSheets(options?: {
+  query?: string;
+  maxResults?: number;
+}): Promise<DriveFileItem[]> {
+  return listDriveFiles({
+    query: options?.query,
+    maxResults: options?.maxResults || 12,
+    mimeTypeFilter: 'application/vnd.google-apps.spreadsheet',
+  });
+}
+
+export async function getGoogleSheetPreview(
+  spreadsheetId: string,
+  requestedSheetName?: string
+): Promise<GoogleSheetPreview> {
+  // Always discover real sheet tab names from spreadsheet metadata first (never hardcode "Sheet1")
+  const meta = await workspaceFetch<any>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties.title`
+  );
+  const title = String(meta?.properties?.title || 'Spreadsheet');
+  const sheetNames: string[] = (Array.isArray(meta?.sheets) ? meta.sheets : [])
+    .map((s: any) => String(s?.properties?.title || '').trim())
+    .filter(Boolean);
+
+  const sheetName =
+    requestedSheetName && sheetNames.includes(requestedSheetName)
+      ? requestedSheetName
+      : sheetNames[0] || '';
+
+  if (!sheetName) {
+    return {
+      id: spreadsheetId,
+      title,
+      sheetName: '',
+      sheetNames: [],
+      rows: [],
+      preview: '',
+    };
+  }
+
+  const escapedTab = sheetName.replace(/'/g, "''");
+  const range = `'${escapedTab}'!A1:J25`;
+  const valData = await workspaceFetch<{ values?: unknown[][] }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`
+  );
+
+  const rows: string[][] = (Array.isArray(valData?.values) ? valData.values : []).map((row) =>
+    (Array.isArray(row) ? row : []).map((cell) => String(cell ?? '').trim())
+  );
+
+  const preview = rows
+    .slice(0, 20)
+    .map((r) => r.join(' | '))
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 3200);
+
+  return {
+    id: spreadsheetId,
+    title,
+    sheetName,
+    sheetNames,
+    rows,
+    preview,
+  };
+}
+
+/* ===========================
+   6. GOOGLE SLIDES API v1
+   =========================== */
+export interface GoogleSlideEntry {
+  slideNumber: number;
+  objectId: string;
+  text: string;
+}
+
+export interface GoogleSlideDeckOutline {
+  id: string;
+  title: string;
+  slideCount: number;
+  slides: GoogleSlideEntry[];
+  outline: string;
+}
+
+export async function listGoogleSlides(options?: {
+  query?: string;
+  maxResults?: number;
+}): Promise<DriveFileItem[]> {
+  return listDriveFiles({
+    query: options?.query,
+    maxResults: options?.maxResults || 12,
+    mimeTypeFilter: 'application/vnd.google-apps.presentation',
+  });
+}
+
+export async function getGoogleSlideOutline(
+  presentationId: string
+): Promise<GoogleSlideDeckOutline> {
+  const deck = await workspaceFetch<any>(
+    `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(presentationId)}?fields=title,slides(objectId,pageElements(shape(text(textElements(textRun(content)))),table(tableRows(tableCells(text(textElements(textRun(content))))))))`
+  );
+  const title = String(deck?.title || 'Presentation');
+  const rawSlides = Array.isArray(deck?.slides) ? deck.slides : [];
+
+  const slides: GoogleSlideEntry[] = rawSlides.slice(0, 30).map((slide: any, idx: number) => {
+    const pieces: string[] = [];
+    const elements = Array.isArray(slide?.pageElements) ? slide.pageElements : [];
+    for (const el of elements) {
+      const textEls = el?.shape?.text?.textElements;
+      if (Array.isArray(textEls)) {
+        const blockText = textEls
+          .map((te: any) => String(te?.textRun?.content || ''))
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (blockText) pieces.push(blockText);
+      }
+      const tableRows = el?.table?.tableRows;
+      if (Array.isArray(tableRows)) {
+        for (const row of tableRows) {
+          const cells = (Array.isArray(row?.tableCells) ? row.tableCells : [])
+            .map((c: any) =>
+              (Array.isArray(c?.text?.textElements) ? c.text.textElements : [])
+                .map((te: any) => String(te?.textRun?.content || ''))
+                .join('')
+                .trim()
+            )
+            .filter(Boolean);
+          if (cells.length) pieces.push(cells.join(' | '));
+        }
+      }
+    }
+    return {
+      slideNumber: idx + 1,
+      objectId: String(slide?.objectId || `slide-${idx + 1}`),
+      text: pieces.join('\n').trim(),
+    };
+  });
+
+  const outline = slides
+    .map((s) => `Slide ${s.slideNumber}: ${s.text || '(Visual slide)'}`)
+    .join('\n')
+    .slice(0, 3500);
+
+  return {
+    id: presentationId,
+    title,
+    slideCount: rawSlides.length,
+    slides,
+    outline,
+  };
+}
+
+/* ===========================
+   7. GOOGLE CONTACTS (PEOPLE API v1)
+   =========================== */
+export interface GoogleContactItem {
+  resourceName: string;
+  name: string;
+  email: string;
+  phone: string;
+  organization: string;
+}
+
+export async function listGoogleContacts(options?: {
+  query?: string;
+  pageSize?: number;
+}): Promise<GoogleContactItem[]> {
+  const pageSize = Math.min(Math.max(options?.pageSize || 50, 1), 100);
+  const params = new URLSearchParams({
+    personFields: 'names,emailAddresses,phoneNumbers,organizations',
+    pageSize: String(pageSize),
+    sortOrder: 'FIRST_NAME_ASCENDING',
+  });
+
+  const data = await workspaceFetch<{ connections?: any[] }>(
+    `https://people.googleapis.com/v1/people/me/connections?${params.toString()}`
+  );
+
+  const items: GoogleContactItem[] = (Array.isArray(data?.connections) ? data.connections : [])
+    .map((p: any) => {
+      const name = String(p?.names?.[0]?.displayName || '').trim();
+      const email = String(p?.emailAddresses?.[0]?.value || '').trim();
+      const phone = String(p?.phoneNumbers?.[0]?.value || '').trim();
+      const orgName = String(p?.organizations?.[0]?.name || '').trim();
+      const orgTitle = String(p?.organizations?.[0]?.title || '').trim();
+      const organization = [orgTitle, orgName].filter(Boolean).join(' · ');
+      return {
+        resourceName: String(p?.resourceName || ''),
+        name: name || email || phone || '(Unnamed contact)',
+        email,
+        phone,
+        organization,
+      };
+    })
+    .filter((c) => Boolean(c.name));
+
+  const q = (options?.query || '').trim().toLowerCase();
+  if (!q) return items;
+  return items.filter(
+    (c) =>
+      c.name.toLowerCase().includes(q) ||
+      c.email.toLowerCase().includes(q) ||
+      c.phone.toLowerCase().includes(q) ||
+      c.organization.toLowerCase().includes(q)
+  );
+}
+
+/* ===========================
    CHAT INTENT DETECTORS
    =========================== */
 const CALENDAR_INTENT =
   /\b(takvim|calendar|etkinlik|toplantı|meeting|schedule|programım|randevu|event|events|bugün\s+ne\s+var|yarın\s+ne\s+var|agenda)\b/i;
 
 const DRIVE_INTENT =
-  /\b(drive|google\s*drive|dosyalarım|dosyam|klasör|files?|folder|spreadsheet|slayt|slides?|pdf)\b/i;
+  /\b(drive|google\s*drive|dosyalarım|dosyam|klasör|files?|folder|pdf)\b/i;
 
 const DOCS_INTENT =
   /\b(google\s*docs?|doküman|dokümanlar|belge|belgelerim|document|documents|notlarım)\b/i;
+
+const SHEETS_INTENT =
+  /\b(google\s*sheets?|sheets?|spreadsheets?|e-?tablo|e-?tablolar|tablolarım|tablom|google\s+tablo|bütçe\s+tablom|excel|csv)\b/i;
+
+const SLIDES_INTENT =
+  /\b(google\s*slides?|slides?|slayt|slaytlar|sunum|sunumlar|sunumum|presentation|presentations|pitch\s*deck|deck)\b/i;
+
+const CONTACTS_INTENT =
+  /\b(google\s*contacts?|contacts?|kişiler|kişilerim|rehber|rehberim|telefon\s+numarası|e-?posta\s+adresi\s+ne|contact\s+info)\b/i;
 
 const TASKS_INTENT =
   /\b(tasks?|görev|görevler|görevlerim|yapılacak|yapılacaklar|to-?do|checklist|hatırlatıcı)\b/i;
@@ -688,6 +941,18 @@ export function shouldFetchDriveContext(prompt: string): boolean {
 
 export function shouldFetchDocsContext(prompt: string): boolean {
   return DOCS_INTENT.test(prompt);
+}
+
+export function shouldFetchSheetsContext(prompt: string): boolean {
+  return SHEETS_INTENT.test(prompt);
+}
+
+export function shouldFetchSlidesContext(prompt: string): boolean {
+  return SLIDES_INTENT.test(prompt);
+}
+
+export function shouldFetchContactsContext(prompt: string): boolean {
+  return CONTACTS_INTENT.test(prompt);
 }
 
 export function shouldFetchTasksContext(prompt: string): boolean {

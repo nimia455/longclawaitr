@@ -619,6 +619,90 @@ export function AutoModelLogo({ className = 'w-[19px] h-[19px]' }: { className?:
   );
 }
 
+/**
+ * Longclaw Shina: Fast creativity emblem — interlocking rings in luminous sunrise amber-coral-rose
+ * gradient with a crisp 4-point spark accent.
+ */
+export function ShinaLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `shina-r1-${id}`;
+  const ring2 = `shina-r2-${id}`;
+  const spark = `shina-sp-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="2" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F59E0B" />
+          <stop offset="50%" stopColor="#F97316" />
+          <stop offset="100%" stopColor="#EC4899" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="29" y1="3" x2="3" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE047" />
+          <stop offset="50%" stopColor="#FB7185" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </linearGradient>
+        <linearGradient id={spark} x1="21" y1="2" x2="30" y2="10" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="55%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#F97316" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.5}
+        highlightOpacity={0.44}
+      />
+      <path
+        d="M25.7 2.4L26.6 5.0L29.2 5.9L26.6 6.8L25.7 9.4L24.8 6.8L22.2 5.9L24.8 5.0L25.7 2.4Z"
+        fill={`url(#${spark})`}
+      />
+    </svg>
+  );
+}
+
+/**
+ * Longclaw Clana: Deep reasoning emblem — interlocking rings in calm deep teal-sapphire-indigo
+ * gradient with a serene crystalline center core.
+ */
+export function ClanaLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
+  const id = useSafeId();
+  const ring1 = `clana-r1-${id}`;
+  const ring2 = `clana-r2-${id}`;
+  const core = `clana-cr-${id}`;
+
+  return (
+    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={ring1} x1="3" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0F766E" />
+          <stop offset="50%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#4338CA" />
+        </linearGradient>
+        <linearGradient id={ring2} x1="29" y1="3" x2="3" y2="29" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5EEAD4" />
+          <stop offset="50%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#312E81" />
+        </linearGradient>
+        <linearGradient id={core} x1="13" y1="13" x2="19" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#99F6E4" />
+          <stop offset="55%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#4F46E5" />
+        </linearGradient>
+      </defs>
+      <SculptedRings
+        stroke1={`url(#${ring1})`}
+        stroke2={`url(#${ring2})`}
+        strokeWidth={3.5}
+        highlightOpacity={0.42}
+      />
+      <circle cx="16" cy="16" r="2.1" fill={`url(#${core})`} />
+      <circle cx="15.4" cy="15.35" r="0.65" fill="#FFFFFF" opacity="0.65" />
+    </svg>
+  );
+}
+
 export function ModelLogo({
   modelId,
   className = 'w-[19px] h-[19px]',
@@ -628,6 +712,12 @@ export function ModelLogo({
 }) {
   if (modelId === 'longclaw-auto') {
     return <AutoModelLogo className={className} />;
+  }
+  if (modelId === 'longclaw-shina') {
+    return <ShinaLogo className={className} />;
+  }
+  if (modelId === 'longclaw-clana') {
+    return <ClanaLogo className={className} />;
   }
   if (modelId === 'longclaw-ultracode-1.1') {
     return <UltraCode11Logo className={className} />;
@@ -1006,4 +1096,101 @@ export function GitHubIcon({ className = 'w-5 h-5' }: { className?: string }) {
     </svg>
   );
 }
+
+export function GoogleSheetsIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        fill="#0F9D58"
+        d="M6 2.5h8l5 5v12.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15.5a2 2 0 0 1 2-2z"
+      />
+      <path fill="#87CEAC" d="M14 2.5l5 5h-5v-5z" />
+      <rect x="7.5" y="10.5" width="9" height="7.5" rx="0.9" stroke="#FFFFFF" strokeWidth="1.4" />
+      <path d="M7.5 14.25h9M11.6 10.5v7.5" stroke="#FFFFFF" strokeWidth="1.35" />
+    </svg>
+  );
+}
+
+export function GoogleSlidesIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        fill="#F4B400"
+        d="M6 2.5h8l5 5v12.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15.5a2 2 0 0 1 2-2z"
+      />
+      <path fill="#FDE293" d="M14 2.5l5 5h-5v-5z" />
+      <rect x="7.5" y="11" width="9" height="6.5" rx="1" stroke="#FFFFFF" strokeWidth="1.5" />
+      <rect x="9.6" y="13" width="4.8" height="2.5" rx="0.4" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+export function GoogleContactsIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" fill="#1A73E8" />
+      <circle cx="12" cy="9.2" r="3" fill="#FFFFFF" />
+      <path
+        d="M6.8 17.5c.95-2.35 3-3.6 5.2-3.6s4.25 1.25 5.2 3.6"
+        stroke="#FFFFFF"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function NotionIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="3.4" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M8.5 16.5V7.8l7 8.7V7.8"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function LinearIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.4" fill="#5E6AD2" />
+      <path
+        d="M5.4 13.8l4.8 4.8M4.8 10.6l8.6 8.6M6.8 7.6l9.6 9.6"
+        stroke="#FFFFFF"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function GoogleMapsIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 2.2c-2.64 0-4.98 1.24-6.48 3.17l3.7 3.11c.68-.93 1.78-1.53 3.01-1.53 1.07 0 2.02.46 2.68 1.19l3.58-3.02C16.99 3.35 14.64 2.2 12 2.2Z"
+      />
+      <path
+        fill="#4285F4"
+        d="M18.49 5.12 14.91 8.14c.58.65.94 1.51.94 2.46 0 .93-.34 1.78-.9 2.43l3.64 3.06c1.21-1.45 1.94-3.32 1.94-5.36 0-2.16-.79-4.14-2.04-5.61Z"
+      />
+      <path
+        fill="#FBBC04"
+        d="M5.52 5.37C4.24 6.84 3.47 8.79 3.47 10.92c0 2.07.76 3.96 2.02 5.42l3.7-3.11c-.59-.65-.95-1.52-.95-2.48 0-.96.36-1.83.98-2.47l-3.7-2.91Z"
+      />
+      <path
+        fill="#34A853"
+        d="M14.95 13.03c-.66.75-1.64 1.22-2.72 1.22-1.26 0-2.36-.62-3.04-1.57l-3.7 3.11c1.38 1.65 3.44 3.43 5.29 5.65.58.7 1.66.7 2.24 0 1.89-2.26 3.99-4.08 5.57-5.35l-3.64-3.06Z"
+      />
+      <circle cx="12" cy="10.6" r="2.75" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
 

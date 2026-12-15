@@ -14,7 +14,8 @@ export type WidgetType =
   | 'game2048'
   | 'memory'
   | 'flashcards'
-  | 'palette';
+  | 'palette'
+  | 'maps';
 
 export type WidgetCategory = 'productivity' | 'tools' | 'games';
 
@@ -45,6 +46,10 @@ export interface InlineWidgetSpec {
   noteText?: string;
   minutes?: number;
   cities?: string[];
+  mapQuery?: string;
+  mapOrigin?: string;
+  mapDestination?: string;
+  mapTravelMode?: 'DRIVING' | 'WALKING' | 'BICYCLING' | 'TRANSIT';
 }
 
 export interface WidgetCatalogEntry {
@@ -69,6 +74,7 @@ export const VALID_WIDGET_TYPES = new Set<WidgetType>([
   'memory',
   'flashcards',
   'palette',
+  'maps',
 ]);
 
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
@@ -107,6 +113,12 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
     category: 'productivity',
     label: { en: 'Flashcards', tr: 'Çalışma Kartları' },
     shortDesc: { en: 'Flip & study deck', tr: 'Çevir ve ezberle kartları' },
+  },
+  {
+    type: 'maps',
+    category: 'tools',
+    label: { en: 'Google Maps', tr: 'Google Haritalar' },
+    shortDesc: { en: 'Live places & directions', tr: 'Canlı yerler ve yol tarifi' },
   },
   {
     type: 'calculator',
@@ -228,6 +240,16 @@ function normalizeWidgetType(raw: unknown): WidgetType | null {
     colorpalette: 'palette',
     colors: 'palette',
     renk: 'palette',
+    maps: 'maps',
+    map: 'maps',
+    googlemaps: 'maps',
+    harita: 'maps',
+    haritalar: 'maps',
+    googleharitalar: 'maps',
+    directions: 'maps',
+    route: 'maps',
+    yoltarifi: 'maps',
+    places: 'maps',
   };
   const resolved = aliases[cleaned];
   return resolved && VALID_WIDGET_TYPES.has(resolved) ? resolved : null;
@@ -322,6 +344,21 @@ export function extractWidgetBlocks(markdown: string): InlineWidgetSpec[] {
           .filter((c: any) => typeof c === 'string' && c.trim())
           .map((c: string) => c.trim())
           .slice(0, 8);
+      }
+      if (typeof parsed.query === 'string' && parsed.query.trim()) {
+        spec.mapQuery = parsed.query.trim().slice(0, 200);
+      }
+      if (typeof parsed.origin === 'string' && parsed.origin.trim()) {
+        spec.mapOrigin = parsed.origin.trim().slice(0, 200);
+      }
+      if (typeof parsed.destination === 'string' && parsed.destination.trim()) {
+        spec.mapDestination = parsed.destination.trim().slice(0, 200);
+      }
+      if (typeof parsed.travelMode === 'string') {
+        const tm = parsed.travelMode.trim().toUpperCase();
+        if (tm === 'DRIVING' || tm === 'WALKING' || tm === 'BICYCLING' || tm === 'TRANSIT') {
+          spec.mapTravelMode = tm;
+        }
       }
 
       specs.push(spec);

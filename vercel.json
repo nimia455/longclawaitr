@@ -5,7 +5,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "{public/downloads/**,desktop/**,android-app/**,.github/workflows/**}"
     }
   },
   "headers": [
@@ -35,6 +36,23 @@
       ]
     },
     {
+      "source": "/downloads/(.*\\.exe)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/octet-stream"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"Longclaw-Setup-1.3.0.exe\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -50,7 +68,7 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api(?:/|$)|.*\\.[^/]+$).*)",
+      "source": "/((?!api(?:/|$)|downloads(?:/|$)|.*\\.[^/]+$).*)",
       "destination": "/index.html"
     }
   ]

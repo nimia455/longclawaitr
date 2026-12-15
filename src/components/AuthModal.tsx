@@ -31,6 +31,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  signOut,
   updateProfile,
   sendPasswordResetEmail,
   sendEmailVerification,
@@ -52,6 +53,7 @@ interface AuthModalProps {
   onOpenLegal: (type: LegalDocType) => void;
   onContinueAsGuest?: () => void;
   onAuthFlowPendingChange?: (pending: boolean) => void;
+  disableSignUp?: boolean;
 }
 
 type AuthViewMode = 'email' | 'forgot' | 'created';
@@ -114,15 +116,20 @@ export function AuthModal({
   onOpenLegal,
   onContinueAsGuest,
   onAuthFlowPendingChange,
+  disableSignUp = false,
 }: AuthModalProps) {
   const prefersReducedMotion = useReducedMotion();
   const t = TRANSLATIONS[lang];
   const a = t.auth;
   const errs = a.errors;
+  const signUpsClosedMessage =
+    lang === 'tr'
+      ? 'Longclaw’a yeni kayıtlar kapatıldı. Yalnızca mevcut hesaplarla giriş yapılabilir.'
+      : 'New sign-ups to Longclaw are closed. Existing accounts only.';
 
   const [viewMode, setViewMode] = useState<AuthViewMode>(initialResetCode ? 'forgot' : 'email');
   const [viewDirection, setViewDirection] = useState<1 | -1>(1);
-  const [tab, setTab] = useState<'in' | 'up'>(initialTab);
+  const [tab, setTab] = useState<'in' | 'up'>(disableSignUp ? 'in' : initialTab);
   const [createdName, setCreatedName] = useState('');
 
   // Email/Password states
@@ -196,7 +203,7 @@ export function AuthModal({
       setBusyAction(null);
     } else if (isOpen && !wasOpenRef.current) {
       clearCelebrationTimer();
-      setTab(initialTab);
+      setTab(disableSignUp ? 'in' : initialTab);
       setError(null);
       setInfo(null);
       setPassword('');
@@ -214,7 +221,13 @@ export function AuthModal({
       }
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, initialTab, initialResetCode]);
+  }, [isOpen, initialTab, initialResetCode, disableSignUp]);
+
+  useEffect(() => {
+    if (disableSignUp && tab === 'up') {
+      setTab('in');
+    }
+  }, [disableSignUp, tab]);
 
   // Keep reset deep-link synced if triggered while already open
   useEffect(() => {
@@ -243,6 +256,7 @@ export function AuthModal({
   };
 
   const handleSwitchTab = (nextTab: 'in' | 'up') => {
+    if (disableSignUp && nextTab === 'up') return;
     if (nextTab === tab) return;
     setTab(nextTab);
     resetMessages();
@@ -271,6 +285,19 @@ export function AuthModal({
       onAuthFlowPendingChangeRef.current?.(true);
       const res = await signInWithPopup(auth, googleProvider);
       const isNewUser = Boolean(getAdditionalUserInfo(res)?.isNewUser);
+      if (disableSignUp && isNewUser) {
+        try {
+          await res.user.delete();
+        } catch {
+          // Ignore if deletion requires fresh session; sign out immediately below
+        }
+        await signOut(auth).catch(() => {});
+        onAuthFlowPendingChangeRef.current?.(false);
+        if (isMountedRef.current) {
+          setError(signUpsClosedMessage);
+        }
+        return;
+      }
       if (res.user) {
         void syncUserProfile(res.user).catch(() => {});
       }
@@ -334,6 +361,19 @@ export function AuthModal({
       onAuthFlowPendingChangeRef.current?.(true);
       const res = await signInWithPopup(auth, appleProvider);
       const isNewUser = Boolean(getAdditionalUserInfo(res)?.isNewUser);
+      if (disableSignUp && isNewUser) {
+        try {
+          await res.user.delete();
+        } catch {
+          // Ignore if deletion requires fresh session; sign out immediately below
+        }
+        await signOut(auth).catch(() => {});
+        onAuthFlowPendingChangeRef.current?.(false);
+        if (isMountedRef.current) {
+          setError(signUpsClosedMessage);
+        }
+        return;
+      }
       if (res.user) {
         void syncUserProfile(res.user).catch(() => {});
       }
@@ -399,6 +439,12 @@ export function AuthModal({
       return;
     }
 
+    if (disableSignUp && tab === 'up') {
+      setTab('in');
+      setError(signUpsClosedMessage);
+      return;
+    }
+
     if (tab === 'up' && !acceptTos) {
       setError(errs.acceptTos);
       return;
@@ -407,7 +453,7 @@ export function AuthModal({
     try {
       setBusyAction('email');
       onAuthFlowPendingChangeRef.current?.(true);
-      if (tab === 'up') {
+      if (tab === 'up' && !disableSignUp) {
         const res = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         const trimmedName = name.trim();
         if (trimmedName) {
@@ -1020,46 +1066,54 @@ export function AuthModal({
                       </span>
                     </div>
 
-                    {/* Pure GPU-Composited Segmented Auth Mode Switch (Zero layoutId jump, zero squish) */}
-                    <div
-                      role="tablist"
-                      aria-label={a.titleDefault}
-                      className="segmented-track-3d relative grid grid-cols-2 p-1 rounded-lg mb-4 select-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="segmented-thumb-3d pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
-                        style={{
-                          transform: tab === 'up' ? 'translateX(100%)' : 'translateX(0%)',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === 'in'}
-                        onClick={() => handleSwitchTab('in')}
-                        className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
-                          tab === 'in'
-                            ? 'text-[var(--tx)] font-semibold'
-                            : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
-                        }`}
+                    {/* Sign In / Sign Up Switch (hidden completely when sign-ups are closed) */}
+                    {disableSignUp ? (
+                      <p className="text-center text-xs text-[var(--mut)] mb-4">
+                        {lang === 'tr'
+                          ? 'Yalnızca mevcut hesaplar — yeni kayıtlar kapatıldı.'
+                          : 'Existing accounts only — new sign-ups are closed.'}
+                      </p>
+                    ) : (
+                      <div
+                        role="tablist"
+                        aria-label={a.titleDefault}
+                        className="segmented-track-3d relative grid grid-cols-2 p-1 rounded-lg mb-4 select-none"
                       >
-                        {a.tabSignIn}
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === 'up'}
-                        onClick={() => handleSwitchTab('up')}
-                        className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
-                          tab === 'up'
-                            ? 'text-[var(--tx)] font-semibold'
-                            : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
-                        }`}
-                      >
-                        {a.tabSignUp}
-                      </button>
-                    </div>
+                        <span
+                          aria-hidden="true"
+                          className="segmented-thumb-3d pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+                          style={{
+                            transform: tab === 'up' ? 'translateX(100%)' : 'translateX(0%)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={tab === 'in'}
+                          onClick={() => handleSwitchTab('in')}
+                          className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            tab === 'in'
+                              ? 'text-[var(--tx)] font-semibold'
+                              : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
+                          }`}
+                        >
+                          {a.tabSignIn}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={tab === 'up'}
+                          onClick={() => handleSwitchTab('up')}
+                          className={`relative z-10 py-1.5 rounded-md text-xs transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            tab === 'up'
+                              ? 'text-[var(--tx)] font-semibold'
+                              : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
+                          }`}
+                        >
+                          {a.tabSignUp}
+                        </button>
+                      </div>
+                    )}
 
                     {/* Form with synchronized zero-jump field transitions */}
                     <form onSubmit={handleEmailAuth} noValidate>

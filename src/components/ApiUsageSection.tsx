@@ -140,6 +140,8 @@ function formatEndpointLabel(endpoint: RecentApiEvent['endpoint'], isTr: boolean
 function formatShortModelName(modelId: string, publicModel?: string): string {
   const publicNameMap: Record<string, string> = {
     'longclaw-auto': 'Longclaw Auto',
+    'longclaw-shina': 'Longclaw Shina',
+    'longclaw-clana': 'Longclaw Clana',
     'longclaw-ultracode-1.1': 'LongClaw UltraCode 1.1',
     'longclaw-ultracode-1': 'LongClaw UltraCode 1',
     'longclaw-clawing-1.3-ultra': 'Longclaw Clawing 1.3 Ultra',

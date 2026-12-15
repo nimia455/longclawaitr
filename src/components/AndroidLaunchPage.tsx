@@ -10,6 +10,7 @@ import {
   Globe,
   MessageSquarePlus,
   Mic,
+  Monitor,
   Share2,
   Smartphone,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import { Language } from '../lib/i18n';
 import { LongclawLogo } from './Icons';
 import { PWAInstallButton } from './PWAInstallButton';
 import { AndroidQrCard } from './AndroidQrCard';
+import { PcSetupSection } from './PcSetupSection';
 import { isRunningInsideNativeAndroidApp, usePWAInstall } from '../hooks/usePWAInstall';
 import { copyTextReliable } from '../lib/clipboard';
 import { EDITORIAL_EASE, EDITORIAL_VIEWPORT, LIQUID_EASE } from '../lib/motion';
@@ -26,6 +28,7 @@ interface AndroidLaunchPageProps {
   lang: Language;
   onBack: () => void;
   onOpenApp: (action?: 'new' | 'voice' | 'ultracode') => void;
+  initialPlatform?: 'pc' | 'android';
 }
 
 interface AndroidProjectInfo {
@@ -49,11 +52,23 @@ export function AndroidLaunchPage({
   lang,
   onBack,
   onOpenApp,
+  initialPlatform,
 }: AndroidLaunchPageProps) {
   const isTr = lang === 'tr';
   const prefersReducedMotion = useReducedMotion();
   const { isInstallable, isInstalled, isAndroid } = usePWAInstall();
   const isNativeApp = isRunningInsideNativeAndroidApp();
+
+  const [platform, setPlatform] = useState<'pc' | 'android'>(() => {
+    if (initialPlatform) return initialPlatform;
+    return isAndroid ? 'android' : 'pc';
+  });
+
+  useEffect(() => {
+    if (initialPlatform) {
+      setPlatform(initialPlatform);
+    }
+  }, [initialPlatform]);
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>('chat');
   const [installTab, setInstallTab] = useState<InstallMethodTab>(() =>
@@ -256,19 +271,61 @@ export function AndroidLaunchPage({
 
   return (
     <main id="main-content" className="relative z-10">
-      {/* HERO: 2-Column Balanced Android Launch Split */}
-      <section className="border-b border-[var(--bd)]/80">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-10 sm:pt-14 pb-16 sm:pb-22">
+      {/* Unified Downloads Top Bar: Back + Platform Switcher (PC Setup | Android) */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 sm:pt-12 flex flex-wrap items-center justify-between gap-4">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>{isTr ? 'Ana sayfaya dön' : 'Back to overview'}</span>
+        </button>
+
+        <div
+          role="tablist"
+          aria-label={isTr ? 'İndirme platformu seçin' : 'Choose download platform'}
+          className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--bd)] bg-[var(--surf)]"
+        >
           <button
             type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer mb-10"
+            role="tab"
+            aria-selected={platform === 'pc'}
+            onClick={() => setPlatform('pc')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              platform === 'pc'
+                ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
+                : 'text-[var(--mut)] hover:text-[var(--tx)]'
+            }`}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isTr ? 'Ana sayfaya dön' : 'Back to overview'}</span>
+            <Monitor className="w-3.5 h-3.5" />
+            <span>{isTr ? 'PC Kurulumu' : 'PC Setup'}</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={platform === 'android'}
+            onClick={() => setPlatform('android')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              platform === 'android'
+                ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
+                : 'text-[var(--mut)] hover:text-[var(--tx)]'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Android</span>
+          </button>
+        </div>
+      </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-stretch">
+      {platform === 'pc' ? (
+        <PcSetupSection lang={lang} onOpenApp={onOpenApp} />
+      ) : (
+        <>
+          {/* HERO: 2-Column Balanced Android Launch Split */}
+          <section className="border-b border-[var(--bd)]/80">
+            <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-16 sm:pb-22">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-stretch">
             {/* Left Copy & Primary Action */}
             <div className="lg:col-span-6 flex flex-col justify-center">
               <div className="flex items-center gap-2 text-xs font-medium text-[var(--mut)] mb-4">
@@ -1001,6 +1058,8 @@ export function AndroidLaunchPage({
           </div>
         </div>
       </section>
+        </>
+      )}
     </main>
   );
 }

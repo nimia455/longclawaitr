@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Maximize2, X, Check, Loader2, Pencil } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { GeneratedImageData } from '../lib/firebase';
 import { Language } from '../lib/i18n';
+import {
+  SPRING_ENTRY_ANIMATE,
+  TOOL_CARD_INITIAL,
+  TOOL_CARD_SPRING,
+} from '../lib/motion';
 
 // In-memory cache so newly generated images render instantaneously without a second round-trip
 const generatedImageDataUrlCache = new Map<string, string>();
@@ -52,6 +57,7 @@ function slugifyFilename(title: string): string {
 }
 
 export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageCardProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [downloadedFmt, setDownloadedFmt] = useState<'image' | 'svg' | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -208,7 +214,12 @@ export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageC
 
   return (
     <>
-      <div className="mt-2 space-y-2.5">
+      <motion.div
+        initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+        animate={SPRING_ENTRY_ANIMATE}
+        transition={TOOL_CARD_SPRING}
+        className="mt-2 space-y-2.5"
+      >
         <div
           className={`photo-frame-3d group relative w-full ${aspectClass} overflow-hidden rounded-2xl bg-[var(--surf)]`}
         >
@@ -309,7 +320,7 @@ export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageC
             {image.title} · {image.aspectRatio}
           </span>
         </div>
-      </div>
+      </motion.div>
 
       <AnimatePresence>
         {lightboxOpen && displaySrc && (

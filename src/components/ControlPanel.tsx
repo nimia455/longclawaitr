@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Eye,
   Loader2,
   LogIn,
   MessageSquare,
@@ -89,6 +90,7 @@ interface ControlPanelProps {
   modelMemories: ModelMemoryItem[];
   onClose: () => void;
   onOpenAuth: (tab: 'in' | 'up') => void;
+  onPreviewEndOfEra?: () => void;
 }
 
 type PanelSection = 'accounts' | 'live_chats' | 'scheduled_tasks' | 'medals' | 'model_mind' | 'settings';
@@ -188,6 +190,7 @@ export function ControlPanel({
   modelMemories,
   onClose,
   onOpenAuth,
+  onPreviewEndOfEra,
 }: ControlPanelProps) {
   const tr = lang === 'tr';
 
@@ -1375,6 +1378,7 @@ export function ControlPanel({
 
   const settingsDirty = useMemo(() => {
     return (
+      settingsDraft.endOfEraEnabled !== platformConfig.endOfEraEnabled ||
       settingsDraft.maintenanceMode !== platformConfig.maintenanceMode ||
       settingsDraft.maintenanceMessage !== platformConfig.maintenanceMessage ||
       settingsDraft.announcementEnabled !== platformConfig.announcementEnabled ||
@@ -3319,6 +3323,56 @@ export function ControlPanel({
                 </div>
 
                 <div className="border border-[var(--bd)] rounded-2xl bg-[var(--card)] divide-y divide-[var(--bd)]">
+                  {/* Setting 00: End of an Era Gate */}
+                  <div className="p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <h2 className="text-sm font-semibold text-[var(--tx)]">
+                          00. {tr ? 'Bir Devrin Sonu Ekranı (Site Kilidi)' : 'End of an Era Screen (Site Gate)'}
+                        </h2>
+                        <p className="text-xs text-[var(--mut)] mt-0.5 leading-relaxed">
+                          {tr
+                            ? 'Açıkken yönetici olmayan tüm ziyaretçileri “Bir Devrin Sonu” ekranı ve LongClaw Wrapped ile karşılar; siteye girişi engeller.'
+                            : 'When enabled, blocks all non-admin visitors behind the dark editorial End of an Era monolith and LongClaw Wrapped.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={settingsDraft.endOfEraEnabled}
+                        onClick={() =>
+                          setSettingsDraft((s) => ({ ...s, endOfEraEnabled: !s.endOfEraEnabled }))
+                        }
+                        className={`w-11 h-6 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                          settingsDraft.endOfEraEnabled ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
+                            settingsDraft.endOfEraEnabled ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {onPreviewEndOfEra && (
+                      <div className="pt-1 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onPreviewEndOfEra();
+                          }}
+                          className="btn-3d-soft inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-[var(--tx)] cursor-pointer whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {tr ? 'Ekranı ve Wrapped’ı Önizle' : 'Preview Screen & Wrapped'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Setting 01: Maintenance Mode */}
                   <div className="p-5 space-y-3">
                     <div className="flex items-start justify-between gap-4">
@@ -3406,8 +3460,8 @@ export function ControlPanel({
                       }
                       placeholder={
                         tr
-                          ? 'Duyuru metni (ör. Longclaw Clawing 1.3 artık aktif.)'
-                          : 'Announcement message shown to workspace users'
+                          ? 'Duyuru metni (ör. Longclaw 1.4 artık aktif.)'
+                          : 'Announcement message shown to workspace users (e.g. Longclaw 1.4 is live.)'
                       }
                       className="well-3d w-full px-3.5 py-2 rounded-xl text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
                     />

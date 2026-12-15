@@ -32,8 +32,21 @@ async function startServer() {
     ]);
   });
 
+  const setDownloadHeaders = (res: Response, filePath: string) => {
+    if (filePath.toLowerCase().endsWith('.exe')) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
+  };
+
   if (process.env.NODE_ENV !== 'production') {
-    app.use(express.static(path.resolve(__dirname, 'public'), { dotfiles: 'deny' }));
+    app.use(
+      express.static(path.resolve(__dirname, 'public'), {
+        dotfiles: 'deny',
+        setHeaders: setDownloadHeaders,
+      })
+    );
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
@@ -50,7 +63,13 @@ async function startServer() {
         maxAge: '1y',
       })
     );
-    app.use(express.static(distDir, { dotfiles: 'deny', index: false }));
+    app.use(
+      express.static(distDir, {
+        dotfiles: 'deny',
+        index: false,
+        setHeaders: setDownloadHeaders,
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
