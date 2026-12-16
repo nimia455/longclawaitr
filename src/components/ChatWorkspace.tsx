@@ -44,6 +44,14 @@ import {
   Lock,
   Sparkles,
   Telescope,
+  PenLine,
+  Compass,
+  Code2,
+  Blocks,
+  GitBranch,
+  Download,
+  Printer,
+  Command,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -148,9 +156,18 @@ import { RELEASE_NOTES_STORAGE_KEY, ReleaseNotesModal } from './ReleaseNotesModa
 import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
+import { CommandPalette } from './CommandPalette';
 import type { AndroidLaunchIntent } from '../hooks/usePWAInstall';
 import { readAloudController, ReadAloudState } from '../lib/readAloud';
 import { copyTextReliable } from '../lib/clipboard';
+import {
+  buildSmartFollowUps,
+  clearChatDraft,
+  downloadMarkdownFile,
+  formatChatAsMarkdown,
+  loadChatDraft,
+  saveChatDraft,
+} from '../lib/chatExport';
 import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
 import {
   extractWidgetBlocks,
@@ -296,6 +313,7 @@ interface ChatWorkspaceProps {
   fontPref: FontPreference;
   onChangeFontPref: (pref: FontPreference) => void;
   onBackToLanding: () => void;
+  onOpenCodeSpace?: () => void;
   sidebarOpen: boolean;
   onOpenSidebar: () => void;
   onToggleSidebar: () => void;
@@ -335,6 +353,7 @@ export function ChatWorkspace({
   fontPref,
   onChangeFontPref,
   onBackToLanding,
+  onOpenCodeSpace,
   sidebarOpen,
   onOpenSidebar,
   onToggleSidebar,
@@ -477,6 +496,9 @@ export function ChatWorkspace({
   const [searchQuery, setSearchQuery] = useState('');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [otherModelsOpen, setOtherModelsOpen] = useState(() =>
     OTHER_MODELS.some((m) => m.id === selectedModel)
   );
@@ -580,6 +602,7 @@ export function ChatWorkspace({
 
   // Inline safety & message editing states
   const [armedDeleteChatId, setArmedDeleteChatId] = useState<string | null>(null);
+  const deleteArmTimerRef = useRef<number | null>(null);
   const [editingUserMsgId, setEditingUserMsgId] = useState<string | null>(null);
   const [editingUserMsgDraft, setEditingUserMsgDraft] = useState('');
 
@@ -1264,6 +1287,7 @@ export function ChatWorkspace({
   };
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeStreamIdRef = useRef<number>(0);
   const streamingChatRef = useRef<{ id: string; messages: ChatMessage[] } | null>(null);
   const streamTargetTextRef = useRef<string>('');
   const streamDisplayedLenRef = useRef<number>(0);
@@ -1275,6 +1299,7 @@ export function ChatWorkspace({
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollCheckRafRef = useRef<number | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
+  const prevChatIdRef = useRef<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1389,6 +1414,8 @@ export function ChatWorkspace({
   };
 
   useEffect(() => {
+    // Reset on mount so React StrictMode double-invocation never leaves streams permanently cancelled
+    streamCancelledRef.current = false;
     const handleVisibility = () => {
       if (
         typeof document !== 'undefined' &&
@@ -1494,19 +1521,50 @@ export function ChatWorkspace({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [profileMenuOpen]);
 
-  // Sync depth and reset active code preview when chat changes
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [exportMenuOpen]);
+
+  // Sync depth, restore per-chat draft, and reset active code preview when chat changes
   useEffect(() => {
     const nextDepth: ChatDepth = currentChat?.depth || platformConfig.defaultDepth || 'mid';
     setDepth(nextDepth === 'vision' && !isUltraCodeModel(selectedModel) ? 'deep' : nextDepth);
     setCodePreview(null);
     setPreviewExpanded(false);
+    setExportMenuOpen(false);
     isNearBottomRef.current = true;
     setShowScrollToBottom(false);
+    const savedDraft = loadChatDraft(currentChat?.id);
+    setInputMessage(savedDraft);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.style.height = 'auto';
+        if (savedDraft) {
+          el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+        }
+      }
+    });
     if (voice.isRecording || voice.isTranscribing) {
       voice.cancelRecording();
     }
     setVoiceError(null);
   }, [currentChat?.id, platformConfig.defaultDepth]);
+
+  // Auto-save unsent composer drafts per chat ID
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveChatDraft(currentChat?.id, inputMessage);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [inputMessage, currentChat?.id]);
 
   // VisionDepth is exclusive to UltraCode models — automatically fall back when switching away
   useEffect(() => {
@@ -1726,7 +1784,61 @@ export function ChatWorkspace({
     setTimeout(() => searchInputRef.current?.focus(), 80);
   };
 
+  const handleExportCurrentChatMarkdown = () => {
+    if (!currentChat || !currentChat.messages?.length) return;
+    const md = formatChatAsMarkdown(currentChat, lang);
+    downloadMarkdownFile(formatChatTitle(currentChat.title), md);
+    setExportMenuOpen(false);
+    showWorkspaceToast(
+      lang === 'tr' ? 'Sohbet Markdown (.md) olarak indirildi.' : 'Chat downloaded as Markdown (.md).'
+    );
+  };
+
+  const handleCopyCurrentChatMarkdown = async () => {
+    if (!currentChat || !currentChat.messages?.length) return;
+    const md = formatChatAsMarkdown(currentChat, lang);
+    const copied = await copyTextReliable(md);
+    setExportMenuOpen(false);
+    if (copied) {
+      showWorkspaceToast(
+        lang === 'tr' ? 'Tüm sohbet Markdown olarak kopyalandı.' : 'Full chat copied as Markdown.'
+      );
+    }
+  };
+
+  const handlePrintCurrentChat = () => {
+    setExportMenuOpen(false);
+    window.setTimeout(() => window.print(), 60);
+  };
+
+  const handleBranchFromMessage = (msgIdx: number) => {
+    if (!currentChat || !currentChat.messages?.length || isStreaming) return;
+    const sliced = currentChat.messages.slice(0, msgIdx + 1).map((m, i) => ({
+      ...m,
+      id: `${m.id || `msg-${i}`}-br-${Date.now().toString(36)}`,
+    }));
+    const baseTitle = formatChatTitle(currentChat.title);
+    const branchSuffix = lang === 'tr' ? 'Dal' : 'Branch';
+    const branchTitle = baseTitle.includes(`· ${branchSuffix}`)
+      ? baseTitle
+      : `${baseTitle} · ${branchSuffix}`;
+    const newChat = onCreateChat(depth);
+    void onUpdateChatMessages(newChat.id, sliced, branchTitle);
+    showWorkspaceToast(
+      lang === 'tr' ? 'Bu yanıttan yeni bir sohbet dalı açıldı.' : 'Branched into a new conversation.'
+    );
+  };
+
   useKeyboardShortcuts([
+    {
+      key: 'j',
+      mod: true,
+      shift: false,
+      alt: false,
+      allowInInput: true,
+      enabled: !modalsOpen,
+      handler: () => setCommandPaletteOpen((prev) => !prev),
+    },
     {
       key: 'f',
       mod: true,
@@ -1742,7 +1854,7 @@ export function ChatWorkspace({
       shift: false,
       alt: false,
       allowInInput: false,
-      enabled: !modalsOpen && !settingsOpen && !connectorsOpen,
+      enabled: !modalsOpen && !settingsOpen && !connectorsOpen && !commandPaletteOpen,
       handler: () => {
         setSlashMenuDismissed(false);
         setInputMessage((prev) => (prev.trim() ? prev : '/'));
@@ -1761,7 +1873,9 @@ export function ChatWorkspace({
       enabled:
         !modalsOpen &&
         Boolean(
-          slashMenuOpen ||
+          commandPaletteOpen ||
+            exportMenuOpen ||
+            slashMenuOpen ||
             settingsOpen ||
             editingTitleId ||
             editingUserMsgId ||
@@ -1780,7 +1894,11 @@ export function ChatWorkspace({
             isStreaming
         ),
       handler: () => {
-        if (voice.isRecording || voice.isTranscribing) {
+        if (commandPaletteOpen) {
+          setCommandPaletteOpen(false);
+        } else if (exportMenuOpen) {
+          setExportMenuOpen(false);
+        } else if (voice.isRecording || voice.isTranscribing) {
           voice.cancelRecording();
         } else if (slashMenuOpen) {
           setSlashMenuDismissed(true);
@@ -1891,7 +2009,7 @@ export function ChatWorkspace({
     setSubmittingWorkspaceMutation(true);
     try {
       const finalMarkdown = await mutation.execute();
-      const targetChat = chats.find((c) => c.id === chatId);
+      const targetChat = chatsRef.current.find((c) => c.id === chatId);
       if (targetChat) {
         const updatedMsgs = (targetChat.messages || []).map((m) =>
           m.id === assistantMsgId ? { ...m, content: finalMarkdown } : m
@@ -1947,6 +2065,9 @@ export function ChatWorkspace({
       if (scrollCheckRafRef.current !== null) {
         cancelAnimationFrame(scrollCheckRafRef.current);
       }
+      if (deleteArmTimerRef.current !== null) {
+        window.clearTimeout(deleteArmTimerRef.current);
+      }
     };
   }, []);
 
@@ -1957,18 +2078,45 @@ export function ChatWorkspace({
   };
 
   useEffect(() => {
-    if (!isNearBottomRef.current) return;
     const el = messagesScrollRef.current;
-    if (streamingText && streamingChatId === currentChat?.id && el) {
+    const activeId = currentChat?.id ?? null;
+    const chatSwitched = prevChatIdRef.current !== activeId;
+    prevChatIdRef.current = activeId;
+
+    if (chatSwitched) {
+      isNearBottomRef.current = true;
+      setShowScrollToBottom(false);
+      if (el) {
+        requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight;
+        });
+      }
+      return;
+    }
+
+    if (!isNearBottomRef.current) return;
+
+    const isActiveStreaming = streamingChatId === activeId && isStreaming;
+    if (isActiveStreaming && el) {
       el.scrollTop = el.scrollHeight;
       return;
     }
+
     if (!streamingText) {
       messagesEndRef.current?.scrollIntoView({
         behavior: 'smooth',
       });
     }
-  }, [currentChat?.messages?.length, streamingText, streamingChatId, currentChat?.id]);
+  }, [
+    currentChat?.messages?.length,
+    streamingText,
+    streamingThoughts,
+    streamingDeepResearch,
+    streamingBotTurns.length,
+    streamingChatId,
+    isStreaming,
+    currentChat?.id,
+  ]);
 
   // Adjust textarea height dynamically
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -2146,6 +2294,7 @@ export function ChatWorkspace({
   };
 
   const abortActiveStreamSilently = () => {
+    activeStreamIdRef.current += 1;
     streamCancelledRef.current = true;
     stopTypewriterPacer();
     if (abortControllerRef.current) {
@@ -2179,6 +2328,7 @@ export function ChatWorkspace({
   };
 
   const handleStopStreaming = () => {
+    activeStreamIdRef.current += 1;
     streamCancelledRef.current = true;
     stopTypewriterPacer();
 
@@ -2501,6 +2651,9 @@ export function ChatWorkspace({
         ? chatsRef.current.find((c) => c.id === currentChatIdRef.current) || currentChat
         : currentChat);
 
+    // Clear saved draft immediately once a message is dispatched
+    clearChatDraft(liveCurrentChat?.id);
+
     // Find the most recent generated or attached image in the active chat for seamless follow-up edits ("şunu düzelt", etc.)
     const existingMessagesForContext =
       options?.reuseExistingHistory && options.reuseExistingHistory.length > 1
@@ -2647,7 +2800,14 @@ export function ChatWorkspace({
         : null
     );
 
-    abortControllerRef.current = new AbortController();
+    const myStreamId = ++activeStreamIdRef.current;
+    streamCancelledRef.current = false;
+    const myAbortController = new AbortController();
+    abortControllerRef.current = myAbortController;
+    const isMyStreamCancelled = () =>
+      streamCancelledRef.current ||
+      activeStreamIdRef.current !== myStreamId ||
+      myAbortController.signal.aborted;
     const startTime = Date.now();
 
     try {
@@ -2661,7 +2821,7 @@ export function ChatWorkspace({
         const botRes = await fetch(apiUrl('/api/os-agent'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: abortControllerRef.current.signal,
+          signal: myAbortController.signal,
           body: JSON.stringify({
             task: effectiveBotTask,
             lang,
@@ -2944,7 +3104,7 @@ export function ChatWorkspace({
             lang,
             history: recentHistoryForResearch,
           }),
-          signal: abortControllerRef.current.signal,
+          signal: myAbortController.signal,
         });
 
         if (!drResponse.ok) {
@@ -3066,7 +3226,7 @@ export function ChatWorkspace({
           processDrLine(buffer);
         }
 
-        if (streamCancelledRef.current) return;
+        if (isMyStreamCancelled()) return;
 
         const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
         const finalSummary: DeepResearchSummary = {
@@ -3803,7 +3963,12 @@ export function ChatWorkspace({
       const MAX_CHAT_ATTEMPTS = 3;
       const requestModel: ChatModelId = isGuest ? clampModelForGuest(selectedModel) : selectedModel;
       const requestAutoSwitch = !isGuest && requestModel === 'longclaw-auto';
-      const firebaseAuthToken = user ? await user.getIdToken().catch(() => '') : '';
+      const firebaseAuthToken = user
+        ? await Promise.race([
+            user.getIdToken().catch(() => ''),
+            new Promise<string>((resolve) => window.setTimeout(() => resolve(''), 3_000)),
+          ])
+        : '';
       const chatRequestHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
       if (firebaseAuthToken) {
         chatRequestHeaders.Authorization = `Bearer ${firebaseAuthToken}`;
@@ -3843,7 +4008,7 @@ export function ChatWorkspace({
 
       const isNonRetriableChatError = (err: any): boolean => {
         if (!err) return false;
-        if (streamCancelledRef.current || abortControllerRef.current?.signal.aborted) return true;
+        if (isMyStreamCancelled()) return true;
         if (err.nonRetriable) return true;
         const status = Number(err.httpStatus);
         if (status && [400, 401, 403, 404, 413, 422].includes(status)) return true;
@@ -3858,7 +4023,7 @@ export function ChatWorkspace({
       let lastAttemptError: any = null;
 
       for (let attempt = 1; attempt <= MAX_CHAT_ATTEMPTS; attempt++) {
-        if (streamCancelledRef.current || abortControllerRef.current?.signal.aborted) {
+        if (isMyStreamCancelled()) {
           return;
         }
 
@@ -3873,7 +4038,6 @@ export function ChatWorkspace({
         streamDisplayedLenRef.current = 0;
         streamDisplayedTextRef.current = '';
         streamDoneRef.current = false;
-        streamCancelledRef.current = false;
         setStreamingText('');
         setStreamingThoughts('');
         setStreamingSearches([]);
@@ -3888,7 +4052,7 @@ export function ChatWorkspace({
           );
         }
 
-        const parentSignal = abortControllerRef.current.signal;
+        const parentSignal = myAbortController.signal;
         const attemptController = new AbortController();
         let attemptTimedOut = false;
         const onParentAbort = () => attemptController.abort();
@@ -4041,8 +4205,7 @@ export function ChatWorkspace({
           // If the stream already delivered a meaningful answer and dropped on the tail,
           // preserve the received reply instead of discarding it or failing on the final attempt.
           if (
-            !streamCancelledRef.current &&
-            !parentSignal.aborted &&
+            !isMyStreamCancelled() &&
             accumulatedText.trim().length >= 80 &&
             (attempt >= MAX_CHAT_ATTEMPTS || rawAttemptErr?.name !== 'AbortError')
           ) {
@@ -4052,7 +4215,7 @@ export function ChatWorkspace({
           }
 
           const attemptErr =
-            attemptTimedOut && !parentSignal.aborted && !streamCancelledRef.current
+            attemptTimedOut && !isMyStreamCancelled()
               ? new Error(
                   lang === 'tr'
                     ? 'Bağlantı zaman aşımına uğradı.'
@@ -4081,7 +4244,7 @@ export function ChatWorkspace({
       // Let the smooth character-by-character typewriter finish draining the tail cleanly
       streamDoneRef.current = true;
       if (
-        !streamCancelledRef.current &&
+        !isMyStreamCancelled() &&
         streamDisplayedLenRef.current < streamTargetTextRef.current.length
       ) {
         if (typeof document !== 'undefined' && document.hidden) {
@@ -4099,7 +4262,7 @@ export function ChatWorkspace({
               resolve();
             };
             const safetyTimer = window.setTimeout(() => {
-              if (!streamCancelledRef.current) {
+              if (!isMyStreamCancelled()) {
                 streamDisplayedLenRef.current = streamTargetTextRef.current.length;
                 streamDisplayedTextRef.current = streamTargetTextRef.current;
                 setStreamingText(streamTargetTextRef.current);
@@ -4112,7 +4275,7 @@ export function ChatWorkspace({
         }
       }
 
-      if (streamCancelledRef.current) return;
+      if (isMyStreamCancelled()) return;
 
       const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
       const newAssistantMsg: ChatMessage = {
@@ -4159,8 +4322,8 @@ export function ChatWorkspace({
       }
     } catch (err: any) {
       if (
-        streamCancelledRef.current ||
-        (err?.name === 'AbortError' && abortControllerRef.current?.signal.aborted)
+        isMyStreamCancelled() ||
+        (err?.name === 'AbortError' && myAbortController.signal.aborted)
       ) {
         return;
       }
@@ -4171,34 +4334,38 @@ export function ChatWorkspace({
         content: cText.chatErrorMessage(err.message || cText.connectionError),
         createdAt: Date.now(),
       };
-      setIsStreaming(false);
-      setStreamingChatId(null);
-      setBotStatusLabel(null);
-      setStreamingBotTurns([]);
-      setStreamingBotActions([]);
-      setStreamingDeepResearch(null);
+      if (activeStreamIdRef.current === myStreamId) {
+        setIsStreaming(false);
+        setStreamingChatId(null);
+        setBotStatusLabel(null);
+        setStreamingBotTurns([]);
+        setStreamingBotActions([]);
+        setStreamingDeepResearch(null);
+      }
       void onUpdateChatMessages(targetChat.id, [...updatedWithUser, errorMsg]);
     } finally {
-      stopTypewriterPacer();
-      streamTargetTextRef.current = '';
-      streamDisplayedLenRef.current = 0;
-      streamDisplayedTextRef.current = '';
-      streamDoneRef.current = false;
-      setIsStreaming(false);
-      setStreamingChatId(null);
-      setGeneratingImage(false);
-      setCheckingWorkspaceLabel(null);
-      setBotStatusLabel(null);
-      setStreamingBotTurns([]);
-      setStreamingBotActions([]);
-      setStreamingDeepResearch(null);
-      setStreamingText('');
-      setStreamingThoughts('');
-      setStreamingSearches([]);
-      setStreamingSources([]);
-      setStreamingModelId(null);
-      abortControllerRef.current = null;
-      streamingChatRef.current = null;
+      if (activeStreamIdRef.current === myStreamId) {
+        stopTypewriterPacer();
+        streamTargetTextRef.current = '';
+        streamDisplayedLenRef.current = 0;
+        streamDisplayedTextRef.current = '';
+        streamDoneRef.current = false;
+        setIsStreaming(false);
+        setStreamingChatId(null);
+        setGeneratingImage(false);
+        setCheckingWorkspaceLabel(null);
+        setBotStatusLabel(null);
+        setStreamingBotTurns([]);
+        setStreamingBotActions([]);
+        setStreamingDeepResearch(null);
+        setStreamingText('');
+        setStreamingThoughts('');
+        setStreamingSearches([]);
+        setStreamingSources([]);
+        setStreamingModelId(null);
+        abortControllerRef.current = null;
+        streamingChatRef.current = null;
+      }
     }
   };
 
@@ -4441,17 +4608,28 @@ export function ChatWorkspace({
               <span>Longclaw</span>
             </button>
 
-            <button
-              onClick={() => onSetMobileMenuOpen(false)}
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
-              aria-label={cText.closeMenuAria}
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={onToggleSidebar}
+                className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                aria-label={cText.hideSidebar}
+                title={`${cText.hideSidebar} (${modKey}+B)`}
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onSetMobileMenuOpen(false)}
+                className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                aria-label={cText.closeMenuAria}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Primary Action & Utility Stack */}
-          <div className="space-y-1.5 shrink-0">
+          <div className="space-y-1.5 pb-3 border-b border-[var(--bd)]/70 shrink-0">
             <button
               onClick={() => {
                 onNewChat();
@@ -4468,6 +4646,25 @@ export function ChatWorkspace({
                 {modKey}K
               </span>
             </button>
+
+            {onOpenCodeSpace && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCodeSpace();
+                  onSetMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--tx)] bg-[var(--card)]/90 border border-[var(--bd)] hover:border-[var(--tx)]/25 transition-colors cursor-pointer shadow-[0_1px_2px_rgba(28,25,23,0.04)]"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Code2 className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                  <span className="truncate">LongClaw Code</span>
+                </span>
+                <span className="text-[10.5px] font-medium text-[var(--editorial-accent)] shrink-0">
+                  {lang === 'tr' ? 'Stüdyo' : 'Studio'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -4535,7 +4732,7 @@ export function ChatWorkspace({
               </span>
               <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
                 {runningScheduledIds.length > 0 && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  <Loader2 className="w-3 h-3 text-[var(--editorial-accent)] animate-spin shrink-0" />
                 )}
                 <span
                   className={
@@ -4684,13 +4881,13 @@ export function ChatWorkspace({
                           {c.pin && (
                             <Pin className="w-3 h-3 text-[var(--editorial-accent)] shrink-0" />
                           )}
-                          <span className="flex-1 truncate">{formatChatTitle(c.title)}</span>
+                          <span className="flex-1 truncate pr-1">{formatChatTitle(c.title)}</span>
 
                           <div
-                            className={`flex items-center gap-0.5 transition-opacity ${
+                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-xl ${
                               isActive
-                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
-                                : 'opacity-0 group-hover:opacity-100'
+                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--card)] md:via-[var(--card)] md:to-transparent'
+                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
                             }`}
                           >
                             <button
@@ -4698,7 +4895,7 @@ export function ChatWorkspace({
                                 e.stopPropagation();
                                 onTogglePinChat(c.id);
                               }}
-                              className={`p-2 md:p-1 rounded-lg hover:bg-[var(--surf)] cursor-pointer ${
+                              className={`p-2 md:p-1 rounded-lg hover:bg-[var(--surf-hover)] cursor-pointer ${
                                 c.pin ? 'text-[var(--editorial-accent)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
                               }`}
                               title={c.pin ? cText.unpinTitle : cText.pinTitle}
@@ -4712,7 +4909,7 @@ export function ChatWorkspace({
                                 setEditingTitleId(c.id);
                                 setEditTitleInput(formatChatTitle(c.title));
                               }}
-                              className="p-2 md:p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] cursor-pointer"
+                              className="p-2 md:p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)] cursor-pointer"
                               title={cText.renameTitle}
                             >
                               <Pencil className="w-3.5 h-3.5 md:w-3 md:h-3" />
@@ -4721,12 +4918,17 @@ export function ChatWorkspace({
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (deleteArmTimerRef.current !== null) {
+                                  window.clearTimeout(deleteArmTimerRef.current);
+                                  deleteArmTimerRef.current = null;
+                                }
                                 if (armedDeleteChatId === c.id) {
                                   setArmedDeleteChatId(null);
                                   handleDeleteChatSafe(c.id);
                                 } else {
                                   setArmedDeleteChatId(c.id);
-                                  window.setTimeout(() => {
+                                  deleteArmTimerRef.current = window.setTimeout(() => {
+                                    deleteArmTimerRef.current = null;
                                     setArmedDeleteChatId((curr) => (curr === c.id ? null : curr));
                                   }, 3500);
                                 }
@@ -4734,7 +4936,7 @@ export function ChatWorkspace({
                               className={`p-2 md:p-1 rounded-lg transition-colors cursor-pointer ${
                                 armedDeleteChatId === c.id
                                   ? 'bg-red-500 text-white hover:bg-red-600'
-                                  : 'text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf)]'
+                                  : 'text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf-hover)]'
                               }`}
                               title={
                                 armedDeleteChatId === c.id
@@ -4981,7 +5183,7 @@ export function ChatWorkspace({
       {/* Main Chat Canvas */}
       <main className="ambient-chat-canvas flex-1 flex flex-col min-w-0 h-full relative">
         {/* Calm Minimal Top Bar */}
-        <header className="@container relative z-10 h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 @[760px]:px-5 flex items-center justify-between gap-1.5 @[640px]:gap-3 bg-[var(--bg)]/92 md:bg-[var(--bg)]/84 md:backdrop-blur-md border-b border-[var(--bd)]/80 shrink-0 overflow-x-clip">
+        <header className="@container relative z-20 h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 @[760px]:px-5 flex items-center justify-between gap-1.5 @[640px]:gap-3 bg-[var(--bg)]/92 md:bg-[var(--bg)]/84 md:backdrop-blur-md border-b border-[var(--bd)]/80 shrink-0 overflow-x-clip">
           <div className="flex items-center gap-1 @[520px]:gap-2 min-w-0 flex-1 overflow-hidden">
             <button
               onClick={() => onSetMobileMenuOpen(true)}
@@ -4992,37 +5194,51 @@ export function ChatWorkspace({
               <Menu className="w-4 h-4" />
             </button>
 
-            <button
-              onClick={onToggleSidebar}
-              className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-              aria-label={sidebarOpen ? cText.hideSidebar : cText.showSidebar}
-              title={`${sidebarOpen ? cText.hideSidebar : cText.showSidebar} (${modKey}+B)`}
-            >
-              {sidebarOpen ? (
-                <PanelLeftClose className="w-4 h-4" />
-              ) : (
-                <PanelLeftOpen className="w-4 h-4" />
-              )}
-            </button>
-
             {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={onNewChat}
-                className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-                aria-label={cText.newChatTitle}
-                title={`${cText.newChatTitle} (${modKey}+K)`}
-              >
-                <SquarePen className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  onClick={onToggleSidebar}
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  aria-label={cText.showSidebar}
+                  title={`${cText.showSidebar} (${modKey}+B)`}
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onNewChat}
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  aria-label={cText.newChatTitle}
+                  title={`${cText.newChatTitle} (${modKey}+K)`}
+                >
+                  <SquarePen className="w-4 h-4" />
+                </button>
+              </>
             )}
 
-            <h2 className="font-soft text-[14px] font-semibold tracking-[-0.015em] text-[var(--tx)]/90 truncate min-w-0 flex-1">
-              {formatChatTitle(currentChat?.title)}
-            </h2>
+            {currentChat?.messages && currentChat.messages.length > 0 ? (
+              <h2 className="font-soft text-[14px] font-semibold tracking-[-0.015em] text-[var(--tx)]/90 truncate min-w-0 flex-1">
+                {formatChatTitle(currentChat?.title)}
+              </h2>
+            ) : (
+              <div className="flex-1 min-w-0" />
+            )}
           </div>
 
-          <div className="flex items-center gap-1 @[600px]:gap-2 shrink-0">
+          <div className="flex items-center gap-1 @[600px]:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="h-8 px-2 @[640px]:px-2.5 inline-flex items-center gap-1.5 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              title={`${lang === 'tr' ? 'Komut Paleti' : 'Command Palette'} (${modKey}+J)`}
+              aria-label={lang === 'tr' ? 'Komut Paleti' : 'Command Palette'}
+            >
+              <Command className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden @[640px]:inline text-[11px] font-mono tabular-nums">
+                {modKey}J
+              </span>
+            </button>
+
             {/* Clean Segmented Reasoning Depth Switch (VisionDepth unlocked exclusively for UltraCode models) */}
             <div className="segmented-track-3d h-8 flex items-center gap-0.5 p-0.5 rounded-xl text-xs shrink-0">
               {(
@@ -5085,6 +5301,72 @@ export function ChatWorkspace({
                 );
               })}
             </div>
+
+            {currentChat?.messages && currentChat.messages.length > 0 && (
+              <div ref={exportMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  className={`w-8 h-8 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    exportMenuOpen
+                      ? 'bg-[var(--surf)] text-[var(--tx)]'
+                      : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                  }`}
+                  title={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
+                  aria-label={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
+                  aria-expanded={exportMenuOpen}
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+
+                <AnimatePresence>
+                  {exportMenuOpen && (
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 4, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3, scale: 0.98 }}
+                      transition={{ duration: 0.14 }}
+                      className="surface-3d-elevated absolute right-0 top-full mt-1.5 w-56 rounded-xl p-1.5 z-40"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleExportCurrentChatMarkdown}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Markdown (.md) indir' : 'Download Markdown (.md)'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCurrentChatMarkdown()}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Markdown olarak kopyala' : 'Copy as Markdown'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePrintCurrentChat}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Yazdır / PDF kaydet' : 'Print / Save as PDF'}</span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              title={theme === 'dark' ? (lang === 'tr' ? 'Açık tema' : 'Switch to light theme') : (lang === 'tr' ? 'Koyu tema' : 'Switch to dark theme')}
+              aria-label={theme === 'dark' ? (lang === 'tr' ? 'Açık tema' : 'Switch to light theme') : (lang === 'tr' ? 'Koyu tema' : 'Switch to dark theme')}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
           </div>
         </header>
 
@@ -5202,6 +5484,7 @@ export function ChatWorkspace({
                   title: string;
                   prompt: string;
                   connector?: ConnectorId;
+                  Icon: React.ComponentType<{ className?: string }>;
                 }> = isTr
                   ? [
                       {
@@ -5210,6 +5493,7 @@ export function ChatWorkspace({
                         title: 'Yeni bir ürün lansmanı için akılda kalıcı 5 başlık ve kısa hikaye yaz',
                         prompt:
                           'Sade ve modern bir üretkenlik uygulaması lansmanı için 5 güçlü başlık önerisi ve kısa, sıcak bir açılış paragrafı yaz.',
+                        Icon: PenLine,
                       },
                       {
                         id: 'reasoning',
@@ -5217,6 +5501,7 @@ export function ChatWorkspace({
                         title: 'Karmaşık bir kararı net artı-eksi matrisiyle sakince analiz et',
                         prompt:
                           'Küçük bir ekibin monolit mimaride kalması ile mikroservislere geçmesi arasındaki takasları ilk ilkelerden analiz edip net bir karar çerçevesi kur.',
+                        Icon: Compass,
                       },
                       {
                         id: 'code',
@@ -5224,6 +5509,7 @@ export function ChatWorkspace({
                         title: 'Temiz, tip güvenli bir TypeScript bileşeni veya API tasarla',
                         prompt:
                           'Yeniden deneme (exponential backoff) ve zaman aşımı destekli, temiz ve tip güvenli bir TypeScript fetch yardımcısı yaz.',
+                        Icon: Code2,
                       },
                       {
                         id: 'workspace',
@@ -5231,6 +5517,7 @@ export function ChatWorkspace({
                         title: 'E-Tablolar, Slaytlar, Notion veya Linear çalışma alanını bağla',
                         prompt: '',
                         connector: 'sheets',
+                        Icon: Blocks,
                       },
                     ]
                   : [
@@ -5240,6 +5527,7 @@ export function ChatWorkspace({
                         title: 'Craft 5 memorable launch headlines and an opening story',
                         prompt:
                           'Brainstorm 5 sharp launch headlines and a warm, memorable opening paragraph for a calm modern workspace app.',
+                        Icon: PenLine,
                       },
                       {
                         id: 'reasoning',
@@ -5247,6 +5535,7 @@ export function ChatWorkspace({
                         title: 'Break down a high-stakes trade-off from first principles',
                         prompt:
                           'Analyze the trade-offs between keeping a modular monolith versus splitting into microservices for a 6-person engineering team, and give a clear decision framework.',
+                        Icon: Compass,
                       },
                       {
                         id: 'code',
@@ -5254,6 +5543,7 @@ export function ChatWorkspace({
                         title: 'Write a clean, type-safe utility with proper edge handling',
                         prompt:
                           'Write a clean, strictly typed TypeScript fetch wrapper with AbortController timeouts, exponential backoff retries, and typed error handling.',
+                        Icon: Code2,
                       },
                       {
                         id: 'workspace',
@@ -5261,15 +5551,25 @@ export function ChatWorkspace({
                         title: 'Connect Sheets, Slides, Contacts, Notion, or Linear to chat',
                         prompt: '',
                         connector: 'sheets',
+                        Icon: Blocks,
                       },
                     ];
+
+                const activeDepthLabel =
+                  depth === 'fast'
+                    ? cText.depthFast
+                    : depth === 'deep'
+                      ? cText.depthDeep
+                      : depth === 'vision'
+                        ? cText.depthVision
+                        : cText.depthMid;
 
                 return (
                   <div className="flex-1 flex flex-col items-center justify-center py-8 sm:py-12 px-1 sm:px-2 space-y-7 animate-up max-w-[44rem] mx-auto w-full">
                     {/* Warm Editorial Greeting */}
-                    <div className="flex flex-col items-center text-center space-y-3">
+                    <div className="flex flex-col items-center text-center space-y-2.5">
                       <LongclawLogo
-                        className="w-12 h-12 sm:w-14 sm:h-14 text-[var(--tx)] select-none opacity-95"
+                        className="w-12 h-12 sm:w-14 sm:h-14 text-[var(--tx)] select-none opacity-95 mb-0.5"
                         aria-hidden="true"
                       />
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -5283,34 +5583,44 @@ export function ChatWorkspace({
                           size="md"
                         />
                       </div>
+                      <p className="text-[12.5px] text-[var(--mut)] tracking-[-0.005em]">
+                        {activeModelDisplayName} · {activeDepthLabel}
+                      </p>
                     </div>
 
                     {/* Curated 2x2 Editorial Starter Grid — Single Elevation, Hairline Borders */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
-                      {starterCards.map((card, cardIdx) => (
-                        <motion.button
-                          key={card.id}
-                          type="button"
-                          initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
-                          animate={SPRING_ENTRY_ANIMATE}
-                          transition={{ ...TOOL_CARD_SPRING, delay: cardIdx * 0.035 }}
-                          onClick={() => {
-                            if (card.connector) {
-                              openConnectors(card.connector);
-                              return;
-                            }
-                            void handleSendMessage(card.prompt);
-                          }}
-                          className="group text-left rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/25 px-4 py-3.5 transition-colors cursor-pointer shadow-[var(--sh-card)] hover:-translate-y-[1px]"
-                        >
-                          <p className="text-[11px] font-medium text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-colors">
-                            {card.eyebrow}
-                          </p>
-                          <p className="text-[13px] font-medium text-[var(--tx)] mt-1 leading-snug">
-                            {card.title}
-                          </p>
-                        </motion.button>
-                      ))}
+                      {starterCards.map((card, cardIdx) => {
+                        const CardIcon = card.Icon;
+                        return (
+                          <motion.button
+                            key={card.id}
+                            type="button"
+                            initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
+                            animate={SPRING_ENTRY_ANIMATE}
+                            transition={{ ...TOOL_CARD_SPRING, delay: cardIdx * 0.035 }}
+                            onClick={() => {
+                              if (card.connector) {
+                                openConnectors(card.connector);
+                                return;
+                              }
+                              void handleSendMessage(card.prompt);
+                            }}
+                            className="group text-left rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/25 px-4 py-3.5 transition-all duration-150 cursor-pointer shadow-[var(--sh-card)] hover:-translate-y-[1px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-colors">
+                                <CardIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span>{card.eyebrow}</span>
+                              </span>
+                              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)]/50 group-hover:text-[var(--tx)] group-hover:translate-x-[1px] group-hover:-translate-y-[1px] transition-all shrink-0" />
+                            </div>
+                            <p className="text-[13.5px] font-medium text-[var(--tx)] mt-1.5 leading-snug">
+                              {card.title}
+                            </p>
+                          </motion.button>
+                        );
+                      })}
                     </div>
 
                     {/* Quiet Connected-Tools Strip */}
@@ -5431,7 +5741,7 @@ export function ChatWorkspace({
                               if (!cmdMatch) return msg.content;
                               return (
                                 <>
-                                  <span className="font-semibold text-[var(--editorial-accent)]">
+                                  <span className="font-semibold text-amber-300">
                                     {cmdMatch[1]}
                                   </span>
                                   {cmdMatch[2]}
@@ -5660,8 +5970,8 @@ export function ChatWorkspace({
                                 transition={TOOL_CARD_SPRING}
                                 className="pt-3 mt-2 border-t border-[var(--bd)]/75 space-y-2"
                               >
-                                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--mut)]">
-                                  <Globe className="w-3 h-3 shrink-0" />
+                                <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--mut)]">
+                                  <Globe className="w-3.5 h-3.5 shrink-0" />
                                   <span>{cText.sourcesLabel}</span>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -5755,7 +6065,12 @@ export function ChatWorkspace({
                             </div>
                           );
                         }
+                        const followUps =
+                          isLatestMsg && !isStreaming && !isErrorMsg
+                            ? buildSmartFollowUps(cleanSpeechText, lang)
+                            : [];
                         return (
+                          <div className="print-hide space-y-2.5">
                           <div
                             className={`flex flex-wrap items-center gap-1.5 pt-1 text-xs text-[var(--mut)] transition-opacity duration-200 ${
                               isLatestMsg || isReadingThis || widgetPickerMsgId === msg.id
@@ -5854,6 +6169,22 @@ export function ChatWorkspace({
                               </button>
                             )}
 
+                            {!isStreaming && (
+                              <button
+                                type="button"
+                                onClick={() => handleBranchFromMessage(idx)}
+                                title={
+                                  lang === 'tr'
+                                    ? 'Bu yanıttan yeni bir sohbet dalı başlat'
+                                    : 'Branch a new conversation from here'
+                                }
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              >
+                                <GitBranch className="w-3 h-3" />
+                                <span>{lang === 'tr' ? 'Dallandır' : 'Branch'}</span>
+                              </button>
+                            )}
+
                             {idx === (currentChat?.messages?.length || 0) - 1 && (
                               <button
                                 onClick={handleRegenerate}
@@ -5873,6 +6204,24 @@ export function ChatWorkspace({
                                 <span>{getChatModelOption(msg.modelId).shortName}</span>
                               </span>
                             )}
+                          </div>
+
+                          {/* Contextual Zero-Pill Editorial Follow-Up Actions */}
+                          {followUps.length > 0 && (
+                            <div className="pt-2 border-t border-[var(--bd)]/55 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
+                              {followUps.map((fu) => (
+                                <button
+                                  key={fu.label}
+                                  type="button"
+                                  onClick={() => void handleSendMessage(fu.prompt)}
+                                  className="group/fu inline-flex items-center gap-1 text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                                >
+                                  <span>{fu.label}</span>
+                                  <ArrowUpRight className="w-3 h-3 opacity-55 group-hover/fu:opacity-100 group-hover/fu:text-[var(--editorial-accent)] group-hover/fu:translate-x-[1px] group-hover/fu:-translate-y-[1px] transition-all" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           </div>
                         );
                       })()}
@@ -6053,7 +6402,7 @@ export function ChatWorkspace({
         </div>
 
         {/* Bottom Floating Composer Dock with Soft Top Dissolve */}
-        <div className="relative z-10 px-3 pt-1 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-1 sm:pb-6 bg-transparent shrink-0">
+        <div className="print-hide relative z-10 px-3 pt-1 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-1 sm:pb-6 bg-transparent shrink-0">
           <div
             aria-hidden="true"
             className="chat-composer-fade pointer-events-none absolute inset-x-0 -top-9 h-10"
@@ -6208,7 +6557,7 @@ export function ChatWorkspace({
                   void processIncomingFiles(e.dataTransfer.files);
                 }
               }}
-              className={`composer-3d relative rounded-[22px] px-3.5 pt-3.5 pb-2.5 sm:px-4 sm:pt-4 sm:pb-3 ${
+              className={`composer-3d relative rounded-[24px] px-4 pt-3.5 pb-2.5 sm:px-4.5 sm:pt-4 sm:pb-3 ${
                 isDraggingFiles ? 'ring-2 ring-[var(--editorial-accent)]/35 border-[var(--editorial-accent)]' : ''
               }`}
             >
@@ -7314,6 +7663,52 @@ export function ChatWorkspace({
         }))}
         modelMemories={modelMemories}
         onCommitExchange={handleCommitVoiceExchange}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        lang={lang}
+        theme={theme}
+        modKey={modKey}
+        chats={chats}
+        currentChatId={currentChat?.id || null}
+        hasActiveMessages={Boolean(currentChat?.messages && currentChat.messages.length > 0)}
+        selectedModel={selectedModel}
+        availableModels={isGuest ? GUEST_MODELS : [...FAMILY_MODELS, ...OTHER_MODELS]}
+        depth={depth}
+        botMode={botMode}
+        deepResearchMode={deepResearchMode}
+        imageMode={imageMode}
+        canUseImageGen={platformConfig.imageGenEnabled || isAdminUser}
+        onSelectChat={(id) => {
+          onSelectChat(id);
+          onSetMobileMenuOpen(false);
+        }}
+        onNewChat={() => {
+          onNewChat();
+          onSetMobileMenuOpen(false);
+        }}
+        onOpenCodeSpace={onOpenCodeSpace}
+        onSelectModel={(modelId) => {
+          const nextId = isGuest ? clampModelForGuest(modelId) : modelId;
+          setSelectedModel(nextId);
+          try {
+            localStorage.setItem(isGuest ? 'lc_guest_selected_model' : 'lc_selected_model', nextId);
+          } catch {}
+        }}
+        onSelectDepth={(nextDepth) => setDepth(nextDepth)}
+        onToggleTheme={onToggleTheme}
+        onToggleLang={() => onChangeLang(lang === 'tr' ? 'en' : 'tr')}
+        onOpenConnectors={() => openConnectors('gmail')}
+        onOpenScheduled={() => openScheduledChats('')}
+        onOpenSettings={() => openSettings('profile')}
+        onToggleBotMode={() => setBotMode((prev) => !prev)}
+        onToggleDeepResearch={() => setDeepResearchMode((prev) => !prev)}
+        onToggleImageMode={() => setImageMode((prev) => !prev)}
+        onExportMarkdown={handleExportCurrentChatMarkdown}
+        onCopyMarkdown={() => void handleCopyCurrentChatMarkdown()}
+        onPrintChat={handlePrintCurrentChat}
       />
     </div>
   );

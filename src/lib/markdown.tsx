@@ -90,11 +90,11 @@ function CodeBlock({
     <div className="my-4 w-full max-w-full rounded-xl overflow-hidden border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)]">
       <div className="px-4 py-2 border-b border-[var(--bd)]/80 bg-[var(--surf)]/65 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11.5px] font-medium text-[var(--mut)] truncate">
+          <span className="font-mono text-[11.5px] font-medium text-[var(--mut)] truncate">
             {displayLang || 'code'}
           </span>
           {lineCount > 12 && (
-            <span className="text-[10.5px] tabular-nums text-[var(--mut)]/75 shrink-0">
+            <span className="font-mono text-[10.5px] tabular-nums text-[var(--mut)]/75 shrink-0">
               · {lineCount}L
             </span>
           )}
@@ -157,9 +157,7 @@ function CodeBlock({
         }`}
       >
         <code>
-          {isStreamingTail && code.length <= 180
-            ? renderAnimatedTailText(code, `code-${blockIndex}`)
-            : code}
+          {code}
           {isStreamingTail && <StreamCursor />}
         </code>
       </pre>
@@ -190,7 +188,7 @@ function renderInlineMarkdown(
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const tokenRegex =
-    /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|(^|[^\w*])\*(?!\s)((?:[^*\n]*[^\s*]|[^\s*]))\*(?!\w)/g;
+    /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|(^|[^\w*])\*(?!\s)((?:[^*\n]*[^\s*]|[^\s*]))\*(?!\w)|(^|[^\w_])_(?!\s)((?:[^_\n]*[^\s_]|[^\s_]))_(?!\w)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -200,8 +198,13 @@ function renderInlineMarkdown(
     const fullMatch = match[0];
     const matchStart = match.index;
 
-    // Italic pattern captures an optional leading non-asterisk character in group 6
-    const italicPrefix = match[6] && match[7] ? match[6] : '';
+    // Italic patterns capture an optional leading boundary character in group 6 (*) or group 8 (_)
+    const italicPrefix =
+      match[6] && match[7] !== undefined
+        ? match[6]
+        : match[8] && match[9] !== undefined
+          ? match[8]
+          : '';
     const effectiveStart = matchStart + italicPrefix.length;
 
     if (effectiveStart > lastIndex) {
@@ -253,11 +256,12 @@ function renderInlineMarkdown(
           {renderInlineMarkdown(match[5], `${key}-s`, isFinalTokenAtEnd)}
         </del>
       );
-    } else if (match[7] !== undefined) {
-      // Italic
+    } else if (match[7] !== undefined || match[9] !== undefined) {
+      // Italic (*...* or _..._) with recursive inline formatting support
+      const italicContent = match[7] !== undefined ? match[7] : match[9];
       nodes.push(
         <em key={key} className="italic">
-          {isFinalTokenAtEnd ? renderAnimatedTailText(match[7], `${key}-em`) : match[7]}
+          {renderInlineMarkdown(italicContent, `${key}-em`, isFinalTokenAtEnd)}
         </em>
       );
     }
@@ -959,6 +963,38 @@ function renderTextSegment(
     listItems = [];
   };
 
+  let quoteLines: { text: string; lineIdx: number }[] = [];
+  const flushQuote = () => {
+    if (quoteLines.length === 0) return;
+    const firstIdx = quoteLines[0].lineIdx;
+    elements.push(
+      <blockquote
+        key={`${baseKey}-bq-${firstIdx}`}
+        className="my-3.5 rounded-xl bg-[var(--surf)]/75 border border-[var(--bd)]/70 px-4 py-3 font-display italic text-[15px] leading-[1.7] text-[var(--tx)]/88 space-y-1.5"
+      >
+        {quoteLines.map((qLine, qIdx) => {
+          const isLineActive = isStreamingTail && qLine.lineIdx === lastContentLineIdx;
+          if (isLineActive) cursorPlaced = true;
+          if (!qLine.text.trim()) {
+            return <div key={`${baseKey}-bq-${firstIdx}-${qIdx}`} className="h-1" />;
+          }
+          return (
+            <p key={`${baseKey}-bq-${firstIdx}-${qIdx}`} className="break-words">
+              {renderInlineMarkdown(qLine.text, `${baseKey}-bq-${firstIdx}-${qIdx}`, isLineActive)}
+              {isLineActive && <StreamCursor />}
+            </p>
+          );
+        })}
+      </blockquote>
+    );
+    quoteLines = [];
+  };
+
+  const flushBlocks = () => {
+    flushList();
+    flushQuote();
+  };
+
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
     const trimmed = line.trim();
@@ -969,7 +1005,7 @@ function renderTextSegment(
       idx + 1 < lines.length &&
       isTableSeparatorLine(lines[idx + 1])
     ) {
-      flushList();
+      flushBlocks();
       const headers = splitTableRow(trimmed);
       const explicitAlignments = parseTableAlignments(lines[idx + 1], headers.length);
       const rows: string[][] = [];
@@ -1007,7 +1043,7 @@ function renderTextSegment(
 
     // Horizontal rule
     if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
-      flushList();
+      flushBlocks();
       elements.push(
         <hr key={`${baseKey}-${idx}`} className="my-3 border-t border-[var(--bd)]" />
       );
@@ -1018,7 +1054,7 @@ function renderTextSegment(
 
     // Headers
     if (trimmed.startsWith('##### ')) {
-      flushList();
+      flushBlocks();
       if (isActiveLine) cursorPlaced = true;
       elements.push(
         <h6
@@ -1032,7 +1068,7 @@ function renderTextSegment(
       continue;
     }
     if (trimmed.startsWith('#### ')) {
-      flushList();
+      flushBlocks();
       if (isActiveLine) cursorPlaced = true;
       elements.push(
         <h5
@@ -1046,7 +1082,7 @@ function renderTextSegment(
       continue;
     }
     if (trimmed.startsWith('### ')) {
-      flushList();
+      flushBlocks();
       if (isActiveLine) cursorPlaced = true;
       elements.push(
         <h4
@@ -1060,7 +1096,7 @@ function renderTextSegment(
       continue;
     }
     if (trimmed.startsWith('## ')) {
-      flushList();
+      flushBlocks();
       if (isActiveLine) cursorPlaced = true;
       elements.push(
         <h3
@@ -1074,7 +1110,7 @@ function renderTextSegment(
       continue;
     }
     if (trimmed.startsWith('# ')) {
-      flushList();
+      flushBlocks();
       if (isActiveLine) cursorPlaced = true;
       elements.push(
         <h2
@@ -1090,6 +1126,7 @@ function renderTextSegment(
 
     // Unordered List
     if (/^[-*•]\s+/.test(trimmed)) {
+      flushQuote();
       if (isNumbered) flushList();
       isNumbered = false;
       listItems.push({ text: trimmed.replace(/^[-*•]\s+/, ''), lineIdx: idx });
@@ -1098,29 +1135,24 @@ function renderTextSegment(
 
     // Numbered List
     if (/^\d+[.)]\s+/.test(trimmed)) {
+      flushQuote();
       if (!isNumbered && listItems.length > 0) flushList();
       isNumbered = true;
       listItems.push({ text: trimmed.replace(/^\d+[.)]\s+/, ''), lineIdx: idx });
       continue;
     }
 
-    // Quote
-    if (trimmed.startsWith('> ')) {
+    // Quote (group consecutive > lines into a single blockquote)
+    if (trimmed === '>' || trimmed.startsWith('> ')) {
       flushList();
-      if (isActiveLine) cursorPlaced = true;
-      elements.push(
-        <blockquote
-          key={`${baseKey}-${idx}`}
-          className="my-3.5 rounded-xl bg-[var(--surf)]/75 px-4 py-3 font-display italic text-[15px] leading-[1.7] text-[var(--tx)]/88"
-        >
-          {renderInlineMarkdown(trimmed.slice(2), `${baseKey}-bq-${idx}`, isActiveLine)}
-          {isActiveLine && <StreamCursor />}
-        </blockquote>
-      );
+      quoteLines.push({
+        text: trimmed === '>' ? '' : trimmed.slice(2),
+        lineIdx: idx,
+      });
       continue;
     }
 
-    flushList();
+    flushBlocks();
 
     if (!trimmed) {
       continue;
@@ -1138,7 +1170,7 @@ function renderTextSegment(
     );
   }
 
-  flushList();
+  flushBlocks();
 
   if (isStreamingTail && !cursorPlaced) {
     elements.push(

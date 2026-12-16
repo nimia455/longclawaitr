@@ -136,7 +136,7 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--surf2)]/50 transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--surf)]/80 transition-colors cursor-pointer"
         aria-expanded={open}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -226,7 +226,7 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
               {/* Objective */}
               {objective && (
                 <div className="space-y-1">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--mut)]">
+                  <div className="text-[11px] font-medium text-[var(--mut)]">
                     {t.objectiveLabel}
                   </div>
                   <p className="text-[12.5px] leading-relaxed text-[var(--tx)]">{objective}</p>
@@ -236,7 +236,7 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
               {/* Planned Angles */}
               {angles.length > 0 && (
                 <div className="space-y-1">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--mut)]">
+                  <div className="text-[11px] font-medium text-[var(--mut)]">
                     {t.anglesLabel}
                   </div>
                   <ol className="space-y-1 text-[12px] text-[var(--mut)]">
@@ -255,7 +255,7 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
               {/* Executed Queries */}
               {queries.length > 0 && (
                 <div className="space-y-1">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--mut)]">
+                  <div className="text-[11px] font-medium text-[var(--mut)]">
                     {t.queriesLabel}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">

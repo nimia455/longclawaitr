@@ -311,13 +311,17 @@ export function HeroChatShowcase({
     };
   }, [currentIdx, lang, prefersReducedMotion, isInView, currentConv.q, currentConv.a, safeCount]);
 
-  // Format slash command prefix cleanly inside bubbles & composer
-  const renderPromptText = (text: string) => {
+  // Format slash command prefix cleanly inside bubbles & composer (zero-pill typography)
+  const renderPromptText = (text: string, inDarkBubble = false) => {
     const match = text.match(/^(\/[a-zA-ZçğıöşüÇĞİÖŞÜ0-9_-]+)(.*)$/);
     if (!match) return text;
     return (
       <>
-        <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded-md bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)] text-[12.5px] font-semibold align-baseline">
+        <span
+          className={`font-semibold ${
+            inDarkBubble ? 'text-amber-300' : 'text-[var(--editorial-accent)]'
+          }`}
+        >
           {match[1]}
         </span>
         <span>{match[2]}</span>
@@ -393,7 +397,7 @@ export function HeroChatShowcase({
                   transition={LIQUID_SPRING}
                   className="bubble-3d-user inline-block max-w-[88%] px-4 py-2.5 rounded-[20px] rounded-br-[6px] text-[14px] sm:text-[14.5px] font-medium leading-snug origin-bottom-right"
                 >
-                  {renderPromptText(sentQuestion)}
+                  {renderPromptText(sentQuestion, true)}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -529,23 +533,23 @@ export function HeroChatShowcase({
                               transition={LIQUID_SPRING}
                             >
                               {currentIdx === 0 && (
-                                <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-[var(--mut)]">
+                                <div className="mt-3.5 pt-3 border-t border-[var(--bd)]/75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--tx)]/88">
                                   {(lang === 'tr'
                                     ? ['Perşembe 14:00', 'Bütçe onaylı', 'Metin onayı bekleniyor']
                                     : ['Thu 14:00 review', 'Budget approved', 'Copy sign-off']
                                   ).map((item, idx) => (
                                     <motion.span
                                       key={item}
-                                      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                                       animate={{ opacity: 1, y: 0 }}
                                       transition={{
-                                        duration: 0.28,
-                                        delay: idx * 0.08,
+                                        duration: 0.24,
+                                        delay: idx * 0.07,
                                         ease: EDITORIAL_EASE,
                                       }}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surf)]/85 border border-[var(--bd)]/80 text-[var(--tx)]/88 font-medium"
+                                      className="inline-flex items-center gap-1.5 font-medium"
                                     >
-                                      <AnimatedMiniTick delay={idx * 0.08 + 0.06} />
+                                      <AnimatedMiniTick delay={idx * 0.07 + 0.05} />
                                       <span>{item}</span>
                                     </motion.span>
                                   ))}

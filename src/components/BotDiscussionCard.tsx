@@ -33,7 +33,6 @@ const BOT_META: Record<
     roleEn: string;
     roleTr: string;
     dotClass: string;
-    railClass: string;
     nameClass: string;
   }
 > = {
@@ -42,24 +41,21 @@ const BOT_META: Record<
     roleEn: 'Lead',
     roleTr: 'Lider',
     dotClass: 'bg-emerald-500',
-    railClass: 'border-emerald-500/45',
-    nameClass: 'text-emerald-600 dark:text-emerald-400',
+    nameClass: 'text-emerald-700 dark:text-emerald-400',
   },
   kael: {
     name: 'Kael',
     roleEn: 'Reviewer',
     roleTr: 'Denetçi',
     dotClass: 'bg-amber-500',
-    railClass: 'border-amber-500/45',
-    nameClass: 'text-amber-600 dark:text-amber-400',
+    nameClass: 'text-amber-700 dark:text-amber-400',
   },
   vex: {
     name: 'Vex',
     roleEn: 'Builder',
     roleTr: 'Geliştirici',
     dotClass: 'bg-indigo-500',
-    railClass: 'border-indigo-500/45',
-    nameClass: 'text-indigo-600 dark:text-indigo-400',
+    nameClass: 'text-indigo-700 dark:text-indigo-400',
   },
 };
 
@@ -129,42 +125,41 @@ export function BotDiscussionCard({
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <div className="px-3.5 py-2.5 space-y-2.5">
+            <div className="px-3.5 py-2">
               {turns.length === 0 && isLive ? (
-                <div className="flex items-center gap-2 py-1 text-xs text-[var(--mut)]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse [animation-delay:120ms]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse [animation-delay:240ms]" />
-                  <span className="ml-1">
+                <div className="flex items-center gap-2 py-1.5 text-xs text-[var(--mut)]">
+                  <span className="animate-shimmer">
                     {statusLabel || (isTr ? 'Botlar konuyu inceliyor…' : 'Bots are on it…')}
                   </span>
                 </div>
               ) : (
-                turns.map((turn) => {
-                  const meta = BOT_META[turn.bot] || BOT_META.nova;
-                  return (
-                    <motion.div
-                      key={turn.id}
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 7, scale: 0.99 }}
-                      animate={SPRING_ENTRY_ANIMATE}
-                      transition={MESSAGE_ENTRY_SPRING}
-                      className={`pl-3 border-l-2 ${meta.railClass}`}
-                    >
-                      <div className="flex items-center gap-1.5 mb-0.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass} shrink-0`} />
-                        <span className={`text-[11.5px] font-semibold ${meta.nameClass}`}>
-                          {meta.name}
-                        </span>
-                        <span className="text-[11px] text-[var(--mut)]">
-                          · {isTr ? meta.roleTr : meta.roleEn}
-                        </span>
-                      </div>
-                      <p className="text-[13px] leading-relaxed text-[var(--tx)]/90">
-                        {turn.text}
-                      </p>
-                    </motion.div>
-                  );
-                })
+                <div className="divide-y divide-[var(--bd)]/55">
+                  {turns.map((turn) => {
+                    const meta = BOT_META[turn.bot] || BOT_META.nova;
+                    return (
+                      <motion.div
+                        key={turn.id}
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                        animate={SPRING_ENTRY_ANIMATE}
+                        transition={MESSAGE_ENTRY_SPRING}
+                        className="py-2 first:pt-1 last:pb-1"
+                      >
+                        <div className="flex items-center gap-1.5 mb-0.5">
+                          <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass} shrink-0`} />
+                          <span className={`text-[12px] font-semibold tracking-[-0.01em] ${meta.nameClass}`}>
+                            {meta.name}
+                          </span>
+                          <span className="text-[11px] text-[var(--mut)]">
+                            · {isTr ? meta.roleTr : meta.roleEn}
+                          </span>
+                        </div>
+                        <p className="text-[13px] leading-relaxed text-[var(--tx)]/90 pl-3">
+                          {turn.text}
+                        </p>
+                      </motion.div>
+                    );
+                  })}
+                </div>
               )}
 
               {/* Concrete Background Actions Executed Inside Hidden OS */}

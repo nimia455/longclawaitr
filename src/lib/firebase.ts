@@ -820,7 +820,7 @@ export interface PlatformConfig {
 }
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
-  endOfEraEnabled: true,
+  endOfEraEnabled: false,
   maintenanceMode: false,
   maintenanceMessage: '',
   announcementEnabled: false,
@@ -869,7 +869,7 @@ function normalizePlatformConfig(raw: Record<string, any> | undefined): Platform
   const cooldown = Number(raw.imageCooldownSeconds);
   const maxChars = Number(raw.maxMessageChars);
   return {
-    endOfEraEnabled: raw.endOfEraEnabled !== false,
+    endOfEraEnabled: !!raw.endOfEraEnabled,
     maintenanceMode: !!raw.maintenanceMode,
     maintenanceMessage: typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage.slice(0, 300) : '',
     announcementEnabled: !!raw.announcementEnabled,
@@ -957,7 +957,7 @@ export async function savePlatformConfig(config: PlatformConfig, updatedBy: stri
     const safeDepth: 'fast' | 'mid' | 'deep' =
       config.defaultDepth === 'fast' || config.defaultDepth === 'deep' ? config.defaultDepth : 'mid';
     const payload = {
-      endOfEraEnabled: config.endOfEraEnabled !== false,
+      endOfEraEnabled: !!config.endOfEraEnabled,
       maintenanceMode: !!config.maintenanceMode,
       maintenanceMessage: (config.maintenanceMessage || '').trim().slice(0, 300),
       announcementEnabled: !!config.announcementEnabled,

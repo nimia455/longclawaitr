@@ -7,23 +7,24 @@
 }
 
 :root {
-  /* Longclaw Warm Editorial Light — Warm Alabaster Paper & Warm Obsidian Ink */
+  /* Longclaw Warm Editorial Light — Refined Alabaster Paper & Deep Obsidian Ink */
   --bg: #FAF9F6;
-  --surf: #F3F1EC;
+  --surf: #F2EFE9;
+  --surf-hover: #EAE6DE;
   --card: #FFFFFF;
-  --tx: #171614;
-  --mut: #6E6960;
-  --ac: #171614;
+  --tx: #161513;
+  --mut: #6B665D;
+  --ac: #161513;
   --acd: #2B2926;
-  --ac-soft: rgba(23, 22, 20, 0.055);
+  --ac-soft: rgba(22, 21, 19, 0.055);
   --editorial-accent: #B45309;
   --editorial-accent-soft: rgba(180, 83, 9, 0.09);
   --on: #FAF9F6;
-  --bd: #E6E2DA;
-  --bd-subtle: rgba(23, 22, 20, 0.075);
-  --sh: 0 14px 36px -16px rgba(23, 22, 20, 0.14), 0 2px 6px -1px rgba(23, 22, 20, 0.05);
-  --sh-card: 0 1px 2px rgba(23, 22, 20, 0.04), 0 6px 20px -14px rgba(23, 22, 20, 0.08);
-  --sh-dock: 0 2px 6px -2px rgba(23, 22, 20, 0.06), 0 16px 36px -18px rgba(23, 22, 20, 0.14);
+  --bd: #E5E0D7;
+  --bd-subtle: rgba(22, 21, 19, 0.075);
+  --sh: 0 18px 42px -18px rgba(22, 21, 19, 0.16), 0 2px 8px -2px rgba(22, 21, 19, 0.06);
+  --sh-card: 0 1px 2px rgba(22, 21, 19, 0.035), 0 8px 22px -16px rgba(22, 21, 19, 0.08);
+  --sh-dock: 0 2px 8px -2px rgba(22, 21, 19, 0.055), 0 18px 40px -20px rgba(22, 21, 19, 0.14);
   --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-glide: cubic-bezier(0.19, 1, 0.22, 1);
   --ease-liquid: cubic-bezier(0.22, 1, 0.36, 1);
@@ -109,21 +110,22 @@
 [data-theme="dark"] {
   /* Longclaw Warm Editorial Dark — Deep Obsidian & Warm Ivory Ink */
   --bg: #0B0B0D;
-  --surf: #131316;
-  --card: #1A1A1E;
+  --surf: #131317;
+  --surf-hover: #1C1C22;
+  --card: #18181D;
   --tx: #F5F4F0;
-  --mut: #9F9B93;
+  --mut: #A29E96;
   --ac: #F5F4F0;
   --acd: #E2DFD7;
   --ac-soft: rgba(245, 244, 240, 0.08);
   --editorial-accent: #F59E0B;
-  --editorial-accent-soft: rgba(245, 158, 11, 0.13);
+  --editorial-accent-soft: rgba(245, 158, 11, 0.14);
   --on: #0B0B0D;
-  --bd: #27272C;
+  --bd: #26262C;
   --bd-subtle: rgba(245, 244, 240, 0.085);
-  --sh: 0 20px 48px -18px rgba(0, 0, 0, 0.88), 0 2px 6px rgba(0, 0, 0, 0.65);
+  --sh: 0 22px 52px -18px rgba(0, 0, 0, 0.9), 0 2px 8px rgba(0, 0, 0, 0.65);
   --sh-card: 0 1px 0 inset rgba(255, 255, 255, 0.045), 0 10px 28px -16px rgba(0, 0, 0, 0.72);
-  --sh-dock: 0 1px 0 inset rgba(255, 255, 255, 0.055), 0 14px 36px -16px rgba(0, 0, 0, 0.82);
+  --sh-dock: 0 1px 0 inset rgba(255, 255, 255, 0.06), 0 18px 42px -16px rgba(0, 0, 0, 0.86);
 
   color-scheme: dark;
 }
@@ -131,21 +133,22 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0B0B0D;
-    --surf: #131316;
-    --card: #1A1A1E;
+    --surf: #131317;
+    --surf-hover: #1C1C22;
+    --card: #18181D;
     --tx: #F5F4F0;
-    --mut: #9F9B93;
+    --mut: #A29E96;
     --ac: #F5F4F0;
     --acd: #E2DFD7;
     --ac-soft: rgba(245, 244, 240, 0.08);
     --editorial-accent: #F59E0B;
-    --editorial-accent-soft: rgba(245, 158, 11, 0.13);
+    --editorial-accent-soft: rgba(245, 158, 11, 0.14);
     --on: #0B0B0D;
-    --bd: #27272C;
+    --bd: #26262C;
     --bd-subtle: rgba(245, 244, 240, 0.085);
-    --sh: 0 20px 48px -18px rgba(0, 0, 0, 0.88), 0 2px 6px rgba(0, 0, 0, 0.65);
+    --sh: 0 22px 52px -18px rgba(0, 0, 0, 0.9), 0 2px 8px rgba(0, 0, 0, 0.65);
     --sh-card: 0 1px 0 inset rgba(255, 255, 255, 0.045), 0 10px 28px -16px rgba(0, 0, 0, 0.72);
-    --sh-dock: 0 1px 0 inset rgba(255, 255, 255, 0.055), 0 14px 36px -16px rgba(0, 0, 0, 0.82);
+    --sh-dock: 0 1px 0 inset rgba(255, 255, 255, 0.06), 0 18px 42px -16px rgba(0, 0, 0, 0.86);
 
     color-scheme: dark;
   }
@@ -173,6 +176,11 @@ body {
   overflow-x: clip;
   overscroll-behavior-y: none;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Dark-mode optical compensation for comfortable extended reading */
+[data-theme="dark"] body {
+  letter-spacing: 0.004em;
 }
 
 /* Smooth, crisp non-pixelated geometric numerals across UI stats, counters, dates, and numeric inputs */
@@ -223,16 +231,16 @@ kbd {
 
 .workspace-welcome-aura {
   background-image: radial-gradient(
-    ellipse 62% 44% at 50% 34%,
-    rgba(180, 83, 9, 0.045) 0%,
+    ellipse 64% 46% at 50% 30%,
+    rgba(180, 83, 9, 0.048) 0%,
     rgba(250, 249, 246, 0) 74%
   );
 }
 
 [data-theme="dark"] .workspace-welcome-aura {
   background-image: radial-gradient(
-    ellipse 60% 42% at 50% 34%,
-    rgba(245, 158, 11, 0.055) 0%,
+    ellipse 62% 44% at 50% 30%,
+    rgba(245, 158, 11, 0.06) 0%,
     rgba(11, 11, 13, 0) 74%
   );
 }
@@ -273,8 +281,8 @@ kbd {
 }
 
 .well-3d {
-  background-color: color-mix(in srgb, var(--bg) 78%, var(--surf));
-  border: 1px solid color-mix(in srgb, var(--bd) 85%, transparent);
+  background-color: color-mix(in srgb, var(--bg) 74%, var(--surf));
+  border: 1px solid color-mix(in srgb, var(--bd) 88%, transparent);
   transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -287,29 +295,29 @@ kbd {
 
 .composer-3d {
   background-color: var(--card);
-  border: 1px solid color-mix(in srgb, var(--bd) 95%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bd) 96%, transparent);
   box-shadow: var(--sh-dock);
-  transition: border-color 0.18s var(--ease-calm), box-shadow 0.18s var(--ease-calm);
+  transition: border-color 0.18s var(--ease-calm), box-shadow 0.18s var(--ease-calm), transform 0.18s var(--ease-calm);
 }
 
 .composer-3d:hover {
-  border-color: color-mix(in srgb, var(--tx) 18%, var(--bd));
+  border-color: color-mix(in srgb, var(--tx) 20%, var(--bd));
 }
 
 .composer-3d:focus-within {
   border-color: color-mix(in srgb, var(--tx) 34%, var(--bd));
   box-shadow:
-    0 2px 8px -2px rgba(28, 25, 23, 0.06),
-    0 18px 40px -20px rgba(28, 25, 23, 0.18),
-    0 0 0 3px color-mix(in srgb, var(--tx) 4.5%, transparent);
+    0 2px 10px -2px rgba(22, 21, 19, 0.07),
+    0 20px 44px -20px rgba(22, 21, 19, 0.19),
+    0 0 0 3px color-mix(in srgb, var(--editorial-accent) 11%, transparent);
 }
 
 [data-theme="dark"] .composer-3d:focus-within {
-  border-color: color-mix(in srgb, var(--tx) 28%, var(--bd));
+  border-color: color-mix(in srgb, var(--tx) 30%, var(--bd));
   box-shadow:
-    0 1px 0 inset rgba(255, 255, 255, 0.05),
-    0 18px 44px -18px rgba(0, 0, 0, 0.8),
-    0 0 0 3px rgba(243, 242, 238, 0.05);
+    0 1px 0 inset rgba(255, 255, 255, 0.06),
+    0 20px 48px -18px rgba(0, 0, 0, 0.85),
+    0 0 0 3px rgba(245, 158, 11, 0.12);
 }
 
 .btn-3d-primary {
@@ -320,8 +328,8 @@ kbd {
   border: 1px solid color-mix(in srgb, var(--tx) 12%, transparent);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.13),
-    0 1px 2px rgba(28, 25, 23, 0.14),
-    0 4px 12px -6px rgba(28, 25, 23, 0.28);
+    0 1px 2px rgba(22, 21, 19, 0.14),
+    0 4px 12px -6px rgba(22, 21, 19, 0.28);
   transition:
     background-color 0.15s var(--ease-calm),
     box-shadow 0.15s var(--ease-calm),
@@ -339,8 +347,8 @@ kbd {
   background-color: var(--acd);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 2px 6px rgba(28, 25, 23, 0.16),
-    0 8px 18px -8px rgba(28, 25, 23, 0.32);
+    0 2px 6px rgba(22, 21, 19, 0.16),
+    0 8px 18px -8px rgba(22, 21, 19, 0.32);
 }
 
 .btn-3d-primary:active:not(:disabled) {
@@ -351,7 +359,7 @@ kbd {
   background-color: var(--card);
   color: var(--tx);
   border: 1px solid var(--bd);
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.035);
+  box-shadow: 0 1px 2px rgba(22, 21, 19, 0.035);
   transition:
     background-color 0.15s var(--ease-calm),
     border-color 0.15s var(--ease-calm),
@@ -373,7 +381,7 @@ kbd {
   color: var(--on);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 4px 14px -6px rgba(28, 25, 23, 0.3);
+    0 4px 14px -6px rgba(22, 21, 19, 0.3);
   transition:
     background-color 0.15s var(--ease-calm),
     transform 0.12s var(--ease-calm);
@@ -392,14 +400,14 @@ kbd {
   background-color: var(--ac);
   color: var(--on);
   border: 1px solid color-mix(in srgb, var(--ac) 92%, transparent);
-  box-shadow: 0 2px 8px -4px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 3px 12px -6px rgba(22, 21, 19, 0.28);
 }
 
 [data-theme="dark"] .bubble-3d-user {
-  background-color: #1A1A1A;
-  color: #FFFFFF;
-  border-color: #2B2B2B;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background-color: #202026;
+  color: #F7F6F2;
+  border-color: #303038;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 4px 14px -8px rgba(0, 0, 0, 0.65);
 }
 
 .photo-frame-3d {
@@ -410,7 +418,7 @@ kbd {
 .tile-3d {
   background-color: var(--card);
   border: 1px solid var(--bd);
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
+  box-shadow: 0 1px 2px rgba(22, 21, 19, 0.03);
   transition:
     border-color 0.18s var(--ease-calm),
     background-color 0.18s var(--ease-calm),
@@ -421,14 +429,14 @@ kbd {
 .tile-3d:hover {
   border-color: color-mix(in srgb, var(--tx) 24%, var(--bd));
   background-color: var(--card);
-  box-shadow: 0 8px 22px -14px rgba(28, 25, 23, 0.14), 0 1px 3px rgba(28, 25, 23, 0.04);
+  box-shadow: 0 10px 26px -16px rgba(22, 21, 19, 0.16), 0 1px 3px rgba(22, 21, 19, 0.04);
   transform: translateY(-1px);
 }
 
 [data-theme="dark"] .tile-3d:hover {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 12px 26px -14px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 28px -14px rgba(0, 0, 0, 0.7);
 }
 
 .tile-3d:active {
@@ -762,3 +770,33 @@ select {
   }
 }
 
+/* Clean print / Save-as-PDF layout for chat conversations */
+@media print {
+  aside,
+  header,
+  .print-hide {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root,
+  main {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #161513 !important;
+  }
+
+  .scroll-touch-smooth {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .bubble-3d-user {
+    background: #f2efe9 !important;
+    color: #161513 !important;
+    border: 1px solid #d6d0c4 !important;
+    box-shadow: none !important;
+  }
+}

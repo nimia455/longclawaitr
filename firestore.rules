@@ -28,9 +28,9 @@ service cloud.firestore {
     }
 
     function isEndOfEraActive() {
-      return !exists(/databases/$(database)/documents/platform/config)
-        || !('endOfEraEnabled' in get(/databases/$(database)/documents/platform/config).data)
-        || get(/databases/$(database)/documents/platform/config).data.endOfEraEnabled != false;
+      return exists(/databases/$(database)/documents/platform/config)
+        && 'endOfEraEnabled' in get(/databases/$(database)/documents/platform/config).data
+        && get(/databases/$(database)/documents/platform/config).data.endOfEraEnabled == true;
     }
 
     function isValidId(id) {

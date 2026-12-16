@@ -28,6 +28,7 @@ import {
 } from './lib/firebase';
 import { LandingPage } from './components/LandingPage';
 import { ChatWorkspace } from './components/ChatWorkspace';
+import { LongClawCodeSpace } from './components/LongClawCodeSpace';
 import { AuthModal } from './components/AuthModal';
 import { LegalModal, LegalDocType } from './components/LegalModal';
 import { ControlPanel } from './components/ControlPanel';
@@ -48,7 +49,7 @@ export default function App() {
   }, []);
 
   const parseRouteFromPath = (pathname: string): {
-    initialView: 'landing' | 'chat';
+    initialView: 'landing' | 'chat' | 'code';
     landingPage: 'home' | 'benchmarks' | 'downloads' | 'android';
     legalDoc: LegalDocType;
   } => {
@@ -71,6 +72,9 @@ export default function App() {
     if (clean === '/android') {
       return { initialView: 'landing', landingPage: 'android', legalDoc: null };
     }
+    if (clean === '/code') {
+      return { initialView: 'code', landingPage: 'home', legalDoc: null };
+    }
     if (clean === '/app') {
       return { initialView: 'chat', landingPage: 'home', legalDoc: null };
     }
@@ -87,8 +91,8 @@ export default function App() {
     return intent.action || intent.sharedPrompt ? intent : null;
   });
 
-  // App view: 'landing' or 'chat'
-  const [view, setView] = useState<'landing' | 'chat'>(() => {
+  // App view: 'landing', 'chat', or 'code' (LongClaw Code Studio)
+  const [view, setView] = useState<'landing' | 'chat' | 'code'>(() => {
     const intent = parseAndroidLaunchIntent();
     if (intent.action || intent.sharedPrompt || intent.fromAndroidPwa) {
       return 'chat';
@@ -178,7 +182,7 @@ export default function App() {
     try {
       localStorage.setItem('lc_theme', theme);
     } catch {}
-    const color = theme === 'dark' ? '#000000' : '#FFFFFF';
+    const color = theme === 'dark' ? '#0B0B0D' : '#FAF9F6';
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', color);
     });
@@ -267,7 +271,9 @@ export default function App() {
       const next = parseRouteFromPath(window.location.pathname);
       setLegalModalType(next.legalDoc);
       setLandingPage(next.landingPage);
-      if (next.initialView === 'chat') {
+      if (next.initialView === 'code') {
+        setView('code');
+      } else if (next.initialView === 'chat') {
         setView('chat');
       } else if (!auth.currentUser) {
         setView('landing');
@@ -876,9 +882,8 @@ export default function App() {
   }, [isUserTimedBanned, ownBanStatus.expiresAtMs]);
 
   const showLoginLoadingScreen = authLoading || adminCheckPending;
-  // While End of an Era is active, nobody can enter the chat workspace or talk to Longclaw;
-  // verified admins still get direct 1-click access to Control Panel from the screen header.
-  const isEndOfEraGated = !showLoginLoadingScreen && platformConfig.endOfEraEnabled;
+  const isEndOfEraGated =
+    !showLoginLoadingScreen && platformConfig.endOfEraEnabled && !isAdminUser;
   const showEndOfEraScreen =
     isEndOfEraGated || (!showLoginLoadingScreen && isAdminUser && adminPreviewEndOfEra);
 
@@ -930,6 +935,8 @@ export default function App() {
       handler: () => {
         if (legalModalType !== null) {
           handleOpenLegal(null);
+        } else if (controlPanelOpen) {
+          setControlPanelOpen(false);
         } else if (authModalOpen) {
           const wasPending = authFlowPendingRef.current;
           authFlowPendingRef.current = false;
@@ -937,7 +944,9 @@ export default function App() {
           setInitialResetCode(null);
           if (wasPending && auth.currentUser) {
             setUser(auth.currentUser);
-            setView('chat');
+            if (!platformConfig.endOfEraEnabled) {
+              setView('chat');
+            }
           }
         }
       },
@@ -1066,6 +1075,27 @@ export default function App() {
             initialPage={landingPage}
             onPageChange={handleLandingPageChange}
             onLaunchAndroidAction={handleLaunchAndroidAction}
+            onOpenCodeSpace={() => {
+              setView('code');
+              syncPathSilently('/code');
+            }}
+          />
+        </div>
+      ) : !showLoginLoadingScreen && view === 'code' ? (
+        <div key="code-studio-shell" className="animate-fade">
+          <LongClawCodeSpace
+            user={user}
+            lang={lang}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onBackToChat={() => {
+              setView('chat');
+              syncPathSilently('/app');
+            }}
+            onBackToLanding={() => {
+              setView('landing');
+              syncPathSilently('/');
+            }}
           />
         </div>
       ) : !showLoginLoadingScreen ? (
@@ -1094,6 +1124,10 @@ export default function App() {
             onBackToLanding={() => {
               setView('landing');
               syncPathSilently('/');
+            }}
+            onOpenCodeSpace={() => {
+              setView('code');
+              syncPathSilently('/code');
             }}
             sidebarOpen={sidebarOpen}
             onOpenSidebar={() => setSidebarOpen(true)}

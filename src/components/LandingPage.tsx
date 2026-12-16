@@ -58,9 +58,10 @@ interface LandingPageProps {
   initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android';
   onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android') => void;
   onLaunchAndroidAction?: (action?: 'new' | 'voice' | 'ultracode') => void;
+  onOpenCodeSpace?: () => void;
 }
 
-type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads';
+type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads' | 'code';
 
 export function LandingPage({
   user,
@@ -73,6 +74,7 @@ export function LandingPage({
   initialPage = 'home',
   onPageChange,
   onLaunchAndroidAction,
+  onOpenCodeSpace,
 }: LandingPageProps) {
   const t = TRANSLATIONS[lang];
   const l = t.landing;
@@ -167,6 +169,18 @@ export function LandingPage({
     label: string;
     onClick: () => void;
   }> = [
+    ...(onOpenCodeSpace
+      ? [
+          {
+            key: 'code' as NavTarget,
+            label: 'LongClaw Code',
+            onClick: () => {
+              setMobileNavOpen(false);
+              onOpenCodeSpace();
+            },
+          },
+        ]
+      : []),
     { key: 'modlar', label: t.nav.depths, onClick: () => navigateToSection('modlar') },
     { key: 'gun', label: t.nav.whatItDoes, onClick: () => navigateToSection('gun') },
     { key: 'benchmarks', label: t.nav.benchmarks, onClick: openBenchmarks },

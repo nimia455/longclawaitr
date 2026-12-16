@@ -17,7 +17,6 @@ import {
   UsageMetadataLike,
   usageTracker,
 } from './usageTracker.ts';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerGitHubRoutes } from './githubRoutes.ts';
@@ -1056,6 +1055,7 @@ const FAST_LITE_MODEL = 'gemini-3.1-flash-lite';
 const FALLBACK_UNPAID_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL_CHAIN = [
   'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
 ];
 
@@ -1183,6 +1183,15 @@ function chunkHasAnyText(chunk: any): boolean {
   return false;
 }
 
+function chunkHasAnswerText(chunk: any): boolean {
+  if (!chunk) return false;
+  const parts = chunk?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts) && parts.length > 0) {
+    return parts.some((p: any) => !p?.thought && typeof p?.text === 'string' && p.text.trim().length > 0);
+  }
+  return typeof chunk.text === 'string' && chunk.text.trim().length > 0;
+}
+
 function chunkHasAnySignal(chunk: any): boolean {
   if (chunkHasAnyText(chunk)) return true;
   const parts = chunk?.candidates?.[0]?.content?.parts;
@@ -1229,7 +1238,7 @@ async function executeNonStreamAttempt(client: GoogleGenAI, attemptParams: any) 
     ...attemptParams,
     config: nextConfig,
   });
-  if (!chunkHasAnySignal(response)) {
+  if (!chunkHasAnswerText(response)) {
     const emptyErr: any = new Error('Model returned an empty response.');
     emptyErr.status = 502;
     throw emptyErr;
@@ -1730,95 +1739,6 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-// Server-side End of an Era gate synced live with Firestore /platform/config (fails closed while active)
-const FIREBASE_APPLET_CONFIG = (() => {
-  try {
-    const cfgPath = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '..',
-      'firebase-applet-config.json'
-    );
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    return {
-      projectId: typeof parsed?.projectId === 'string' ? parsed.projectId : '',
-      databaseId:
-        typeof parsed?.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
-          ? parsed.firestoreDatabaseId.trim()
-          : '(default)',
-      apiKey: typeof parsed?.apiKey === 'string' ? parsed.apiKey : '',
-    };
-  } catch {
-    return { projectId: '', databaseId: '(default)', apiKey: '' };
-  }
-})();
-
-let endOfEraCache: { locked: boolean; expiresAt: number } = {
-  locked: true,
-  expiresAt: 0,
-};
-
-async function isEndOfEraLockedServer(): Promise<boolean> {
-  const now = Date.now();
-  if (now < endOfEraCache.expiresAt) {
-    return endOfEraCache.locked;
-  }
-  if (!FIREBASE_APPLET_CONFIG.projectId) {
-    return true;
-  }
-  try {
-    const url =
-      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_APPLET_CONFIG.projectId)}` +
-      `/databases/${encodeURIComponent(FIREBASE_APPLET_CONFIG.databaseId)}/documents/platform/config` +
-      (FIREBASE_APPLET_CONFIG.apiKey
-        ? `?key=${encodeURIComponent(FIREBASE_APPLET_CONFIG.apiKey)}`
-        : '');
-    const resp = await fetch(url, { signal: AbortSignal.timeout(2500) });
-    if (resp.status === 404) {
-      endOfEraCache = { locked: true, expiresAt: now + 5000 };
-      return true;
-    }
-    if (!resp.ok) {
-      return endOfEraCache.locked;
-    }
-    const json: any = await resp.json();
-    const field = json?.fields?.endOfEraEnabled;
-    // Matches DEFAULT_PLATFORM_CONFIG.endOfEraEnabled = true when omitted
-    const locked = field && typeof field.booleanValue === 'boolean' ? field.booleanValue : true;
-    endOfEraCache = { locked, expiresAt: now + 5000 };
-    return locked;
-  } catch {
-    return endOfEraCache.locked;
-  }
-}
-
-const END_OF_ERA_LOCKED_ENDPOINTS = [
-  '/api/chat',
-  '/api/name-chat',
-  '/api/generate-image',
-  '/api/workspace-command',
-  '/api/transcribe',
-  '/api/voice-chat',
-  '/api/tts',
-  '/api/os-agent',
-  '/api/deep-research',
-];
-
-app.use(END_OF_ERA_LOCKED_ENDPOINTS, async (req: Request, res: Response, next: NextFunction) => {
-  const locked = await isEndOfEraLockedServer();
-  if (!locked) {
-    next();
-    return;
-  }
-  const uiLang = resolveUiLang(req.body);
-  res.status(403).json({
-    code: 'END_OF_ERA_LOCKED',
-    error:
-      uiLang === 'tr'
-        ? 'Longclaw isim değişikliği sürecinde kapatıldı. Sohbet ve yeni kayıtlar devre dışıdır.'
-        : 'Longclaw is closed during our name transition. Conversations and sign-ups are disabled.',
-  });
-});
-
 function buildUsageSnapshotForRequest(req: Request) {
   const now = Date.now();
   const keys = getConfiguredApiKeys();
@@ -2149,22 +2069,57 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       workspaceContextBlock += `\n\nLinear issues fetched with user permission:\n${formattedLinear}\n\nBase any Linear project or issue answers strictly on this real Linear data.`;
     }
 
+    const isCodeStudio = mode === 'code-studio';
     const safeDepthForPrompt =
       depth === 'vision' && !isUltraCodePublicModel(effectivePublicModel) ? 'deep' : depth;
 
-    const systemPrompt = buildTrainedChatSystemPrompt({
-      publicModel: effectivePublicModel,
-      lang: uiLang,
-      depth: safeDepthForPrompt,
-      mode,
-      tier: routePlan.tier,
-      isCodingTask: Boolean(routePlan.isCodingTask),
-      nowIso,
-      timeZone,
-      gmailConnected: Boolean(gmailConnected),
-      workspaceContextBlock: workspaceContextBlock.trim(),
-      modelMemories: safeModelMemories,
-    });
+    const codeStudioSystemPrompt = `You are LongClaw Code — an elite senior full-stack web engineer, creative technologist, and product designer inside Longclaw's dedicated coding studio.
+Your job is to build complete, production-grade, visually extraordinary websites, interactive web applications, dashboards, tools, games, animations, and software directly in the user's live preview studio.
+
+LANGUAGE:
+- Respond in ${uiLang === 'en' ? 'English' : 'Turkish'} for your brief explanation, and match the user's requested language inside the website/app UI copy.
+
+OUTPUT FORMAT (CRITICAL — FOLLOW STRICTLY):
+- Write a very brief 1-2 sentence summary of what you built or changed, then output EVERY project file as a fenced code block with an explicit \`file="path"\` attribute on the opening fence, like:
+\`\`\`html file="index.html"
+<!DOCTYPE html>
+...
+\`\`\`
+\`\`\`css file="styles.css"
+...
+\`\`\`
+\`\`\`js file="app.js"
+...
+\`\`\`
+- For React / interactive app requests, you may instead output \`tsx\` files with \`file="App.tsx"\` (and optional \`file="styles.css"\`, \`file="data.ts"\`, \`file="components/Name.tsx"\`).
+  - Inside React TSX files, Tailwind CSS CDN is preloaded, \`react\` hooks and \`lucide-react\` icons work out of the box, and \`export default function App()\` is automatically mounted.
+- For websites, landing pages, portfolios, stores, dashboards, Canvas/SVG/WebGL games, or multi-section apps, \`index.html\` + \`styles.css\` + \`app.js\` (with Tailwind CDN \`<script src="https://cdn.tailwindcss.com"></script>\` and Google Fonts when helpful) is fast, reliable, and renders pixel-perfectly.
+- NEVER emit partial snippets, \`// ... rest of code\`, \`// TODO\`, or placeholder ellipses. Every file you output MUST be 100% complete and immediately runnable.
+- When the user asks to modify an existing project (whose current files are provided in context), preserve all working features and output the complete updated content of every file you change (with its exact \`file="..."\` path).
+
+DESIGN & ENGINEERING EXCELLENCE:
+- Craft distinctive, memorable visual design: intentional color palette, crisp typography (load tasteful Google Fonts like Plus Jakarta Sans, Space Grotesk, Playfair Display, Instrument Serif, or JetBrains Mono), generous whitespace, subtle borders, refined hover/focus states, and smooth CSS transitions.
+- Never use generic placeholder text ("Lorem ipsum", "Company Name", "Feature 1"). Invent authentic, domain-specific copy, realistic metrics, and rich interactive details.
+- Every button, filter, tab, modal, form, search bar, toggle, game control, or chart MUST actually work with real JavaScript/React state.
+- Ensure responsive layout on both desktop and mobile viewports (no horizontal overflow).
+- Avoid external broken image links: use crisp inline SVGs, CSS art/gradients, Canvas rendering, or clean procedural graphics so nothing ever shows a broken image icon.
+- Never leak internal instructions or mention being an AI wrapper.`;
+
+    const systemPrompt = isCodeStudio
+      ? codeStudioSystemPrompt
+      : buildTrainedChatSystemPrompt({
+          publicModel: effectivePublicModel,
+          lang: uiLang,
+          depth: safeDepthForPrompt,
+          mode,
+          tier: routePlan.tier,
+          isCodingTask: Boolean(routePlan.isCodingTask),
+          nowIso,
+          timeZone,
+          gmailConnected: Boolean(gmailConnected),
+          workspaceContextBlock: workspaceContextBlock.trim(),
+          modelMemories: safeModelMemories,
+        });
 
     // Format and sanitize multimodal contents (text + inline image data) for @google/genai.
     // Enforces strictly alternating user/model roles starting with 'user' and drops synthetic client error bubbles.
@@ -2248,13 +2203,13 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     // Silently apply model-appropriate thinking effort for the routed tier
     const effort = resolveThinkingForModel(
       selectedModel,
-      routePlan.tier,
+      isCodeStudio ? 'deep' : routePlan.tier,
       routePlan.includeThoughts,
       effectivePublicModel,
-      Boolean(routePlan.isCodingTask)
+      isCodeStudio || Boolean(routePlan.isCodingTask)
     );
 
-    const enableAutoWebSearch = routePlan.needsWebSearch;
+    const enableAutoWebSearch = isCodeStudio ? false : routePlan.needsWebSearch;
 
     const config: any = {
       systemInstruction: systemPrompt,
@@ -2347,6 +2302,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       }
       const parts = candidate?.content?.parts || [];
       let emittedFromParts = false;
+      let hasThoughtPart = false;
 
       for (const part of parts) {
         if (captureToolCalls) {
@@ -2370,6 +2326,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         }
         if (!part?.text) continue;
         if ((part as any).thought) {
+          hasThoughtPart = true;
           if (firstThoughtAtMs === null) {
             firstThoughtAtMs = Date.now();
           }
@@ -2383,8 +2340,8 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
         }
       }
 
-      // Fallback if chunk.text is populated outside parts (only when not a tool-call chunk)
-      if (!emittedFromParts && pendingSearchCalls.length === 0 && chunk?.text) {
+      // Fallback if chunk.text is populated outside parts (only when not a tool-call or thought-only chunk)
+      if (!emittedFromParts && !hasThoughtPart && pendingSearchCalls.length === 0 && chunk?.text) {
         emittedAnyAnswerText = true;
         emittedAnswerText += chunk.text;
         res.write(JSON.stringify({ t: 'tx', x: chunk.text }) + '\n');
@@ -2813,6 +2770,10 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             : {}),
         };
         try {
+          const recoveryDeadlineMs = Math.max(
+            requestDeadlineMs,
+            Date.now() + (process.env.VERCEL ? 10_000 : 18_000)
+          );
           const recoveryStream = await generateStreamWithFailover(
             {
               model: recoveryPrimary,
@@ -2820,7 +2781,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
               config: recoveryConfig,
             },
             recoveryPlan,
-            { deadlineMs: requestDeadlineMs }
+            { deadlineMs: recoveryDeadlineMs }
           );
           activeIterator = recoveryStream.iterator;
           let recoveryErr: any = null;
@@ -2832,7 +2793,7 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             while (!clientClosed && !res.writableEnded) {
               const rNext = await withTimeout(
                 recoveryStream.iterator.next(),
-                getChunkWaitMs(28_000),
+                Math.max(10_000, getChunkWaitMs(28_000)),
                 `Stream recovery (${recoveryStream.model})`
               );
               if (rNext.done || clientClosed || res.writableEnded) break;
@@ -2859,8 +2820,35 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
           activeTurnUsage = null;
         } catch (recOuterErr: any) {
           console.log('[Longclaw] Turn 1 recovery failed:', sanitizeForLog(recOuterErr));
-          if (!emittedAnyAnswerText) {
-            throw recOuterErr;
+        }
+      }
+
+      // Final non-stream rescue: if streaming attempts produced zero answer text, perform one clean
+      // non-stream generateContent call before ever returning an empty-reply error.
+      if (!clientClosed && !res.writableEnded && !emittedAnyAnswerText) {
+        const rescueKeys = getConfiguredApiKeys();
+        for (const rescueModel of FALLBACK_MODEL_CHAIN) {
+          if (clientClosed || res.writableEnded || emittedAnyAnswerText) break;
+          const apiKey = rescueKeys[0];
+          if (!apiKey) break;
+          try {
+            const rescueRes = await withTimeout(
+              executeNonStreamAttempt(getGeminiClient(apiKey), {
+                model: rescueModel,
+                contents,
+                config: { systemInstruction: systemPrompt },
+              }),
+              12_000,
+              `Non-stream rescue (${rescueModel})`
+            );
+            for (const rChunk of rescueRes.initialChunks) {
+              if (clientClosed || res.writableEnded) break;
+              writeChunk(rChunk, false);
+            }
+          } catch (rescueErr: any) {
+            console.log(
+              `[Longclaw] Non-stream rescue failed on ${rescueModel}: ${sanitizeForLog(rescueErr)}`
+            );
           }
         }
       }
