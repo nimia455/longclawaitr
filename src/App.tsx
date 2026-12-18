@@ -182,7 +182,7 @@ export default function App() {
     try {
       localStorage.setItem('lc_theme', theme);
     } catch {}
-    const color = theme === 'dark' ? '#0B0B0D' : '#FAF9F6';
+    const color = theme === 'dark' ? '#161614' : '#F9F8F4';
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', color);
     });
@@ -958,7 +958,7 @@ export default function App() {
       {gmpQuotaExceeded && (
         <div
           role="alert"
-          className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs flex items-center justify-between gap-3 sticky top-0 z-50"
+          className="bg-amber-500/10 border-b border-amber-500/35 text-amber-800 dark:text-amber-200 px-4 py-2.5 text-xs flex items-center justify-between gap-3 sticky top-0 z-50"
         >
           <p className="leading-snug">
             {lang === 'tr' ? (
@@ -968,7 +968,7 @@ export default function App() {
                   href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="underline font-semibold hover:text-amber-950"
+                  className="underline font-semibold hover:opacity-75"
                 >
                   Kota rehberini incele
                 </a>
@@ -980,7 +980,7 @@ export default function App() {
                   href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="underline font-semibold hover:text-amber-950"
+                  className="underline font-semibold hover:opacity-75"
                 >
                   Learn how to resolve quota errors
                 </a>
@@ -990,7 +990,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setGmpQuotaExceeded(false)}
-            className="shrink-0 px-2 py-0.5 rounded border border-amber-300/80 text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer font-medium"
+            className="shrink-0 px-2.5 py-1 rounded-md border border-amber-500/40 text-amber-800 dark:text-amber-200 hover:bg-amber-500/15 transition-colors cursor-pointer font-medium"
           >
             {lang === 'tr' ? 'Gizle' : 'Dismiss'}
           </button>
@@ -1010,7 +1010,7 @@ export default function App() {
           >
             {networkState === 'offline' ? (
               <>
-                <WifiOff className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
+                <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>
                   {lang === 'tr'
                     ? 'İnternet bağlantısı kesildi. Çevrimdışısın.'
@@ -1019,7 +1019,7 @@ export default function App() {
               </>
             ) : (
               <>
-                <Wifi className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <Wifi className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>
                   {lang === 'tr' ? 'Bağlantı yeniden kuruldu.' : 'Back online.'}
                 </span>

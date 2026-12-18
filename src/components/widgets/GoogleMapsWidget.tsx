@@ -967,7 +967,7 @@ function MapsWorkspaceInner({
                   {selectedPlace.isOpenNow !== undefined && (
                     <p
                       className={`text-[11px] font-medium ${
-                        selectedPlace.isOpenNow ? 'text-emerald-700' : 'text-rose-700'
+                        selectedPlace.isOpenNow ? 'text-emerald-700 font-semibold' : 'text-rose-600'
                       }`}
                     >
                       {selectedPlace.isOpenNow
@@ -996,7 +996,7 @@ function MapsWorkspaceInner({
                         href={selectedPlace.googleMapsURI}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
                       >
                         <span>{isTr ? 'Haritalar' : 'Maps'}</span>
                         <ExternalLink className="w-3 h-3" />
@@ -1124,7 +1124,9 @@ function MapsWorkspaceInner({
                         {place.isOpenNow !== undefined && (
                           <span
                             className={`shrink-0 ${
-                              place.isOpenNow ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--mut)]'
+                              place.isOpenNow
+                                ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
                             · {place.isOpenNow ? (isTr ? 'Açık' : 'Open') : isTr ? 'Kapalı' : 'Closed'}

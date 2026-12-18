@@ -42,7 +42,7 @@ export function PWAInstallButton({
       <span
         className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--mut)] whitespace-nowrap shrink-0 ${className}`}
       >
-        <Check className="w-3.5 h-3.5 text-emerald-500" />
+        <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
         <span>{isTr ? 'Uygulama kurulu' : 'App installed'}</span>
       </span>
     );

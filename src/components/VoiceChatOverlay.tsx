@@ -850,7 +850,7 @@ export function VoiceChatOverlay({
               {/* Live Transcript & Spoken Reply Display */}
               <div className="w-full max-w-xl mt-5 min-h-[84px] flex flex-col items-center justify-center text-center gap-2 select-text">
                 {errorMsg ? (
-                  <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/20">
+                  <p className="text-xs sm:text-sm font-medium text-rose-600 dark:text-rose-400 px-3 py-2 border-y border-rose-500/35">
                     {errorMsg}
                   </p>
                 ) : (

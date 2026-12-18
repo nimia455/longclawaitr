@@ -714,7 +714,7 @@ export function AuthModal({
                           initial={{ scale: 0.72, opacity: 0.5 }}
                           animate={{ scale: 1.42, opacity: 0 }}
                           transition={{ duration: 0.7, delay: 0.2, ease: EDITORIAL_EASE }}
-                          className="pointer-events-none absolute inset-1 rounded-full border border-[var(--tx)]/40"
+                          className="pointer-events-none absolute inset-1 rounded-full border border-emerald-500/40"
                           aria-hidden="true"
                         />
                       )}
@@ -727,11 +727,11 @@ export function AuthModal({
                           times: [0, 0.65, 1],
                           ease: EDITORIAL_EASE,
                         }}
-                        className="w-20 h-20 rounded-full bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center"
+                        className="w-20 h-20 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center"
                       >
                         <svg
                           viewBox="0 0 56 56"
-                          className="w-12 h-12 text-[var(--tx)]"
+                          className="w-12 h-12 text-emerald-600 dark:text-emerald-400"
                           fill="none"
                           aria-hidden="true"
                         >
@@ -861,7 +861,7 @@ export function AuthModal({
                             <div className="pb-3">
                               <div
                                 role="alert"
-                                className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                                className="flex items-center gap-2 py-2 border-y border-rose-500/30 text-rose-600 dark:text-rose-400 font-medium text-xs"
                               >
                                 <AlertCircle className="w-4 h-4 shrink-0" />
                                 <span>{error}</span>
@@ -871,7 +871,7 @@ export function AuthModal({
 
                           <SmoothCollapse open={Boolean(info)}>
                             <div className="pb-3">
-                              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                              <div className="flex items-center gap-2 py-2 border-y border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs">
                                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                                 <span>{info}</span>
                               </div>
@@ -915,7 +915,7 @@ export function AuthModal({
                         >
                           <div className="p-3 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-xs text-[var(--mut)] space-y-1 mb-3">
                             <div className="flex items-center gap-1.5 text-[var(--tx)] font-medium">
-                              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                              <ShieldCheck className="w-4 h-4 text-[var(--editorial-accent)]" />
                               <span>{a.verificationStepTitle}</span>
                             </div>
                             <p className="leading-relaxed">
@@ -970,7 +970,7 @@ export function AuthModal({
                             <div className="pb-3">
                               <div
                                 role="alert"
-                                className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                                className="flex items-center gap-2 py-2 border-y border-rose-500/30 text-rose-600 dark:text-rose-400 font-medium text-xs"
                               >
                                 <AlertCircle className="w-4 h-4 shrink-0" />
                                 <span>{error}</span>
@@ -980,7 +980,7 @@ export function AuthModal({
 
                           <SmoothCollapse open={Boolean(info)}>
                             <div className="pb-3">
-                              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                              <div className="flex items-center gap-2 py-2 border-y border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs">
                                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                                 <span>{info}</span>
                               </div>
@@ -1210,7 +1210,7 @@ export function AuthModal({
                           <div
                             className={`flex items-center gap-1.5 text-[11.5px] transition-colors duration-200 ${
                               passwordMeetsMin
-                                ? 'text-emerald-700 dark:text-emerald-400'
+                                ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                                 : 'text-[var(--mut)]'
                             }`}
                           >
@@ -1271,7 +1271,7 @@ export function AuthModal({
                         <div className="pt-3">
                           <div
                             role="alert"
-                            className="flex items-center gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs"
+                            className="flex items-center gap-2 py-2 border-y border-rose-500/30 text-rose-600 dark:text-rose-400 font-medium text-xs"
                           >
                             <AlertCircle className="w-4 h-4 shrink-0" />
                             <span>{error}</span>
@@ -1282,7 +1282,7 @@ export function AuthModal({
                       {/* Info banner — smoothly unfolds */}
                       <SmoothCollapse open={Boolean(info)}>
                         <div className="pt-3">
-                          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs">
+                          <div className="flex items-center gap-2 py-2 border-y border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs">
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>{info}</span>
                           </div>

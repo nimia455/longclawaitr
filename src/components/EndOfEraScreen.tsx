@@ -345,27 +345,17 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#060608] text-[#F4F1EA] flex flex-col overflow-y-auto selection:bg-[#C8A26A]/30 selection:text-[#F4F1EA]"
+      className="fixed inset-0 z-40 bg-[#09090B] text-[#FFFFFF] flex flex-col overflow-y-auto selection:bg-[#D8B67A]/30 selection:text-white"
       role="main"
     >
-      {/* Subtle architectural top light falloff — zero neon, zero floating boxes */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(200, 162, 106, 0.055), transparent 72%)',
-        }}
-      />
-
       {/* Unboxed 3-Zone Editorial Top Bar */}
-      <header className="relative z-10 w-full border-b border-white/[0.08]">
+      <header className="relative z-10 w-full border-b border-white/[0.12]">
         <div className="max-w-6xl mx-auto px-6 sm:px-10 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Wordmark */}
           <button
             type="button"
             onClick={() => setWrappedOpen(false)}
-            className="inline-flex items-center gap-2.5 text-[#F4F1EA] hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8A26A]"
+            className="inline-flex items-center gap-2.5 text-white hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
           >
             <LongclawLogo className="w-[18px] h-[18px] shrink-0" />
             <span className="font-display text-[17px] font-semibold tracking-[-0.02em]">
@@ -374,7 +364,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
           </button>
 
           {/* Zone 2: Quiet Archival Span */}
-          <span className="hidden md:inline text-[12px] text-[#8F897F] whitespace-nowrap shrink-0 tabular-nums">
+          <span className="hidden md:inline text-[12px] text-[#888888] whitespace-nowrap shrink-0 tabular-nums">
             {copy.archiveSpan}
           </span>
 
@@ -391,13 +381,13 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                 onClick={() => onChangeLang('en')}
                 className={`py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   lang === 'en'
-                    ? 'text-[#F4F1EA] font-medium border-b border-[#C8A26A]'
-                    : 'text-[#8F897F] hover:text-[#F4F1EA]'
+                    ? 'text-white font-medium border-b border-white'
+                    : 'text-[#888888] hover:text-white'
                 }`}
               >
                 EN
               </button>
-              <span className="text-white/20 select-none" aria-hidden="true">
+              <span className="text-white/25 select-none" aria-hidden="true">
                 /
               </span>
               <button
@@ -406,8 +396,8 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                 onClick={() => onChangeLang('tr')}
                 className={`py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   lang === 'tr'
-                    ? 'text-[#F4F1EA] font-medium border-b border-[#C8A26A]'
-                    : 'text-[#8F897F] hover:text-[#F4F1EA]'
+                    ? 'text-white font-medium border-b border-white'
+                    : 'text-[#888888] hover:text-white'
                 }`}
               >
                 TR
@@ -418,7 +408,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenControlPanel}
-                className="text-[#C8A26A] hover:text-[#E5C99A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="text-white hover:opacity-75 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
               >
                 {copy.controlPanel}
               </button>
@@ -428,7 +418,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               <button
                 type="button"
                 onClick={onExitAdminPreview}
-                className="text-[#D8D3C9] hover:text-[#F4F1EA] underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="text-[#CCCCCC] hover:text-white underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {copy.exitPreview}
               </button>
@@ -436,7 +426,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               <button
                 type="button"
                 onClick={onSignOut}
-                className="text-[#8F897F] hover:text-[#F4F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="text-[#888888] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {copy.signOut}
               </button>
@@ -444,7 +434,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="text-[#D8D3C9] hover:text-[#F4F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="text-[#CCCCCC] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {copy.signIn}
               </button>
@@ -468,12 +458,12 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
             >
               {/* Dominant Editorial Column (8 cols) */}
               <div className="lg:col-span-8">
-                <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A] mb-6">
+                <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A] mb-6">
                   {copy.kicker}
                 </p>
 
                 <h1
-                  className="font-display font-normal text-[#F4F1EA] tracking-[-0.035em] leading-[0.98]"
+                  className="font-display font-normal text-white tracking-[-0.035em] leading-[0.98]"
                   style={{
                     fontSize: 'clamp(3.1rem, 7.6vw, 6.1rem)',
                     textWrap: 'balance',
@@ -482,13 +472,13 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   {copy.headline}
                 </h1>
 
-                <p className="mt-5 font-display italic text-xl sm:text-[26px] text-[#CFC9BE] leading-[1.35] max-w-[36ch]">
+                <p className="mt-5 font-display italic text-xl sm:text-[26px] text-[#CCCCCC] leading-[1.35] max-w-[36ch]">
                   {copy.subtitle}
                 </p>
 
-                <div className="my-9 border-t border-white/[0.1]" aria-hidden="true" />
+                <div className="my-9 border-t border-white/[0.12]" aria-hidden="true" />
 
-                <div className="space-y-4 max-w-[58ch] text-[15.5px] sm:text-[16.5px] leading-[1.8] text-[#B8B2A7]">
+                <div className="space-y-4 max-w-[58ch] text-[15.5px] sm:text-[16.5px] leading-[1.8] text-[#B3B3B3]">
                   <p>{copy.body1}</p>
                   <p>{copy.body2}</p>
                 </div>
@@ -498,7 +488,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   <button
                     type="button"
                     onClick={openWrapped}
-                    className="inline-flex items-center gap-3 px-7 py-3.5 bg-[#F4F1EA] text-[#060608] text-sm font-semibold hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8A26A]"
+                    className="inline-flex items-center gap-3 px-7 py-3.5 bg-white text-black text-sm font-semibold hover:bg-[#E5E5E5] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
                   >
                     <span>{copy.openWrappedCta}</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
@@ -508,7 +498,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                     <button
                       type="button"
                       onClick={onOpenAuth}
-                      className="text-sm text-[#A59F94] hover:text-[#F4F1EA] underline underline-offset-4 decoration-white/25 hover:decoration-[#C8A26A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      className="text-sm text-[#999999] hover:text-white underline underline-offset-4 decoration-white/25 hover:decoration-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {copy.signInForPersonal}
                     </button>
@@ -517,14 +507,14 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               </div>
 
               {/* Museum Accession Margin Column (4 cols, hairline separated, zero box) */}
-              <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-white/[0.1] pt-8 lg:pt-2 lg:pl-10">
-                <dl className="divide-y divide-white/[0.08]">
+              <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-white/[0.12] pt-8 lg:pt-2 lg:pl-10">
+                <dl className="divide-y divide-white/[0.1]">
                   {copy.ledger.map((row) => (
                     <div key={row.label} className="py-4 first:pt-0">
-                      <dt className="text-[11.5px] text-[#8F897F] tracking-[0.04em]">
+                      <dt className="text-[11.5px] text-[#888888] tracking-[0.04em]">
                         {row.label}
                       </dt>
-                      <dd className="mt-1.5 text-[14.5px] text-[#EDE9E0] font-normal tabular-nums">
+                      <dd className="mt-1.5 text-[14.5px] text-[#EAEAEA] font-normal tabular-nums">
                         {row.value}
                       </dd>
                     </div>
@@ -532,7 +522,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                 </dl>
 
                 {user && (
-                  <p className="mt-6 pt-5 border-t border-white/[0.08] text-xs italic font-display text-[#C8A26A]">
+                  <p className="mt-6 pt-5 border-t border-white/[0.1] text-xs italic font-display text-[#CCCCCC]">
                     {copy.signedInNote}
                   </p>
                 )}
@@ -555,13 +545,13 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedOpen(false)}
-                    className="inline-flex items-center gap-2 text-xs font-medium text-[#9A948A] hover:text-[#F4F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 text-xs font-medium text-[#999999] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                     <span>{copy.backToNotice}</span>
                   </button>
 
-                  <span className="text-xs text-[#9A948A] tabular-nums whitespace-nowrap shrink-0">
+                  <span className="text-xs text-[#999999] tabular-nums whitespace-nowrap shrink-0">
                     {String(activeSlide + 1).padStart(2, '0')} / {String(TOTAL_SLIDES).padStart(2, '0')} ·{' '}
                     {copy.chapters[activeSlide]}
                   </span>
@@ -577,14 +567,14 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                       aria-selected={activeSlide === idx}
                       aria-label={`${idx + 1}. ${chapterName}`}
                       onClick={() => goToSlide(idx)}
-                      className="group py-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8A26A]"
+                      className="group py-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
                       <span
                         className={`block h-[2px] w-full transition-colors duration-200 ${
                           idx === activeSlide
-                            ? 'bg-[#C8A26A]'
+                            ? 'bg-[#D8B67A]'
                             : idx < activeSlide
-                              ? 'bg-[#F4F1EA]/55'
+                              ? 'bg-[#D8B67A]/55'
                               : 'bg-white/15 group-hover:bg-white/30'
                         }`}
                       />
@@ -598,11 +588,11 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                 <AnimatePresence mode="wait">
                   {activeSlide === 0 && (
                     <motion.div key="slide-0" {...slideMotion} className="space-y-6">
-                      <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A]">
+                      <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A]">
                         {copy.slide1Kicker}
                       </p>
                       <h2
-                        className="font-display font-normal text-[#F4F1EA] tracking-[-0.035em] leading-[1.02]"
+                        className="font-display font-normal text-white tracking-[-0.035em] leading-[1.02]"
                         style={{
                           fontSize: 'clamp(2.75rem, 6.5vw, 5.25rem)',
                           textWrap: 'balance',
@@ -610,19 +600,19 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                       >
                         {copy.slide1Title}
                       </h2>
-                      <p className="text-[16px] sm:text-[18px] text-[#B8B2A7] max-w-[54ch] leading-[1.78]">
+                      <p className="text-[16px] sm:text-[18px] text-[#B3B3B3] max-w-[54ch] leading-[1.78]">
                         {copy.slide1Desc}
                       </p>
 
-                      <div className="pt-6 border-t border-white/[0.1] flex flex-wrap items-center justify-between gap-4">
-                        <span className="text-xs text-[#8F897F] tabular-nums">
+                      <div className="pt-6 border-t border-white/[0.12] flex flex-wrap items-center justify-between gap-4">
+                        <span className="text-xs text-[#888888] tabular-nums">
                           v1.0 — v1.4 · 2025 — 2026
                         </span>
                         {!user && (
                           <button
                             type="button"
                             onClick={onOpenAuth}
-                            className="text-xs text-[#C8A26A] hover:text-[#E5C99A] underline underline-offset-4 transition-colors cursor-pointer"
+                            className="text-xs text-white hover:opacity-75 underline underline-offset-4 transition-opacity cursor-pointer"
                           >
                             {copy.slide1SignInPrompt}
                           </button>
@@ -634,28 +624,28 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   {activeSlide === 1 && (
                     <motion.div key="slide-1" {...slideMotion} className="space-y-9">
                       <div>
-                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A] mb-3">
+                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A] mb-3">
                           {copy.slide2Kicker}
                         </p>
-                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-[#F4F1EA]">
+                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-white">
                           {copy.slide2Title}
                         </h2>
                       </div>
 
                       {/* Open Hairline-Ruled Metric Ledger — Zero Boxes */}
-                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8 border-t border-white/[0.1] pt-8">
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-8 border-t border-white/[0.12] pt-8">
                         {(stats.hasPersonalData
                           ? copy.personalMetrics
                           : copy.platformMetrics
                         ).map((item) => (
                           <div key={item.label}>
                             <div
-                              className="font-display font-normal text-[#F4F1EA] tabular-nums tracking-[-0.035em] leading-none"
+                              className="font-display font-normal text-white tabular-nums tracking-[-0.035em] leading-none"
                               style={{ fontSize: 'clamp(2.5rem, 5vw, 4.25rem)' }}
                             >
                               {item.value}
                             </div>
-                            <div className="mt-3 text-xs sm:text-[13px] text-[#8F897F]">
+                            <div className="mt-3 text-xs sm:text-[13px] text-[#888888]">
                               {item.label}
                             </div>
                           </div>
@@ -663,9 +653,9 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                       </div>
 
                       {stats.hasPersonalData && formattedFirstDate && (
-                        <p className="text-xs text-[#8F897F] tabular-nums pt-2">
+                        <p className="text-xs text-[#888888] tabular-nums pt-2">
                           {copy.slide2FirstDatePrefix}{' '}
-                          <span className="text-[#E2DDD4]">{formattedFirstDate}</span>
+                          <span className="text-[#E0E0E0]">{formattedFirstDate}</span>
                         </p>
                       )}
                     </motion.div>
@@ -674,47 +664,47 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   {activeSlide === 2 && (
                     <motion.div key="slide-2" {...slideMotion} className="space-y-8">
                       <div>
-                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A] mb-3">
+                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A] mb-3">
                           {copy.slide3Kicker}
                         </p>
-                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-[#F4F1EA]">
+                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-white">
                           {copy.slide3Title}
                         </h2>
                       </div>
 
                       {stats.hasPersonalData ? (
                         <div className="space-y-8">
-                          <div className="border-t border-white/[0.1] pt-6">
-                            <div className="text-xs text-[#8F897F] mb-2">
+                          <div className="border-t border-white/[0.12] pt-6">
+                            <div className="text-xs text-[#888888] mb-2">
                               {copy.favoriteModelLabel}
                             </div>
-                            <div className="font-display text-3xl sm:text-5xl font-normal text-[#F4F1EA] tracking-[-0.025em]">
+                            <div className="font-display text-3xl sm:text-5xl font-normal text-white tracking-[-0.025em]">
                               {stats.favoriteModelName}
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 border-t border-white/[0.1] pt-6">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 border-t border-white/[0.12] pt-6">
                             <div>
-                              <div className="text-xs text-[#8F897F] mb-2">
+                              <div className="text-xs text-[#888888] mb-2">
                                 {copy.archetypeLabel}
                               </div>
-                              <div className="text-xl font-medium text-[#C8A26A]">
+                              <div className="text-xl font-medium text-white">
                                 {isTr ? stats.persona.tr.title : stats.persona.en.title}
                               </div>
-                              <p className="mt-1.5 text-sm text-[#B8B2A7] leading-relaxed">
+                              <p className="mt-1.5 text-sm text-[#B3B3B3] leading-relaxed">
                                 {isTr ? stats.persona.tr.subtitle : stats.persona.en.subtitle}
                               </p>
                             </div>
 
                             {stats.longestChat && (
                               <div>
-                                <div className="text-xs text-[#8F897F] mb-2">
+                                <div className="text-xs text-[#888888] mb-2">
                                   {copy.longestChatLabel}
                                 </div>
-                                <div className="text-lg font-display italic text-[#F4F1EA] line-clamp-2">
+                                <div className="text-lg font-display italic text-white line-clamp-2">
                                   “{stats.longestChat.title}”
                                 </div>
-                                <div className="mt-1.5 text-xs text-[#8F897F] tabular-nums">
+                                <div className="mt-1.5 text-xs text-[#888888] tabular-nums">
                                   {stats.longestChat.messageCount.toLocaleString(numLocale)}{' '}
                                   {copy.turnsUnit}
                                 </div>
@@ -723,27 +713,27 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                           </div>
 
                           {extrasSummary && (
-                            <div className="border-t border-white/[0.08] pt-5 text-xs text-[#8F897F] tabular-nums">
+                            <div className="border-t border-white/[0.1] pt-5 text-xs text-[#888888] tabular-nums">
                               {extrasSummary}
                             </div>
                           )}
                         </div>
                       ) : (
-                        <div className="divide-y divide-white/[0.08] border-y border-white/[0.1]">
+                        <div className="divide-y divide-white/[0.1] border-y border-white/[0.12]">
                           {copy.pantheon.map((model, idx) => (
                             <div
                               key={model.name}
                               className="py-4 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5"
                             >
                               <div className="flex items-baseline gap-4">
-                                <span className="text-xs text-[#C8A26A] tabular-nums font-mono">
+                                <span className="text-xs text-[#D8B67A] tabular-nums font-mono">
                                   0{idx + 1}
                                 </span>
-                                <span className="font-display text-xl sm:text-2xl font-normal text-[#F4F1EA]">
+                                <span className="font-display text-xl sm:text-2xl font-normal text-white">
                                   {model.name}
                                 </span>
                               </div>
-                              <span className="text-xs sm:text-sm text-[#9A948A] sm:text-right">
+                              <span className="text-xs sm:text-sm text-[#999999] sm:text-right">
                                 {model.role}
                               </span>
                             </div>
@@ -756,28 +746,28 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   {activeSlide === 3 && (
                     <motion.div key="slide-3" {...slideMotion} className="space-y-8">
                       <div>
-                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A] mb-3">
+                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A] mb-3">
                           {copy.slide4Kicker}
                         </p>
-                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-[#F4F1EA]">
+                        <h2 className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-white">
                           {copy.slide4Title}
                         </h2>
                       </div>
 
-                      <ol className="divide-y divide-white/[0.08] border-y border-white/[0.1]">
+                      <ol className="divide-y divide-white/[0.1] border-y border-white/[0.12]">
                         {copy.milestones.map((m) => (
                           <li
                             key={m.ver}
                             className="py-4 grid grid-cols-1 sm:grid-cols-[110px_1fr] gap-1.5 sm:gap-6 items-baseline"
                           >
-                            <span className="text-xs font-mono text-[#C8A26A] tabular-nums">
+                            <span className="text-xs font-mono text-[#D8B67A] tabular-nums">
                               {m.ver}
                             </span>
                             <div>
-                              <div className="text-base font-medium text-[#F4F1EA]">
+                              <div className="text-base font-medium text-white">
                                 {m.title}
                               </div>
-                              <p className="text-sm text-[#9A948A] mt-1 leading-relaxed">
+                              <p className="text-sm text-[#999999] mt-1 leading-relaxed">
                                 {m.desc}
                               </p>
                             </div>
@@ -790,30 +780,30 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   {activeSlide === 4 && (
                     <motion.div key="slide-4" {...slideMotion} className="space-y-8">
                       <div>
-                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#C8A26A] mb-3">
+                        <p className="text-[12.5px] font-medium tracking-[0.06em] text-[#D8B67A] mb-3">
                           {copy.slide5Kicker}
                         </p>
                         <h2
-                          className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-[#F4F1EA] leading-[1.08]"
+                          className="font-display text-4xl sm:text-5xl font-normal tracking-[-0.03em] text-white leading-[1.08]"
                           style={{ textWrap: 'balance' }}
                         >
                           {copy.slide5Title}
                         </h2>
-                        <p className="mt-4 text-[15.5px] sm:text-[17px] text-[#B8B2A7] max-w-[56ch] leading-relaxed">
+                        <p className="mt-4 text-[15.5px] sm:text-[17px] text-[#B3B3B3] max-w-[56ch] leading-relaxed">
                           {copy.slide5Sub}
                         </p>
                       </div>
 
-                      <div className="border-y border-white/[0.1] py-7 grid grid-cols-2 sm:grid-cols-4 gap-6 tabular-nums">
+                      <div className="border-y border-white/[0.12] py-7 grid grid-cols-2 sm:grid-cols-4 gap-6 tabular-nums">
                         {(stats.hasPersonalData
                           ? copy.personalMetrics
                           : copy.platformMetrics
                         ).map((m) => (
                           <div key={m.label}>
-                            <div className="font-display text-3xl sm:text-4xl font-normal text-[#F4F1EA]">
+                            <div className="font-display text-3xl sm:text-4xl font-normal text-white">
                               {m.value}
                             </div>
-                            <div className="text-xs text-[#8F897F] mt-1.5">{m.label}</div>
+                            <div className="text-xs text-[#888888] mt-1.5">{m.label}</div>
                           </div>
                         ))}
                       </div>
@@ -822,11 +812,11 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                         <button
                           type="button"
                           onClick={handleCopyKeepsake}
-                          className="inline-flex items-center gap-2.5 px-6 py-3 bg-[#F4F1EA] text-[#060608] text-sm font-semibold hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-2.5 px-6 py-3 bg-white text-black text-sm font-semibold hover:bg-[#E5E5E5] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         >
                           {copiedKeepsake ? (
                             <>
-                              <Check className="w-4 h-4 shrink-0" />
+                              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
                               <span>{copy.copiedKeepsake}</span>
                             </>
                           ) : (
@@ -840,7 +830,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => goToSlide(0)}
-                          className="inline-flex items-center gap-2 text-sm text-[#A59F94] hover:text-[#F4F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-2 text-sm text-[#999999] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                           <span>{copy.replay}</span>
@@ -852,18 +842,18 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
               </div>
 
               {/* Unboxed Bottom Navigation Rule */}
-              <div className="mt-12 pt-5 border-t border-white/[0.1] flex items-center justify-between gap-4">
+              <div className="mt-12 pt-5 border-t border-white/[0.12] flex items-center justify-between gap-4">
                 <button
                   type="button"
                   disabled={activeSlide === 0}
                   onClick={() => goToSlide(activeSlide - 1)}
-                  className="inline-flex items-center gap-2 py-2 text-xs font-medium text-[#D8D3C9] hover:text-[#F4F1EA] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 py-2 text-xs font-medium text-[#CCCCCC] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                   <span>{copy.prev}</span>
                 </button>
 
-                <span className="hidden sm:inline text-[11px] text-[#7D786F] tabular-nums">
+                <span className="hidden sm:inline text-[11px] text-[#777777] tabular-nums">
                   ← / →
                 </span>
 
@@ -871,7 +861,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => goToSlide(activeSlide + 1)}
-                    className="inline-flex items-center gap-2 py-2 text-xs font-medium text-[#F4F1EA] hover:text-[#C8A26A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 py-2 text-xs font-medium text-white hover:opacity-75 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>{copy.next}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -880,7 +870,7 @@ export const EndOfEraScreen: React.FC<EndOfEraScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedOpen(false)}
-                    className="inline-flex items-center gap-2 py-2 text-xs font-medium text-[#C8A26A] hover:text-[#E5C99A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 py-2 text-xs font-medium text-white hover:opacity-75 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>{copy.backToNotice}</span>
                   </button>

@@ -106,7 +106,7 @@ export const MEDAL_CATALOG: MedalDefinition[] = [
       en: 'Active user of Longclaw Voice Companion and live audio workflows.',
       tr: 'Sesli Eşlikçi ve canlı ses akışlarının aktif kullanıcısı.',
     },
-    accentClass: 'text-cyan-600 dark:text-cyan-400',
+    accentClass: 'text-violet-600 dark:text-violet-400',
   },
   {
     id: 'verified_insider',
@@ -117,7 +117,7 @@ export const MEDAL_CATALOG: MedalDefinition[] = [
       en: 'Trusted participant granted early access to preview releases.',
       tr: 'Önizleme sürümlerine erken erişim verilen güvenilir katılımcı.',
     },
-    accentClass: 'text-slate-700 dark:text-slate-300',
+    accentClass: 'text-blue-600 dark:text-blue-400',
   },
   {
     id: 'claw_elite',
@@ -128,7 +128,7 @@ export const MEDAL_CATALOG: MedalDefinition[] = [
       en: 'Highest honor bestowed manually by Longclaw administrators.',
       tr: 'Longclaw yöneticileri tarafından verilen en yüksek onur madalyası.',
     },
-    accentClass: 'text-[var(--tx)]',
+    accentClass: 'text-amber-500 dark:text-amber-300',
   },
 ];
 
@@ -237,15 +237,15 @@ export const CUSTOM_MEDAL_COLORS: ReadonlyArray<{
   accentClass: string;
   swatchClass: string;
 }> = [
-  { id: 'amber', label: { en: 'Gold', tr: 'Altın' }, accentClass: 'text-amber-600 dark:text-amber-400', swatchClass: 'bg-amber-500' },
-  { id: 'sky', label: { en: 'Sky', tr: 'Gökyüzü' }, accentClass: 'text-sky-600 dark:text-sky-400', swatchClass: 'bg-sky-500' },
+  { id: 'amber', label: { en: 'Amber', tr: 'Kehribar' }, accentClass: 'text-amber-600 dark:text-amber-400', swatchClass: 'bg-amber-500' },
+  { id: 'sky', label: { en: 'Sky', tr: 'Gök Mavisi' }, accentClass: 'text-sky-600 dark:text-sky-400', swatchClass: 'bg-sky-500' },
   { id: 'indigo', label: { en: 'Indigo', tr: 'Çivit' }, accentClass: 'text-indigo-600 dark:text-indigo-400', swatchClass: 'bg-indigo-500' },
   { id: 'emerald', label: { en: 'Emerald', tr: 'Zümrüt' }, accentClass: 'text-emerald-600 dark:text-emerald-400', swatchClass: 'bg-emerald-500' },
   { id: 'rose', label: { en: 'Rose', tr: 'Gül' }, accentClass: 'text-rose-600 dark:text-rose-400', swatchClass: 'bg-rose-500' },
-  { id: 'orange', label: { en: 'Amber Flame', tr: 'Turuncu' }, accentClass: 'text-orange-600 dark:text-orange-400', swatchClass: 'bg-orange-500' },
-  { id: 'teal', label: { en: 'Teal', tr: 'Turkuaz' }, accentClass: 'text-teal-600 dark:text-teal-400', swatchClass: 'bg-teal-500' },
-  { id: 'violet', label: { en: 'Violet', tr: 'Mor' }, accentClass: 'text-violet-600 dark:text-violet-400', swatchClass: 'bg-violet-500' },
-  { id: 'crimson', label: { en: 'Crimson', tr: 'Kızıl' }, accentClass: 'text-red-600 dark:text-red-400', swatchClass: 'bg-red-500' },
+  { id: 'orange', label: { en: 'Copper', tr: 'Bakır' }, accentClass: 'text-orange-600 dark:text-orange-400', swatchClass: 'bg-orange-500' },
+  { id: 'teal', label: { en: 'Teal', tr: 'Deniz Yeşili' }, accentClass: 'text-teal-600 dark:text-teal-400', swatchClass: 'bg-teal-500' },
+  { id: 'violet', label: { en: 'Violet', tr: 'Menekşe' }, accentClass: 'text-violet-600 dark:text-violet-400', swatchClass: 'bg-violet-500' },
+  { id: 'crimson', label: { en: 'Crimson', tr: 'Kızıl' }, accentClass: 'text-red-600 dark:text-red-400', swatchClass: 'bg-red-600' },
   { id: 'ink', label: { en: 'Obsidian', tr: 'Obsidyen' }, accentClass: 'text-[var(--tx)]', swatchClass: 'bg-[var(--tx)]' },
 ];
 
@@ -260,7 +260,7 @@ export const VALID_CUSTOM_MEDAL_COLORS = new Set<CustomMedalColorId>(
 export function getCustomMedalAccentClass(color: string): string {
   return (
     CUSTOM_MEDAL_COLORS.find((c) => c.id === color)?.accentClass ||
-    'text-amber-600 dark:text-amber-400'
+    'text-[var(--tx)]'
   );
 }
 

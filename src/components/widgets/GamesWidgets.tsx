@@ -395,12 +395,12 @@ export function Game2048Widget({ lang }: { lang: Language }) {
             {lang === 'tr' ? 'En iyi' : 'Best'}: {best}
           </span>
           {hasWon && (
-            <span className="font-sans font-semibold text-[var(--tx)]">
+            <span className="font-sans font-semibold text-emerald-600 dark:text-emerald-400">
               2048!
             </span>
           )}
           {gameOver && (
-            <span className="font-sans font-semibold text-red-500">
+            <span className="font-sans font-semibold text-rose-600 dark:text-rose-400">
               {lang === 'tr' ? 'Oyun bitti' : 'Game over'}
             </span>
           )}
@@ -568,7 +568,7 @@ export function MemoryMatchWidget({ lang }: { lang: Language }) {
             {matchedCount}/{MEMORY_SYMBOLS.length}
           </span>
           {allMatched && (
-            <span className="font-sans font-semibold text-[var(--tx)]">
+            <span className="font-sans font-semibold text-emerald-600 dark:text-emerald-400">
               {lang === 'tr' ? 'Tamamlandı!' : 'Cleared!'}
             </span>
           )}
@@ -621,9 +621,10 @@ interface Stroke {
 const INK_SWATCHES = [
   { hex: '#111111', label: 'Ink' },
   { hex: '#6B7280', label: 'Slate' },
-  { hex: '#DC2626', label: 'Crimson' },
-  { hex: '#2563EB', label: 'Cobalt' },
-  { hex: '#059669', label: 'Emerald' },
+  { hex: '#DC2626', label: 'Red' },
+  { hex: '#2563EB', label: 'Blue' },
+  { hex: '#059669', label: 'Green' },
+  { hex: '#D97706', label: 'Amber' },
   { hex: '#FFFFFF', label: 'Eraser' },
 ];
 

@@ -8,6 +8,8 @@ import {
   X,
   Monitor,
   Smartphone,
+  SlidersHorizontal,
+  Check,
 } from 'lucide-react';
 import {
   AnimatePresence,
@@ -92,8 +94,28 @@ export function LandingPage({
   }, [initialPage]);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
 
   const heroRef = useRef<HTMLElement | null>(null);
+  const prefsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!prefsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (prefsRef.current && !prefsRef.current.contains(e.target as Node)) {
+        setPrefsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPrefsOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [prefsOpen]);
 
   // Lightweight scroll-spy for gliding top-bar active indicator
   useEffect(() => {
@@ -276,7 +298,11 @@ export function LandingPage({
                   type="button"
                   onClick={item.onClick}
                   className={`relative py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${
-                    isActive ? 'text-[var(--tx)] font-semibold' : 'hover:text-[var(--tx)]'
+                    isActive
+                      ? 'text-[var(--tx)] font-semibold'
+                      : item.key === 'code'
+                        ? 'text-[var(--code-accent)] hover:opacity-80 font-semibold'
+                        : 'hover:text-[var(--tx)]'
                   }`}
                 >
                   <span>{item.label}</span>
@@ -284,7 +310,7 @@ export function LandingPage({
                     <motion.span
                       layoutId="landing-nav-underline"
                       transition={LIQUID_MORPH}
-                      className="absolute inset-x-0 -bottom-0.5 h-[1.5px] rounded-full bg-[var(--ac)]"
+                      className="absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-[var(--editorial-accent)]"
                       aria-hidden="true"
                     />
                   )}
@@ -293,50 +319,81 @@ export function LandingPage({
             })}
           </nav>
 
-          {/* Zone 3: Language, Theme, Sign In, Primary Action */}
-          <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
-            <div
-              role="group"
-              aria-label={t.nav.chooseLanguage}
-              className="hidden sm:inline-flex items-center gap-1 text-xs shrink-0"
-            >
+          {/* Zone 3: Click-to-open Preferences, Sign In, Primary Action */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div ref={prefsRef} className="relative">
               <button
                 type="button"
-                onClick={() => onChangeLang('en')}
-                aria-pressed={lang === 'en'}
-                className={`px-1 py-1 transition-colors cursor-pointer whitespace-nowrap ${
-                  lang === 'en'
-                    ? 'text-[var(--tx)] font-semibold'
-                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                }`}
+                onClick={() => setPrefsOpen((prev) => !prev)}
+                aria-expanded={prefsOpen}
+                aria-label={lang === 'tr' ? 'Görünüm ve dil' : 'Appearance & language'}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               >
-                EN
+                <SlidersHorizontal className="w-4 h-4" />
               </button>
-              <span className="text-[var(--bd)] select-none" aria-hidden="true">
-                /
-              </span>
-              <button
-                type="button"
-                onClick={() => onChangeLang('tr')}
-                aria-pressed={lang === 'tr'}
-                className={`px-1 py-1 transition-colors cursor-pointer whitespace-nowrap ${
-                  lang === 'tr'
-                    ? 'text-[var(--tx)] font-semibold'
-                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                }`}
-              >
-                TR
-              </button>
-            </div>
 
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-              aria-label={t.nav.toggleTheme}
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+              <AnimatePresence>
+                {prefsOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                    transition={{ duration: 0.14, ease: LIQUID_EASE }}
+                    className="surface-3d-elevated absolute right-0 top-full mt-2 w-48 rounded-xl border border-[var(--bd)] bg-[var(--card)] py-1.5 z-50"
+                  >
+                    <div className="px-3 py-1.5 text-[11px] font-medium text-[var(--mut)]">
+                      {lang === 'tr' ? 'Dil' : 'Language'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeLang('en');
+                        setPrefsOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-xs flex items-center justify-between text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span>English</span>
+                      {lang === 'en' && <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangeLang('tr');
+                        setPrefsOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-xs flex items-center justify-between text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span>Türkçe</span>
+                      {lang === 'tr' && <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />}
+                    </button>
+                    <div className="my-1.5 border-t border-[var(--bd)]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleTheme();
+                        setPrefsOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-xs flex items-center justify-between text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {theme === 'dark'
+                          ? lang === 'tr'
+                            ? 'Açık tema'
+                            : 'Light theme'
+                          : lang === 'tr'
+                            ? 'Koyu tema'
+                            : 'Dark theme'}
+                      </span>
+                      {theme === 'dark' ? (
+                        <Sun className="w-3.5 h-3.5 text-[var(--mut)]" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5 text-[var(--mut)]" />
+                      )}
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             {!user && (
               <button
@@ -521,7 +578,7 @@ export function LandingPage({
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.36, ease: EDITORIAL_EASE }}
-                    className="text-xs font-medium text-[var(--mut)] mb-5 tracking-[0.01em]"
+                    className="text-xs font-semibold text-[var(--editorial-accent)] mb-5 tracking-[0.01em]"
                   >
                     {l.poweredBy}
                   </motion.p>
@@ -638,20 +695,18 @@ export function LandingPage({
                   </h2>
                 </div>
 
-                {/* 7 / 5 Asymmetric Interactive Bento Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
-                  <div className="lg:col-span-7 flex">
-                    <div className="w-full flex flex-col [&>article]:flex-1">
-                      <ReasoningFlowShowcaseCard
-                        kicker={l.showcaseCards.reasoningKicker}
-                        title={l.showcaseCards.reasoningTitle}
-                        desc={l.showcaseCards.reasoningDesc}
-                        lang={lang}
-                      />
-                    </div>
+                {/* Flat Hairline-Divided Interactive Studio Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+                  <div className="lg:col-span-7 flex flex-col">
+                    <ReasoningFlowShowcaseCard
+                      kicker={l.showcaseCards.reasoningKicker}
+                      title={l.showcaseCards.reasoningTitle}
+                      desc={l.showcaseCards.reasoningDesc}
+                      lang={lang}
+                    />
                   </div>
 
-                  <div className="lg:col-span-5 flex flex-col gap-6 sm:gap-8">
+                  <div className="lg:col-span-5 flex flex-col gap-10 lg:pl-10 lg:border-l border-[var(--bd)]">
                     <LiveCodeShowcaseCard
                       kicker={l.showcaseCards.codingKicker}
                       title={l.showcaseCards.codingTitle}
@@ -804,7 +859,7 @@ export function LandingPage({
                 {/* Asymmetric FAQ Split */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
                   <div className="lg:col-span-4 lg:sticky lg:top-24">
-                    <p className="text-xs font-medium text-[var(--mut)] mb-2.5">
+                    <p className="text-xs font-semibold text-[var(--editorial-accent)] mb-2.5">
                       {t.nav.faq}
                     </p>
                     <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.025em] leading-[1.12] text-balance">
@@ -885,11 +940,13 @@ export function LandingPage({
                   </div>
                 </div>
 
-                {/* Editorial PC & Android Downloads Spotlight Band */}
-                <div className="mt-18 sm:mt-22 rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-7 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                {/* Flat Hairline PC & Android Downloads Spotlight Band */}
+                <div className="mt-18 sm:mt-22 pt-14 sm:pt-16 border-t border-[var(--bd)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                   <div className="lg:col-span-8 space-y-3">
                     <p className="text-xs font-medium text-[var(--mut)]">
-                      <span>{lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}</span>
+                      <span className="font-semibold text-[var(--editorial-accent)]">
+                        {lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}
+                      </span>
                       <span className="mx-2" aria-hidden="true">·</span>
                       <span>Windows · macOS · Linux · Android</span>
                     </p>

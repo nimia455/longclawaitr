@@ -20,6 +20,9 @@ export interface CodeStudioMessage {
   content: string;
   createdAt: number;
   changedFiles?: string[];
+  thoughts?: string;
+  thinkingDurationSec?: number;
+  isPlan?: boolean;
   images?: Array<{ id: string; name: string; dataUrl: string; mimeType: string }>;
 }
 
@@ -37,6 +40,37 @@ export interface ParsedStudioResponse {
   summaryText: string;
   files: CodeStudioFile[];
   activeStreamingFile: string | null;
+}
+
+export interface InspectedElementInfo {
+  tag: string;
+  id: string;
+  classes: string[];
+  label: string;
+  selector: string;
+  text: string;
+  isLeafText: boolean;
+  outerHtmlSnippet: string;
+  rect: { width: number; height: number };
+  computed: {
+    color: string;
+    backgroundColor: string;
+    fontSize: number;
+    fontWeight: string;
+    borderRadius: number;
+    padding: string;
+  };
+  hasParent: boolean;
+  ancestors: string[];
+}
+
+export interface LiveElementPatch {
+  text?: string;
+  color?: string;
+  backgroundColor?: string;
+  fontSize?: number;
+  borderRadius?: number;
+  hidden?: boolean;
 }
 
 const STUDIO_STORAGE_KEY = 'lc_code_studio_projects_v1';
@@ -539,4 +573,165 @@ export function getCodeStudioBlueprints(lang: Language): CodeStudioBlueprint[] {
         'Build an award-caliber personal portfolio website for a creative product engineer. Include refined serif + sans typography, filterable selected works grid, clickable case-study detail modal, interactive skills/timeline section, and a working contact form with instant confirmation.',
     },
   ];
+}
+
+export interface ElementSourceMatch {
+  path: string;
+  startIndex: number;
+  endIndex: number;
+  lineNumber: number;
+}
+
+/**
+ * Best-effort locator that maps a clicked preview DOM element back to its source file and line.
+ */
+export function findElementSourceLocation(
+  files: CodeStudioFile[],
+  el: InspectedElementInfo
+): ElementSourceMatch | null {
+  if (!files.length) return null;
+
+  // Prioritize markup/component files over stylesheets
+  const ordered = [...files].sort((a, b) => {
+    const score = (f: CodeStudioFile) => {
+      if (['html', 'tsx', 'jsx', 'svg'].includes(f.language)) return 0;
+      if (['javascript', 'typescript'].includes(f.language)) return 1;
+      return 2;
+    };
+    return score(a) - score(b);
+  });
+
+  const makeMatch = (file: CodeStudioFile, idx: number, length: number): ElementSourceMatch => {
+    const lineNumber = file.content.slice(0, idx).split('\n').length;
+    return { path: file.path, startIndex: idx, endIndex: idx + length, lineNumber };
+  };
+
+  // 1. Exact id match
+  if (el.id) {
+    const idPatterns = [`id="${el.id}"`, `id='${el.id}'`, `#${el.id}`];
+    for (const file of ordered) {
+      for (const pat of idPatterns) {
+        const idx = file.content.indexOf(pat);
+        if (idx >= 0) return makeMatch(file, idx, pat.length);
+      }
+    }
+  }
+
+  // 2. Meaningful text snippet match
+  const cleanText = (el.text || '').trim();
+  if (cleanText.length >= 3) {
+    const snippet = cleanText.slice(0, 64);
+    for (const file of ordered) {
+      const idx = file.content.indexOf(snippet);
+      if (idx >= 0) return makeMatch(file, idx, snippet.length);
+    }
+  }
+
+  // 3. Distinctive class match
+  const distinctiveClasses = el.classes.filter((c) => c.length >= 4 && !/^(flex|grid|block|hidden|relative|absolute|w-|h-|p-|m-|px-|py-|mx-|my-|text-|bg-|border)/.test(c));
+  const candidateClasses = distinctiveClasses.length > 0 ? distinctiveClasses : el.classes;
+  for (const cls of candidateClasses) {
+    for (const file of ordered) {
+      const idx = file.content.indexOf(cls);
+      if (idx >= 0) return makeMatch(file, idx, cls.length);
+    }
+  }
+
+  // 4. Fallback: first matching opening tag
+  const tagToken = `<${el.tag}`;
+  for (const file of ordered) {
+    const idx = file.content.toLowerCase().indexOf(tagToken);
+    if (idx >= 0) return makeMatch(file, idx, tagToken.length);
+  }
+
+  return null;
+}
+
+/**
+ * Attempts a safe, instant source-code replacement when the user only edited plain text
+ * and the exact original text appears uniquely inside a markup/component file.
+ */
+export function tryApplyDirectTextPatch(
+  files: CodeStudioFile[],
+  originalText: string,
+  nextText: string
+): { files: CodeStudioFile[]; patchedPath: string } | null {
+  const from = originalText.trim();
+  const to = nextText.trim();
+  if (!from || from === to || from.length < 2) return null;
+
+  const matches: Array<{ file: CodeStudioFile; index: number }> = [];
+  for (const f of files) {
+    if (!['html', 'tsx', 'jsx', 'svg', 'javascript', 'typescript'].includes(f.language)) continue;
+    let searchFrom = 0;
+    while (true) {
+      const idx = f.content.indexOf(from, searchFrom);
+      if (idx === -1) break;
+      matches.push({ file: f, index: idx });
+      searchFrom = idx + from.length;
+    }
+  }
+
+  if (matches.length !== 1) return null;
+  const hit = matches[0];
+  const updatedFiles = files.map((f) =>
+    f.path === hit.file.path
+      ? {
+          ...f,
+          content:
+            f.content.slice(0, hit.index) + to + f.content.slice(hit.index + from.length),
+        }
+      : f
+  );
+  return { files: updatedFiles, patchedPath: hit.file.path };
+}
+
+/**
+ * Builds a surgical AI prompt targeting a specific inspected DOM element.
+ */
+export function buildTargetedElementPrompt(
+  el: InspectedElementInfo,
+  instruction: string,
+  lang: Language,
+  pendingPatch?: { originalText: string; patch: LiveElementPatch }
+): string {
+  const targetLines = [
+    `Element: <${el.tag}> (${el.label})`,
+    `CSS Selector: ${el.selector}`,
+    el.text ? `Current text: "${el.text.slice(0, 120)}"` : '',
+    el.outerHtmlSnippet ? `HTML snippet: ${el.outerHtmlSnippet}` : '',
+  ].filter(Boolean);
+
+  const patchNotes: string[] = [];
+  if (pendingPatch) {
+    const { originalText, patch } = pendingPatch;
+    if (typeof patch.text === 'string' && patch.text !== originalText) {
+      patchNotes.push(`- Change text content to: "${patch.text}"`);
+    }
+    if (patch.color) patchNotes.push(`- Set text color to: ${patch.color}`);
+    if (patch.backgroundColor) patchNotes.push(`- Set background color to: ${patch.backgroundColor}`);
+    if (typeof patch.fontSize === 'number') patchNotes.push(`- Set font size to: ${patch.fontSize}px`);
+    if (typeof patch.borderRadius === 'number') patchNotes.push(`- Set border radius to: ${patch.borderRadius}px`);
+    if (patch.hidden) patchNotes.push(`- Remove or hide this element`);
+  }
+
+  if (lang === 'tr') {
+    return [
+      'HEDEF ÖĞE (Canlı Önizlemeden Seçildi):',
+      ...targetLines,
+      ...(patchNotes.length > 0 ? ['', 'İSTENEN GÖRSEL DEĞİŞİKLİKLER:', ...patchNotes] : []),
+      ...(instruction.trim() ? ['', `KULLANICI İSTEĞİ:\n${instruction.trim()}`] : []),
+      '',
+      'Yalnızca bu hedef öğeyi ve ilgili stil/bileşen kısmını temiz biçimde güncelle; sayfanın geri kalanını ve mevcut etkileşimleri koru.',
+    ].join('\n');
+  }
+
+  return [
+    'TARGET ELEMENT (Selected from Live Preview):',
+    ...targetLines,
+    ...(patchNotes.length > 0 ? ['', 'REQUESTED VISUAL TWEAKS:', ...patchNotes] : []),
+    ...(instruction.trim() ? ['', `USER INSTRUCTION:\n${instruction.trim()}`] : []),
+    '',
+    'Update only this targeted element and its relevant styles/markup cleanly while preserving the rest of the project and existing interactivity.',
+  ].join('\n');
 }

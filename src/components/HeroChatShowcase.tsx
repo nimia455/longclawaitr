@@ -51,15 +51,15 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
   const tenths = Math.floor((elapsedMs % 1000) / 100);
 
   return (
-    <div className="mt-3.5 rounded-2xl border border-[var(--bd)] bg-[#141413] text-[#F5F4F0] px-4 py-3 flex items-center justify-between gap-3">
+    <div className="mt-3.5 border-t border-[var(--bd)] pt-3 flex items-center justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/60 tracking-tight shrink-0">
-          <Code2 className="w-3.5 h-3.5 text-emerald-400" />
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--mut)] tracking-tight shrink-0">
+          <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)]" />
           <span className="hidden sm:inline">{lang === 'tr' ? 'Önizleme' : 'Preview'}</span>
         </span>
-        <span className="text-lg sm:text-xl font-semibold tracking-tight tabular-nums text-white">
+        <span className="text-lg sm:text-xl font-semibold tracking-tight tabular-nums text-[var(--tx)]">
           {mins}:{secs}
-          <span className="text-white/45">.{tenths}</span>
+          <span className="text-[var(--mut)]">.{tenths}</span>
         </span>
 
         {/* Crisp live cadence bars when running */}
@@ -81,7 +81,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
                     }
                   : { duration: 0.2 }
               }
-              className="w-[2px] h-full rounded-full bg-emerald-400/75 origin-bottom"
+              className="w-[2px] h-full rounded-full bg-[var(--editorial-accent)]/85 origin-bottom"
             />
           ))}
         </span>
@@ -91,7 +91,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
         <button
           type="button"
           onClick={() => setRunning((r) => !r)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white text-[#141413] text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--ac)] text-[var(--on)] text-[11px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer"
         >
           {running ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-current" />}
           <span>
@@ -111,7 +111,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
             setElapsedMs(0);
           }}
           aria-label={lang === 'tr' ? 'Sıfırla' : 'Reset'}
-          className="w-7 h-7 rounded-md border border-white/15 text-white/75 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
+          className="w-7 h-7 rounded-md border border-[var(--bd)] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] flex items-center justify-center transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" />
         </button>
@@ -126,7 +126,7 @@ function MiniLiveTimer({ lang }: { lang: Language }) {
 function AnimatedMiniTick({ delay = 0 }: { delay?: number }) {
   const prefersReducedMotion = useReducedMotion();
   return (
-    <svg className="w-3.5 h-3.5 text-emerald-500 shrink-0" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <svg className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" viewBox="0 0 14 14" fill="none" aria-hidden="true">
       <motion.path
         d="M2.6 7.4L5.6 10.4L11.4 3.8"
         stroke="currentColor"
@@ -318,8 +318,10 @@ export function HeroChatShowcase({
     return (
       <>
         <span
-          className={`font-semibold ${
-            inDarkBubble ? 'text-amber-300' : 'text-[var(--editorial-accent)]'
+          className={`font-semibold underline underline-offset-4 ${
+            inDarkBubble
+              ? 'decoration-current/60'
+              : 'text-[var(--editorial-accent)] decoration-[var(--editorial-accent)]/45'
           }`}
         >
           {match[1]}
@@ -337,46 +339,46 @@ export function HeroChatShowcase({
       transition={{ duration: 0.6, delay: 0.18, ease: EDITORIAL_EASE }}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className={`${className} text-left rounded-[22px] bg-[var(--card)] border border-[var(--bd)] shadow-[var(--sh)] overflow-hidden`}
+      className={`${className} text-left rounded-xl bg-[var(--card)] border border-[var(--bd)] overflow-hidden`}
     >
-      {/* Top Window Chrome: Brand Identity + Interactive Scenario Switcher */}
-      <div className="px-4 sm:px-5 py-3 border-b border-[var(--bd)]/80 bg-[var(--surf)]/50 flex items-center justify-between gap-2 sm:gap-3">
+      {/* Top Window Chrome: Brand Identity + Flat Underlined Scenario Switcher */}
+      <div className="px-4 sm:px-5 py-2.5 border-b border-[var(--bd)] flex items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <LongclawLogo className="w-[18px] h-[18px] text-[var(--tx)] shrink-0" />
+          <LongclawLogo className="w-[17px] h-[17px] text-[var(--tx)] shrink-0" />
           <span className="truncate text-xs sm:text-[13px] font-semibold tracking-tight text-[var(--tx)]">
             {badgeLabel}
           </span>
         </div>
 
-        <div className="segmented-track-3d flex items-center gap-0.5 p-0.5 rounded-xl shrink-0">
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
           {conversations.map((_, idx) => {
             const meta = scenarios[idx % scenarios.length];
             const Icon = meta.Icon;
             const active = currentIdx === idx;
             return (
-                <button
-                  key={idx}
-                  type="button"
-                  title={meta.label}
-                  aria-label={meta.label}
-                  onClick={() => setActiveIdx(idx)}
-                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[9px] transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'text-[var(--tx)] font-semibold'
-                      : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="hero-chat-scenario-pill"
-                      transition={LIQUID_MORPH}
-                      className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <Icon className="relative z-10 w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
-                  <span className="relative z-10 hidden sm:inline">{meta.label}</span>
-                </button>
+              <button
+                key={idx}
+                type="button"
+                title={meta.label}
+                aria-label={meta.label}
+                onClick={() => setActiveIdx(idx)}
+                className={`relative inline-flex items-center gap-1.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'text-[var(--tx)] font-semibold'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+                <span className="hidden sm:inline">{meta.label}</span>
+                {active && (
+                  <motion.span
+                    layoutId="hero-chat-scenario-pill"
+                    transition={LIQUID_MORPH}
+                    className="absolute inset-x-0 -bottom-2.5 h-[2px] bg-[var(--editorial-accent)]"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
             );
           })}
         </div>
@@ -415,7 +417,7 @@ export function HeroChatShowcase({
                 className="flex items-start gap-3"
               >
                 <div className="relative w-7 h-7 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="w-7 h-7 rounded-xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_1px_2px_rgba(28,25,23,0.04)] flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-[var(--surf)] flex items-center justify-center">
                     <LongclawLogo className="w-[15px] h-[15px] text-[var(--tx)]" />
                   </div>
                   <AnimatePresence>
@@ -488,7 +490,7 @@ export function HeroChatShowcase({
                                   delay: lineIdx * 0.16,
                                   ease: 'easeInOut',
                                 }}
-                                className="h-full w-1/2 rounded-full bg-[var(--ac)]/35"
+                                className="h-full w-1/2 rounded-full bg-[var(--editorial-accent)]/50"
                               />
                             </div>
                           ))}
@@ -559,11 +561,9 @@ export function HeroChatShowcase({
                               {currentIdx === 1 && <MiniLiveTimer lang={lang} />}
 
                               {currentIdx === 2 && (
-                                <div className="mt-3.5 rounded-2xl border border-[var(--bd)] bg-[var(--surf)]/70 px-4 py-3 flex items-center justify-between gap-3">
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div className="w-8 h-8 rounded-xl bg-[var(--card)] border border-[var(--bd)] flex items-center justify-center shrink-0">
-                                      <Calendar className="w-4 h-4 text-[var(--tx)]" />
-                                    </div>
+                                <div className="mt-3.5 pt-3 border-t border-[var(--bd)] flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <Calendar className="w-4 h-4 text-[var(--code-accent)] shrink-0" />
                                     <div className="min-w-0">
                                       <p className="text-xs font-semibold text-[var(--tx)] truncate">
                                         {lang === 'tr' ? 'Ekip Toplantısı' : 'Team Call'}

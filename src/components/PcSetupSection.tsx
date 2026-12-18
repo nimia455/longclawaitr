@@ -247,7 +247,7 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
               </div>
 
               {downloadError && (
-                <p className="mt-3 text-xs text-red-500">{downloadError}</p>
+                <p className="mt-3 text-xs font-medium text-[var(--tx)] underline underline-offset-4">{downloadError}</p>
               )}
 
               {/* Clean Unboxed Status Metadata */}
@@ -538,7 +538,7 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
             <div
               role="tablist"
               aria-label={isTr ? 'PC kurulum yöntemleri' : 'PC setup methods'}
-              className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--bd)] bg-[var(--surf)] self-start md:self-auto"
+              className="inline-flex items-center gap-5 border-b border-[var(--bd)] self-start md:self-auto"
             >
               {(
                 [
@@ -555,10 +555,10 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
                     aria-selected={active}
                     type="button"
                     onClick={() => setMethodTab(tab.id)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`pb-2.5 border-b-2 -mb-[1px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                        ? 'border-[var(--tx)] text-[var(--tx)] font-semibold'
+                        : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
                     }`}
                   >
                     {tab.label}
@@ -568,7 +568,7 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-6 sm:p-8">
+          <div className="border-t border-[var(--bd)] pt-8">
             <AnimatePresence mode="wait" initial={false}>
               {methodTab === 'windows' && (
                 <motion.div
@@ -725,7 +725,7 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
                       >
                         {copiedCmd === 'win' ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                             <span>{isTr ? 'Kopyalandı' : 'Copied'}</span>
                           </>
                         ) : (
@@ -800,7 +800,7 @@ export function PcSetupSection({ lang, onOpenApp }: PcSetupSectionProps) {
                       >
                         {copiedCmd === 'mac' ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                             <span>{isTr ? 'Kopyalandı' : 'Copied'}</span>
                           </>
                         ) : (

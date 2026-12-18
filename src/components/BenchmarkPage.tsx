@@ -684,7 +684,7 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
 
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 lg:gap-12">
             <div className="max-w-2xl">
-              <p className="text-xs font-medium text-[var(--mut)] mb-2.5">
+              <p className="text-xs font-semibold text-[var(--editorial-accent)] mb-2.5">
                 {b.eyebrow}
               </p>
               <h1 className="font-display text-[2rem] sm:text-5xl font-medium tracking-[-0.025em] leading-[1.08] text-balance">
@@ -705,12 +705,12 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
             </button>
           </div>
 
-          {/* 4 Editorial Highlight Slabs */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10 sm:mt-14">
+          {/* 4 Editorial Highlight Columns (Flat Hairline Grid) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bd)] border-y border-[var(--bd)] mt-10 sm:mt-14">
             {highlights.map((item) => (
-              <div key={item.id} className="surface-3d rounded-2xl p-5 sm:p-6 space-y-2.5">
+              <div key={item.id} className="py-6 sm:px-5 first:sm:pl-0 last:sm:pr-0 space-y-2.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  <ModelLogo modelId={item.id} className="w-[22px] h-[22px] shrink-0" />
+                  <ModelLogo modelId={item.id} className="w-[20px] h-[20px] shrink-0" />
                   <span className="text-xs sm:text-sm font-soft font-semibold text-[var(--tx)] truncate">
                     {item.name}
                   </span>
@@ -853,7 +853,7 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
                       <ArrowRight
                         className={`w-3.5 h-3.5 shrink-0 transition-all duration-200 ${
                           active
-                            ? 'text-[var(--tx)] opacity-100 translate-x-0'
+                            ? 'text-[var(--editorial-accent)] opacity-100 translate-x-0'
                             : 'text-[var(--mut)] opacity-0 -translate-x-1 group-hover:opacity-60 group-hover:translate-x-0'
                         }`}
                       />
@@ -886,7 +886,7 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
                   {/* Clean Legend */}
                   <div className="flex items-center gap-4 text-xs text-[var(--mut)] shrink-0">
                     <span className="inline-flex items-center gap-2">
-                      <span className="w-3 h-1.5 rounded-sm bg-[var(--ac)] inline-block" />
+                      <span className="w-3 h-1.5 rounded-sm bg-[var(--editorial-accent)] inline-block" />
                       <span>{b.legendLongclaw}</span>
                     </span>
                     <span className="inline-flex items-center gap-2">
@@ -1028,7 +1028,7 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
                           onClick={() => setSortBy(col.key)}
                           className={`inline-flex items-center justify-end gap-1 transition-colors cursor-pointer ${
                             isSorted
-                              ? 'text-[var(--tx)] font-semibold'
+                              ? 'text-[var(--editorial-accent)] font-semibold'
                               : 'text-[var(--mut)] hover:text-[var(--tx)]'
                           }`}
                         >
@@ -1079,7 +1079,7 @@ export function BenchmarkPage({ lang, onBack, onOpenAuth }: BenchmarkPageProps) 
                           key={col.key}
                           className={`py-4 px-2.5 text-right tabular-nums whitespace-nowrap ${
                             isBest
-                              ? 'font-semibold text-[var(--tx)] underline underline-offset-4 decoration-[var(--tx)]/40'
+                              ? 'font-semibold text-[var(--editorial-accent)] underline underline-offset-4 decoration-[var(--editorial-accent)]/45'
                               : isSortedCol
                               ? 'text-[var(--tx)]'
                               : ''

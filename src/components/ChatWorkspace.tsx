@@ -52,6 +52,8 @@ import {
   Download,
   Printer,
   Command,
+  MoreHorizontal,
+  Plus,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -498,7 +500,13 @@ export function ChatWorkspace({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [depthMenuOpen, setDepthMenuOpen] = useState(false);
+  const [composerToolsOpen, setComposerToolsOpen] = useState(false);
+  const [sidebarToolsOpen, setSidebarToolsOpen] = useState(false);
+  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const depthMenuRef = useRef<HTMLDivElement | null>(null);
+  const composerToolsRef = useRef<HTMLDivElement | null>(null);
   const [otherModelsOpen, setOtherModelsOpen] = useState(() =>
     OTHER_MODELS.some((m) => m.id === selectedModel)
   );
@@ -1522,15 +1530,22 @@ export function ChatWorkspace({
   }, [profileMenuOpen]);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !depthMenuOpen && !composerToolsOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (depthMenuOpen && depthMenuRef.current && !depthMenuRef.current.contains(target)) {
+        setDepthMenuOpen(false);
+      }
+      if (composerToolsOpen && composerToolsRef.current && !composerToolsRef.current.contains(target)) {
+        setComposerToolsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, depthMenuOpen, composerToolsOpen]);
 
   // Sync depth, restore per-chat draft, and reset active code preview when chat changes
   useEffect(() => {
@@ -4596,23 +4611,43 @@ export function ChatWorkspace({
             : 'md:w-0 md:border-r-0 md:opacity-0 md:pointer-events-none'
         }`}
       >
-        <div className="w-[82vw] max-w-[288px] md:w-[264px] h-full flex flex-col px-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] gap-3">
-          {/* Brand Header */}
-          <div className="flex items-center justify-between px-1.5 py-0.5">
+        <div className="w-[82vw] max-w-[288px] md:w-[264px] h-full flex flex-col px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] gap-3">
+          {/* Brand Header + Click-to-Open Search & Collapse */}
+          <div className="flex items-center justify-between px-1 py-0.5">
             <button
               onClick={onBackToLanding}
-              className="flex items-center gap-2 font-space font-semibold text-[15px] tracking-[-0.02em] text-[var(--tx)] hover:opacity-75 transition-opacity cursor-pointer"
+              className="flex items-center gap-2 font-space font-semibold text-[14.5px] tracking-[-0.02em] text-[var(--tx)] hover:opacity-70 transition-opacity cursor-pointer"
               title={cText.backToLandingTitle}
             >
-              <LongclawLogo className="w-[22px] h-[22px] text-[var(--tx)]" />
+              <LongclawLogo className="w-[20px] h-[20px] text-[var(--tx)]" />
               <span>Longclaw</span>
             </button>
 
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
+                onClick={() => {
+                  setSidebarSearchOpen((prev) => {
+                    const next = !prev;
+                    if (!next) setSearchQuery('');
+                    else setTimeout(() => searchInputRef.current?.focus(), 40);
+                    return next;
+                  });
+                }}
+                className={`inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer ${
+                  sidebarSearchOpen || searchQuery
+                    ? 'bg-[var(--surf)] text-[var(--tx)]'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                }`}
+                aria-label={cText.searchPlaceholder}
+                title={cText.searchTitle}
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={onToggleSidebar}
-                className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                 aria-label={cText.hideSidebar}
                 title={`${cText.hideSidebar} (${modKey}+B)`}
               >
@@ -4620,7 +4655,7 @@ export function ChatWorkspace({
               </button>
               <button
                 onClick={() => onSetMobileMenuOpen(false)}
-                className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                className="md:hidden w-8 h-8 flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                 aria-label={cText.closeMenuAria}
               >
                 <X className="w-4 h-4" />
@@ -4628,21 +4663,54 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          {/* Primary Action & Utility Stack */}
-          <div className="space-y-1.5 pb-3 border-b border-[var(--bd)]/70 shrink-0">
+          {/* Click-to-Open Search Bar */}
+          {(sidebarSearchOpen || searchQuery) && (
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                placeholder={cText.searchPlaceholder}
+                title={cText.searchTitle}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchQuery('');
+                    setSidebarSearchOpen(false);
+                  }
+                }}
+                className="w-full bg-[var(--surf)] border border-[var(--bd)] rounded-lg pl-8 pr-7 py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none focus:border-[var(--tx)]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSidebarSearchOpen(false);
+                }}
+                aria-label={lang === 'tr' ? 'Aramayı kapat' : 'Close search'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Primary Actions + Collapsible Workspace Tools */}
+          <div className="space-y-1 pb-3 border-b border-[var(--bd)] shrink-0">
             <button
               onClick={() => {
                 onNewChat();
                 onSetMobileMenuOpen(false);
               }}
               title={`${cText.newChatTitle} (${modKey}+K)`}
-              className="btn-3d-primary w-full flex items-center justify-between py-2.5 px-3 rounded-xl font-medium text-[13px] cursor-pointer whitespace-nowrap"
+              className="btn-3d-primary w-full flex items-center justify-between py-2 px-3 rounded-lg font-medium text-[13px] cursor-pointer whitespace-nowrap"
             >
               <span className="flex items-center gap-2">
                 <SquarePen className="w-3.5 h-3.5 shrink-0" />
                 <span>{cText.newChatTitle}</span>
               </span>
-              <span className="hidden sm:inline text-[10.5px] tabular-nums opacity-70">
+              <span className="hidden sm:inline text-[10.5px] tabular-nums opacity-65">
                 {modKey}K
               </span>
             </button>
@@ -4654,141 +4722,129 @@ export function ChatWorkspace({
                   onOpenCodeSpace();
                   onSetMobileMenuOpen(false);
                 }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--tx)] bg-[var(--card)]/90 border border-[var(--bd)] hover:border-[var(--tx)]/25 transition-colors cursor-pointer shadow-[0_1px_2px_rgba(28,25,23,0.04)]"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Code2 className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                  <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
                   <span className="truncate">LongClaw Code</span>
                 </span>
-                <span className="text-[10.5px] font-medium text-[var(--editorial-accent)] shrink-0">
+                <span className="text-[11px] font-medium text-[var(--code-accent)] shrink-0">
                   {lang === 'tr' ? 'Stüdyo' : 'Studio'}
                 </span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                openConnectors(
-                  workspaceConnected
-                    ? 'gmail'
-                    : githubConnected
-                      ? 'github'
-                      : notionConnected
-                        ? 'notion'
-                        : linearConnected
-                          ? 'linear'
-                          : 'gmail'
-                );
-                onSetMobileMenuOpen(false);
-              }}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                {anyConnectorConnected ? (
-                  <div className="flex items-center -space-x-1 shrink-0">
-                    {workspaceConnected && (
-                      <>
-                        <GmailIcon className="w-3.5 h-3.5" />
-                        <GoogleSheetsIcon className="w-3.5 h-3.5" />
-                      </>
-                    )}
-                    {githubConnected && <GitHubIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
-                    {notionConnected && <NotionIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
-                    {linearConnected && <LinearIcon className="w-3.5 h-3.5 text-[var(--tx)]" />}
-                    {workspaceConnected && !githubConnected && !notionConnected && !linearConnected && (
-                      <GoogleDriveIcon className="w-3.5 h-3.5" />
-                    )}
-                  </div>
-                ) : (
-                  <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                )}
-                <span className="truncate">{cText.connectors.title}</span>
-              </span>
-              <span
-                className={`text-[11px] shrink-0 tabular-nums ${
-                  anyConnectorConnected
-                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                    : 'text-[var(--mut)]'
-                }`}
+            {/* Collapsible Tools Disclosure (Click-to-Open for Space Saving) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setSidebarToolsOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
               >
-                {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                openScheduledChats('');
-                onSetMobileMenuOpen(false);
-              }}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                <span className="truncate">
-                  {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
+                <span className="flex items-center gap-2 min-w-0">
+                  <Blocks className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'tr' ? 'Araçlar' : 'Workspace Tools'}
+                  </span>
                 </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
-                {runningScheduledIds.length > 0 && (
-                  <Loader2 className="w-3 h-3 text-[var(--editorial-accent)] animate-spin shrink-0" />
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {(anyConnectorConnected || activeScheduledCount > 0 || !hasSeenRelease14) && (
+                    <span className="text-[10.5px] font-semibold tabular-nums text-[var(--editorial-accent)]">
+                      {enabledConnectorCount + activeScheduledCount > 0
+                        ? enabledConnectorCount + activeScheduledCount
+                        : '•'}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      sidebarToolsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {sidebarToolsOpen && (
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className="overflow-hidden pl-2 pt-1 space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openConnectors(
+                          workspaceConnected
+                            ? 'gmail'
+                            : githubConnected
+                              ? 'github'
+                              : notionConnected
+                                ? 'notion'
+                                : linearConnected
+                                  ? 'linear'
+                                  : 'gmail'
+                        );
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span className="truncate">{cText.connectors.title}</span>
+                      </span>
+                      <span className={`inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums ${anyConnectorConnected ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-[var(--mut)]'}`}>
+                        {anyConnectorConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                        {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openScheduledChats('');
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span className="truncate">
+                          {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
+                        {runningScheduledIds.length > 0 && (
+                          <Loader2 className="w-3 h-3 text-amber-500 animate-spin shrink-0" />
+                        )}
+                        <span>{activeScheduledCount}</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openReleaseNotes();
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                        <span className="truncate">
+                          {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
+                        </span>
+                      </span>
+                      {!hasSeenRelease14 && (
+                        <span className="text-[10.5px] font-semibold text-[var(--editorial-accent)] shrink-0">
+                          {lang === 'tr' ? 'Yeni' : 'New'}
+                        </span>
+                      )}
+                    </button>
+                  </motion.div>
                 )}
-                <span
-                  className={
-                    activeScheduledCount > 0
-                      ? 'text-[var(--tx)] font-semibold'
-                      : 'text-[var(--mut)]'
-                  }
-                >
-                  {activeScheduledCount}
-                </span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                openReleaseNotes();
-                onSetMobileMenuOpen(false);
-              }}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)]/80 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                <span className="truncate">
-                  {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
-                </span>
-              </span>
-              {!hasSeenRelease14 && (
-                <span className="text-[11px] font-semibold text-[var(--tx)] shrink-0">
-                  {lang === 'tr' ? 'Yeni' : 'New'}
-                </span>
-              )}
-            </button>
-
-            {/* Recessed Search Input */}
-            <div className="relative pt-0.5">
-              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-[calc(50%+1px)] -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder={cText.searchPlaceholder}
-                title={cText.searchTitle}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="well-3d w-full rounded-xl pl-8.5 pr-7 py-2 md:py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
-                  className="absolute right-2.5 top-[calc(50%+1px)] -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+              </AnimatePresence>
             </div>
           </div>
 
@@ -4834,10 +4890,10 @@ export function ChatWorkspace({
                         onSelectChat(c.id);
                         onSetMobileMenuOpen(false);
                       }}
-                      className={`group relative flex items-center gap-2 px-2.5 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl text-[13px] font-medium cursor-pointer transition-all border ${
+                      className={`group relative flex items-center gap-2 px-2.5 py-2 md:py-1.5 min-h-[38px] md:min-h-0 rounded-lg text-[13px] cursor-pointer transition-colors ${
                         isActive
-                          ? 'bg-[var(--card)] border-[var(--bd)] text-[var(--tx)] font-semibold shadow-[0_1px_2px_rgba(28,25,23,0.05)]'
-                          : 'border-transparent text-[var(--mut)] hover:bg-[var(--card)]/70 hover:text-[var(--tx)]'
+                          ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
+                          : 'text-[var(--mut)] hover:bg-[var(--surf)]/60 hover:text-[var(--tx)] font-normal'
                       }`}
                     >
                       {isEditing ? (
@@ -4865,13 +4921,13 @@ export function ChatWorkspace({
                               onRenameChat(c.id, editTitleInput);
                               setEditingTitleId(null);
                             }}
-                            className="p-1.5 hover:text-emerald-500 cursor-pointer"
+                            className="p-1.5 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => setEditingTitleId(null)}
-                            className="p-1.5 hover:text-red-500 cursor-pointer"
+                            className="p-1.5 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -4884,10 +4940,10 @@ export function ChatWorkspace({
                           <span className="flex-1 truncate pr-1">{formatChatTitle(c.title)}</span>
 
                           <div
-                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-xl ${
+                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-lg ${
                               isActive
-                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--card)] md:via-[var(--card)] md:to-transparent'
-                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
+                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
+                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--bg)] md:via-[var(--bg)] md:to-transparent'
                             }`}
                           >
                             <button
@@ -4933,10 +4989,10 @@ export function ChatWorkspace({
                                   }, 3500);
                                 }
                               }}
-                              className={`p-2 md:p-1 rounded-lg transition-colors cursor-pointer ${
+                              className={`p-2 md:p-1 rounded-md transition-colors cursor-pointer ${
                                 armedDeleteChatId === c.id
-                                  ? 'bg-red-500 text-white hover:bg-red-600'
-                                  : 'text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf-hover)]'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--surf-hover)]'
                               }`}
                               title={
                                 armedDeleteChatId === c.id
@@ -5011,7 +5067,9 @@ export function ChatWorkspace({
                     <div className="pt-0.5">
                       <span
                         className={`inline-flex items-center gap-1 text-[10px] font-medium ${
-                          user.emailVerified ? 'text-[var(--tx)]' : 'text-[var(--mut)]'
+                          user.emailVerified
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
                         }`}
                       >
                         <ShieldCheck className="w-3 h-3" />
@@ -5104,7 +5162,11 @@ export function ChatWorkspace({
                       await onDeleteAccount();
                       setProfileMenuOpen(false);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-red-500/10 text-red-500 font-medium cursor-pointer"
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors font-medium cursor-pointer ${
+                      deleteArm
+                        ? 'bg-rose-600 text-white'
+                        : 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                    }`}
                   >
                     <Trash2 className="w-4 h-4" />
                     <span>{deleteArm ? cText.deleteAccountConfirm : cText.deleteAccount}</span>
@@ -5182,12 +5244,12 @@ export function ChatWorkspace({
 
       {/* Main Chat Canvas */}
       <main className="ambient-chat-canvas flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Calm Minimal Top Bar */}
-        <header className="@container relative z-20 h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 @[760px]:px-5 flex items-center justify-between gap-1.5 @[640px]:gap-3 bg-[var(--bg)]/92 md:bg-[var(--bg)]/84 md:backdrop-blur-md border-b border-[var(--bd)]/80 shrink-0 overflow-x-clip">
-          <div className="flex items-center gap-1 @[520px]:gap-2 min-w-0 flex-1 overflow-hidden">
+        {/* Minimal Pure Monochrome Top Bar */}
+        <header className="@container relative z-20 h-[calc(48px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 @[520px]:px-5 flex items-center justify-between gap-2 bg-[var(--bg)] border-b border-[var(--bd)] shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <button
               onClick={() => onSetMobileMenuOpen(true)}
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               aria-label={cText.openSidebarAria}
               title={`${cText.sidebarLabel} (${modKey}+B)`}
             >
@@ -5198,7 +5260,7 @@ export function ChatWorkspace({
               <>
                 <button
                   onClick={onToggleSidebar}
-                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                   aria-label={cText.showSidebar}
                   title={`${cText.showSidebar} (${modKey}+B)`}
                 >
@@ -5207,7 +5269,7 @@ export function ChatWorkspace({
                 <button
                   type="button"
                   onClick={onNewChat}
-                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                   aria-label={cText.newChatTitle}
                   title={`${cText.newChatTitle} (${modKey}+K)`}
                 >
@@ -5217,7 +5279,7 @@ export function ChatWorkspace({
             )}
 
             {currentChat?.messages && currentChat.messages.length > 0 ? (
-              <h2 className="font-soft text-[14px] font-semibold tracking-[-0.015em] text-[var(--tx)]/90 truncate min-w-0 flex-1">
+              <h2 className="font-soft text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--tx)] truncate min-w-0 flex-1">
                 {formatChatTitle(currentChat?.title)}
               </h2>
             ) : (
@@ -5225,24 +5287,11 @@ export function ChatWorkspace({
             )}
           </div>
 
-          <div className="flex items-center gap-1 @[600px]:gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              className="h-8 px-2 @[640px]:px-2.5 inline-flex items-center gap-1.5 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-              title={`${lang === 'tr' ? 'Komut Paleti' : 'Command Palette'} (${modKey}+J)`}
-              aria-label={lang === 'tr' ? 'Komut Paleti' : 'Command Palette'}
-            >
-              <Command className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden @[640px]:inline text-[11px] font-mono tabular-nums">
-                {modKey}J
-              </span>
-            </button>
-
-            {/* Clean Segmented Reasoning Depth Switch (VisionDepth unlocked exclusively for UltraCode models) */}
-            <div className="segmented-track-3d h-8 flex items-center gap-0.5 p-0.5 rounded-xl text-xs shrink-0">
-              {(
-                [
+          <div className="flex items-center gap-1 shrink-0">
+            {/* Click-to-Open Depth Selector (Replaces Wide Segmented Box) */}
+            <div ref={depthMenuRef} className="relative shrink-0">
+              {(() => {
+                const depthOptions = [
                   { id: 'fast' as const, label: cText.depthFast, title: cText.depthFastTitle, Icon: FastDepthIcon },
                   { id: 'mid' as const, label: cText.depthMid, title: cText.depthMidTitle, Icon: BalancedDepthIcon },
                   { id: 'deep' as const, label: cText.depthDeep, title: cText.depthDeepTitle, Icon: DeepDepthIcon },
@@ -5256,117 +5305,178 @@ export function ChatWorkspace({
                         },
                       ]
                     : []),
-                ]
-              ).map(({ id, label, title, Icon }) => {
-                const active = depth === id;
+                ];
+                const currentOpt = depthOptions.find((o) => o.id === depth) || depthOptions[1];
+                const CurrentIcon = currentOpt.Icon;
                 return (
-                  <motion.button
-                    key={id}
-                    whileTap={{ scale: 0.96 }}
-                    transition={LIQUID_TAP}
-                    onClick={() => setDepth(id)}
-                    className={`relative h-full flex items-center justify-center gap-1.5 rounded-[9px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      isUltraCodeSelected
-                        ? 'w-7 @[680px]:w-auto px-0 @[680px]:px-2.5'
-                        : 'w-7 @[540px]:w-auto px-0 @[540px]:px-2.5'
-                    } ${
-                      active
-                        ? 'text-[var(--tx)] font-semibold'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                    }`}
-                    title={title}
-                    aria-label={label}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId={`workspace-depth-pill-${codePreview ? 'split' : 'full'}-${sidebarOpen ? 'sb' : 'nosb'}`}
-                        transition={LIQUID_MORPH}
-                        className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <Icon
-                      className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-colors ${
-                        active ? 'text-[var(--editorial-accent)]' : ''
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setDepthMenuOpen((prev) => !prev);
+                      }}
+                      className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        depthMenuOpen
+                          ? 'bg-[var(--surf)] text-[var(--tx)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
-                    />
-                    <span
-                      className={`relative z-10 hidden ${
-                        isUltraCodeSelected ? '@[680px]:inline' : '@[540px]:inline'
-                      }`}
+                      title={currentOpt.title}
+                      aria-expanded={depthMenuOpen}
                     >
-                      {label}
-                    </span>
-                  </motion.button>
+                      <CurrentIcon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
+                      <span>{currentOpt.label}</span>
+                      <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
+                    </button>
+
+                    <AnimatePresence>
+                      {depthMenuOpen && (
+                        <motion.div
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
+                          transition={{ duration: 0.14 }}
+                          className="surface-3d-elevated absolute right-0 top-full mt-2 w-56 rounded-xl p-1.5 z-40 space-y-0.5"
+                        >
+                          {depthOptions.map(({ id, label, title, Icon }) => {
+                            const active = depth === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => {
+                                  setDepth(id);
+                                  setDepthMenuOpen(false);
+                                }}
+                                title={title}
+                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left ${
+                                  active
+                                    ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
+                                    : 'text-[var(--tx)]/85 hover:bg-[var(--surf)]'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2 min-w-0">
+                                  <Icon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
+                                  <span className="truncate">{label}</span>
+                                </span>
+                                {active && (
+                                  <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </>
                 );
-              })}
+              })()}
             </div>
 
-            {currentChat?.messages && currentChat.messages.length > 0 && (
-              <div ref={exportMenuRef} className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setExportMenuOpen((prev) => !prev)}
-                  className={`w-8 h-8 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                    exportMenuOpen
-                      ? 'bg-[var(--surf)] text-[var(--tx)]'
-                      : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                  }`}
-                  title={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
-                  aria-label={lang === 'tr' ? 'Sohbeti dışa aktar' : 'Export conversation'}
-                  aria-expanded={exportMenuOpen}
-                >
-                  <Download className="w-4 h-4" />
-                </button>
+            {/* Single Click-to-Open More Menu (Export, Print, Command Palette, Theme) */}
+            <div ref={exportMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDepthMenuOpen(false);
+                  setExportMenuOpen((prev) => !prev);
+                }}
+                className={`w-8 h-8 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  exportMenuOpen
+                    ? 'bg-[var(--surf)] text-[var(--tx)]'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                }`}
+                title={lang === 'tr' ? 'Daha fazla seçenek' : 'More options'}
+                aria-label={lang === 'tr' ? 'Daha fazla seçenek' : 'More options'}
+                aria-expanded={exportMenuOpen}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
 
-                <AnimatePresence>
-                  {exportMenuOpen && (
-                    <motion.div
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 4, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3, scale: 0.98 }}
-                      transition={{ duration: 0.14 }}
-                      className="surface-3d-elevated absolute right-0 top-full mt-1.5 w-56 rounded-xl p-1.5 z-40"
-                    >
+              <AnimatePresence>
+                {exportMenuOpen && (
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
+                    transition={{ duration: 0.14 }}
+                    className="surface-3d-elevated absolute right-0 top-full mt-2 w-56 rounded-xl p-1.5 z-40 divide-y divide-[var(--bd)]"
+                  >
+                    <div className="pb-1 space-y-0.5">
                       <button
                         type="button"
-                        onClick={handleExportCurrentChatMarkdown}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setCommandPaletteOpen(true);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
                       >
-                        <Download className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        <span>{lang === 'tr' ? 'Markdown (.md) indir' : 'Download Markdown (.md)'}</span>
+                        <span className="inline-flex items-center gap-2">
+                          <Command className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                          <span>{lang === 'tr' ? 'Komut Paleti' : 'Command Palette'}</span>
+                        </span>
+                        <span className="text-[10.5px] font-mono text-[var(--mut)] tabular-nums">
+                          {modKey}J
+                        </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCurrentChatMarkdown()}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                      >
-                        <Copy className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        <span>{lang === 'tr' ? 'Markdown olarak kopyala' : 'Copy as Markdown'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handlePrintCurrentChat}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        <span>{lang === 'tr' ? 'Yazdır / PDF kaydet' : 'Print / Save as PDF'}</span>
-                      </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )}
 
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-              title={theme === 'dark' ? (lang === 'tr' ? 'Açık tema' : 'Switch to light theme') : (lang === 'tr' ? 'Koyu tema' : 'Switch to dark theme')}
-              aria-label={theme === 'dark' ? (lang === 'tr' ? 'Açık tema' : 'Switch to light theme') : (lang === 'tr' ? 'Koyu tema' : 'Switch to dark theme')}
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          onToggleTheme();
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        {theme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        )}
+                        <span>
+                          {theme === 'dark'
+                            ? lang === 'tr'
+                              ? 'Açık tema'
+                              : 'Light theme'
+                            : lang === 'tr'
+                              ? 'Koyu tema'
+                              : 'Dark theme'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {currentChat?.messages && currentChat.messages.length > 0 && (
+                      <div className="pt-1 space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={handleExportCurrentChatMarkdown}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                          <span>{lang === 'tr' ? 'Markdown (.md) indir' : 'Download Markdown (.md)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCurrentChatMarkdown()}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                          <span>{lang === 'tr' ? 'Markdown kopyala' : 'Copy as Markdown'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePrintCurrentChat}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                          <span>{lang === 'tr' ? 'Yazdır / PDF kaydet' : 'Print / Save PDF'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </header>
 
@@ -5565,15 +5675,15 @@ export function ChatWorkspace({
                         : cText.depthMid;
 
                 return (
-                  <div className="flex-1 flex flex-col items-center justify-center py-8 sm:py-12 px-1 sm:px-2 space-y-7 animate-up max-w-[44rem] mx-auto w-full">
-                    {/* Warm Editorial Greeting */}
-                    <div className="flex flex-col items-center text-center space-y-2.5">
+                  <div className="flex-1 flex flex-col items-center justify-center py-10 sm:py-16 px-2 space-y-10 animate-up max-w-[42rem] mx-auto w-full">
+                    {/* Airy Monochrome Greeting */}
+                    <div className="flex flex-col items-center text-center space-y-3">
                       <LongclawLogo
-                        className="w-12 h-12 sm:w-14 sm:h-14 text-[var(--tx)] select-none opacity-95 mb-0.5"
+                        className="w-11 h-11 sm:w-12 sm:h-12 text-[var(--tx)] select-none"
                         aria-hidden="true"
                       />
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <h3 className="font-display text-[2rem] sm:text-[2.65rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
+                        <h3 className="font-display text-[2rem] sm:text-[2.6rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
                           {greeting}
                         </h3>
                         <MedalIconsRow
@@ -5583,22 +5693,19 @@ export function ChatWorkspace({
                           size="md"
                         />
                       </div>
-                      <p className="text-[12.5px] text-[var(--mut)] tracking-[-0.005em]">
+                      <p className="text-[12.5px] text-[var(--mut)]">
                         {activeModelDisplayName} · {activeDepthLabel}
                       </p>
                     </div>
 
-                    {/* Curated 2x2 Editorial Starter Grid — Single Elevation, Hairline Borders */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+                    {/* Flat Hairline 2-Column Prompt List (No Boxed Cards) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 w-full border-t border-[var(--bd)]">
                       {starterCards.map((card, cardIdx) => {
                         const CardIcon = card.Icon;
                         return (
-                          <motion.button
+                          <button
                             key={card.id}
                             type="button"
-                            initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
-                            animate={SPRING_ENTRY_ANIMATE}
-                            transition={{ ...TOOL_CARD_SPRING, delay: cardIdx * 0.035 }}
                             onClick={() => {
                               if (card.connector) {
                                 openConnectors(card.connector);
@@ -5606,49 +5713,23 @@ export function ChatWorkspace({
                               }
                               void handleSendMessage(card.prompt);
                             }}
-                            className="group text-left rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/25 px-4 py-3.5 transition-all duration-150 cursor-pointer shadow-[var(--sh-card)] hover:-translate-y-[1px]"
+                            className={`group text-left py-4 px-2 sm:px-4 border-b border-[var(--bd)] ${
+                              cardIdx % 2 === 0 ? 'sm:border-r sm:border-[var(--bd)]' : ''
+                            } hover:bg-[var(--surf)] transition-colors cursor-pointer`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-colors">
+                              <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--mut)]">
                                 <CardIcon className="w-3.5 h-3.5 shrink-0" />
                                 <span>{card.eyebrow}</span>
                               </span>
-                              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)]/50 group-hover:text-[var(--tx)] group-hover:translate-x-[1px] group-hover:-translate-y-[1px] transition-all shrink-0" />
+                              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] transition-colors shrink-0" />
                             </div>
                             <p className="text-[13.5px] font-medium text-[var(--tx)] mt-1.5 leading-snug">
                               {card.title}
                             </p>
-                          </motion.button>
+                          </button>
                         );
                       })}
-                    </div>
-
-                    {/* Quiet Connected-Tools Strip */}
-                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-[11.5px] text-[var(--mut)]">
-                      <button
-                        type="button"
-                        onClick={() => openConnectors('gmail')}
-                        className="inline-flex items-center gap-2 hover:text-[var(--tx)] transition-colors cursor-pointer"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <GmailIcon className="w-3.5 h-3.5" />
-                          <GoogleSheetsIcon className="w-3.5 h-3.5" />
-                          <GoogleSlidesIcon className="w-3.5 h-3.5" />
-                          <GoogleContactsIcon className="w-3.5 h-3.5" />
-                          <GitHubIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
-                          <NotionIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
-                          <LinearIcon className="w-3.5 h-3.5 text-[var(--tx)]/80" />
-                        </span>
-                        <span>
-                          {anyConnectorConnected
-                            ? isTr
-                              ? `${enabledConnectorCount} bağlayıcı aktif`
-                              : `${enabledConnectorCount} tools active`
-                            : isTr
-                              ? '11 canlı bağlayıcıyı keşfet'
-                              : 'Connect 11 live workspace tools'}
-                        </span>
-                      </button>
                     </div>
                   </div>
                 );
@@ -5741,7 +5822,7 @@ export function ChatWorkspace({
                               if (!cmdMatch) return msg.content;
                               return (
                                 <>
-                                  <span className="font-semibold text-amber-300">
+                                  <span className="font-semibold underline underline-offset-2">
                                     {cmdMatch[1]}
                                   </span>
                                   {cmdMatch[2]}
@@ -5755,13 +5836,13 @@ export function ChatWorkspace({
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(`user-${msg.id || idx}`, msg.content)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                               title={cText.copy}
                             >
                               {copiedMessageId === `user-${msg.id || idx}` ? (
                                 <>
-                                  <Check className="w-3 h-3 text-emerald-500" />
-                                  <span className="text-emerald-500 font-medium">{cText.copied}</span>
+                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{cText.copied}</span>
                                 </>
                               ) : (
                                 <>
@@ -6085,8 +6166,8 @@ export function ChatWorkspace({
                             >
                               {copiedMessageId === msg.id ? (
                                 <>
-                                  <Check className="w-3 h-3 text-emerald-500" />
-                                  <span className="text-emerald-500 font-medium">{cText.copied}</span>
+                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{cText.copied}</span>
                                 </>
                               ) : (
                                 <>
@@ -6701,7 +6782,7 @@ export function ChatWorkspace({
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       {voice.isRecording ? (
                         <>
-                          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                          <span className="w-2 h-2 rounded-full bg-[var(--tx)] animate-pulse shrink-0" />
                           <div
                             className="flex items-center gap-[3px] h-4 shrink-0"
                             aria-hidden="true"
@@ -6763,7 +6844,7 @@ export function ChatWorkspace({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs text-red-600 dark:text-red-400"
+                    className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)] text-xs text-[var(--tx)]"
                     role="alert"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -6858,162 +6939,184 @@ export function ChatWorkspace({
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
 
-              <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-1.5">
-                <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-1">
-                  {/* Attach File */}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-                    title={cText.attachFileTitle}
-                    aria-label={cText.attachFileTitle}
-                  >
-                    <Paperclip className="w-4 h-4" />
-                  </button>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-1 min-w-0 flex-1">
+                  {/* Single Click-to-Open Tools & Attachments Popover */}
+                  <div ref={composerToolsRef} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        setComposerToolsOpen((prev) => !prev);
+                      }}
+                      className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                        imageMode || botMode || deepResearchMode
+                          ? 'bg-[var(--editorial-accent)] text-white'
+                          : composerToolsOpen
+                            ? 'bg-[var(--surf)] text-[var(--tx)]'
+                            : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                      }`}
+                      title={lang === 'tr' ? 'Dosya ekle ve araçlar' : 'Attach & tools'}
+                      aria-label={lang === 'tr' ? 'Dosya ekle ve araçlar' : 'Attach & tools'}
+                      aria-expanded={composerToolsOpen}
+                    >
+                      <Plus
+                        className={`w-4 h-4 transition-transform duration-150 ${
+                          composerToolsOpen ? 'rotate-45' : ''
+                        }`}
+                      />
+                    </button>
 
-                  {/* Connectors Hub Button (5 Google Workspace Connectors) */}
-                  <button
-                    type="button"
-                    onClick={() => openConnectors('gmail')}
-                    className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-                    title={cText.connectors.openButtonTitle}
-                    aria-label={cText.connectors.openButtonTitle}
-                  >
-                    <ConnectorsIcon className="w-4 h-4" />
-                    {workspaceConnected && enabledConnectorCount > 0 && (
-                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[var(--card)]" />
-                    )}
-                  </button>
+                    <AnimatePresence>
+                      {composerToolsOpen && (
+                        <motion.div
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
+                          transition={{ duration: 0.14 }}
+                          className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-60 rounded-xl p-1.5 z-50 divide-y divide-[var(--bd)]"
+                        >
+                          <div className="pb-1 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                fileInputRef.current?.click();
+                              }}
+                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <Paperclip className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                              <span>{cText.attachFileTitle}</span>
+                            </button>
 
-                  {/* Image Generation Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!platformConfig.imageGenEnabled && !isAdminUser) {
-                        showWorkspaceToast(
-                          lang === 'tr'
-                            ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
-                            : 'Image generation is currently disabled in platform settings.'
-                        );
-                        return;
-                      }
-                      setImageMode((prev) => {
-                        const next = !prev;
-                        if (next) {
-                          setBotMode(false);
-                          setDeepResearchMode(false);
-                        }
-                        return next;
-                      });
-                      textareaRef.current?.focus();
-                    }}
-                    className={`relative h-8 sm:h-8.5 ${
-                      imageCooldownSec > 0 ? 'px-2 gap-1' : 'w-8 sm:w-8.5'
-                    } flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
-                      imageMode
-                        ? 'bg-[var(--ac)] text-[var(--on)]'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                    }`}
-                    title={
-                      imageCooldownSec > 0
-                        ? lang === 'tr'
-                          ? `Yeni görsel için ${imageCooldownSec} sn`
-                          : `Next image in ${imageCooldownSec}s`
-                        : lang === 'tr'
-                          ? 'Görsel oluştur'
-                          : 'Create image'
-                    }
-                    aria-label={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
-                    aria-pressed={imageMode}
-                  >
-                    <ImageIcon className="w-4 h-4 shrink-0" />
-                    {imageCooldownSec > 0 && (
-                      <span className="text-[10.5px] tabular-nums font-medium">
-                        {imageCooldownSec}s
-                      </span>
-                    )}
-                  </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                openConnectors('gmail');
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                                <span>{cText.connectors.title}</span>
+                              </span>
+                              {workspaceConnected && enabledConnectorCount > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  {enabledConnectorCount}/11
+                                </span>
+                              )}
+                            </button>
 
-                  {/* Longclaw Bot Mode Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBotMode((prev) => {
-                        const next = !prev;
-                        if (next) {
-                          setImageMode(false);
-                          setDeepResearchMode(false);
-                        }
-                        return next;
-                      });
-                      textareaRef.current?.focus();
-                    }}
-                    className={`w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
-                      botMode
-                        ? 'bg-[var(--ac)] text-[var(--on)]'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                    }`}
-                    title={
-                      lang === 'tr'
-                        ? 'Longclaw Bot modu (arka planda otonom araştırma, hesaplama ve kod)'
-                        : 'Longclaw Bot mode (autonomous background search, compute & code)'
-                    }
-                    aria-label="Longclaw Bot"
-                    aria-pressed={botMode}
-                  >
-                    <Bot className="w-4 h-4" />
-                  </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                openScheduledChats(inputMessage.trim());
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                                <span>{lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}</span>
+                              </span>
+                              {activeScheduledCount > 0 && (
+                                <span className="text-[11px] text-[var(--mut)] tabular-nums">
+                                  {activeScheduledCount}
+                                </span>
+                              )}
+                            </button>
+                          </div>
 
-                  {/* Deep Research Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeepResearchMode((prev) => {
-                        const next = !prev;
-                        if (next) {
-                          setImageMode(false);
-                          setBotMode(false);
-                        }
-                        return next;
-                      });
-                      textareaRef.current?.focus();
-                    }}
-                    className={`h-8 sm:h-8.5 px-2 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl transition-colors cursor-pointer shrink-0 ${
-                      deepResearchMode
-                        ? 'bg-[var(--ac)] text-[var(--on)]'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                    }`}
-                    title={
-                      lang === 'tr'
-                        ? 'Deep Research (çok adımlı canlı web araştırması ve kaynaklı rapor)'
-                        : 'Deep Research (multi-step live web research & cited report)'
-                    }
-                    aria-label="Deep Research"
-                    aria-pressed={deepResearchMode}
-                  >
-                    <Telescope className="w-4 h-4 shrink-0" />
-                    <span className="hidden md:inline text-xs font-medium tracking-[-0.01em] whitespace-nowrap">
-                      Deep Research
-                    </span>
-                  </button>
+                          <div className="pt-1 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                if (!platformConfig.imageGenEnabled && !isAdminUser) {
+                                  showWorkspaceToast(
+                                    lang === 'tr'
+                                      ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
+                                      : 'Image generation is currently disabled in platform settings.'
+                                  );
+                                  return;
+                                }
+                                setImageMode((prev) => {
+                                  const next = !prev;
+                                  if (next) {
+                                    setBotMode(false);
+                                    setDeepResearchMode(false);
+                                  }
+                                  return next;
+                                });
+                                textareaRef.current?.focus();
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <ImageIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                                <span>{lang === 'tr' ? 'Görsel oluştur' : 'Create image'}</span>
+                              </span>
+                              {imageMode && (
+                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                              )}
+                            </button>
 
-                  {/* Schedule Chat Shortcut Button */}
-                  <button
-                    type="button"
-                    onClick={() => openScheduledChats(inputMessage.trim())}
-                    className="relative w-8 h-8 sm:w-8.5 sm:h-8.5 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
-                    title={
-                      lang === 'tr'
-                        ? 'Sohbeti zamanla (/zamanla)'
-                        : 'Schedule this chat (/schedule)'
-                    }
-                    aria-label={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
-                  >
-                    <CalendarClock className="w-4 h-4" />
-                    {activeScheduledCount > 0 && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5" />
-                    )}
-                  </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                setBotMode((prev) => {
+                                  const next = !prev;
+                                  if (next) {
+                                    setImageMode(false);
+                                    setDeepResearchMode(false);
+                                  }
+                                  return next;
+                                });
+                                textareaRef.current?.focus();
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <Bot className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span>Longclaw Bots</span>
+                              </span>
+                              {botMode && (
+                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setComposerToolsOpen(false);
+                                setDeepResearchMode((prev) => {
+                                  const next = !prev;
+                                  if (next) {
+                                    setImageMode(false);
+                                    setBotMode(false);
+                                  }
+                                  return next;
+                                });
+                                textareaRef.current?.focus();
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <Telescope className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
+                                <span>Deep Research</span>
+                              </span>
+                              {deepResearchMode && (
+                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                              )}
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
 
                   {/* Model Selector inside Typing Bar */}
                   <div ref={modelMenuRef} className="min-w-0 max-w-full ml-0.5 sm:ml-1">
@@ -7309,9 +7412,9 @@ export function ChatWorkspace({
                             ? cText.voice.transcribingLabel
                             : cText.voice.startTitle
                       }
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                         voice.isRecording
-                          ? 'bg-red-500/15 text-red-600 dark:text-red-400 ring-1 ring-red-500/40 hover:bg-red-500/25'
+                          ? 'bg-[var(--tx)] text-[var(--bg)]'
                           : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
                     >
@@ -7437,8 +7540,8 @@ export function ChatWorkspace({
       )}
 
       {workspaceToast && (
-        <div className="surface-3d-elevated fixed top-4 right-4 z-[65] max-w-xs px-4 py-3 rounded-2xl text-xs font-medium text-[var(--tx)] flex items-center gap-2">
-          <ConnectorsIcon className="w-4 h-4 shrink-0 text-emerald-500" />
+        <div className="surface-3d-elevated fixed top-4 right-4 z-[65] max-w-xs px-4 py-2.5 rounded-xl text-xs font-medium text-[var(--tx)] flex items-center gap-2">
+          <ConnectorsIcon className="w-4 h-4 shrink-0 text-[var(--tx)]" />
           <span>{workspaceToast}</span>
         </div>
       )}
@@ -7635,11 +7738,7 @@ export function ChatWorkspace({
                   type="button"
                   disabled={submittingWorkspaceMutation}
                   onClick={() => void handleConfirmWorkspaceMutation()}
-                  className={`px-4 py-2 rounded-full text-xs font-medium cursor-pointer transition-opacity disabled:opacity-40 ${
-                    pendingWorkspaceMutation.mutation.destructive
-                      ? 'bg-red-600 hover:bg-red-700 text-white'
-                      : 'btn-3d-primary'
-                  }`}
+                  className="btn-3d-primary px-4 py-2 rounded-lg text-xs font-medium cursor-pointer transition-opacity disabled:opacity-40"
                 >
                   {submittingWorkspaceMutation
                     ? lang === 'tr'

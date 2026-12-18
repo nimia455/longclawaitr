@@ -118,6 +118,11 @@ function buildBridgeScript(runId: string): string {
     if (typeof arg === 'string') return arg;
     if (typeof arg === 'number' || typeof arg === 'boolean') return String(arg);
     if (arg instanceof Error) return arg.stack || (arg.name + ': ' + arg.message);
+    if (arg && typeof arg === 'object' && arg.nodeType === 1) {
+      var t = (arg.tagName || 'el').toLowerCase();
+      var idStr = arg.id ? '#' + arg.id : '';
+      return '<' + t + idStr + '>';
+    }
     try {
       return JSON.stringify(arg, null, 2);
     } catch (e) {
@@ -142,8 +147,16 @@ function buildBridgeScript(runId: string): string {
       if (orig) orig.apply(console, arguments);
     };
   });
+  var origClear = console.clear;
+  console.clear = function() {
+    try {
+      window.parent.postMessage({ source: 'longclaw-preview', runId: RUN_ID, type: 'console-clear' }, '*');
+    } catch (e) {}
+    if (origClear) origClear.apply(console, arguments);
+  };
   window.addEventListener('error', function(e) {
     var msg = e && (e.message || (e.error && e.error.message)) || 'Runtime error';
+    if (e && e.lineno) msg += ' (line ' + e.lineno + ')';
     send('error', 'error', [msg]);
   });
   window.addEventListener('unhandledrejection', function(e) {
@@ -175,9 +188,333 @@ function buildBridgeScript(runId: string): string {
     void origFormSubmit;
   } catch (e) {}
 
+  // --- LongClaw Studio Visual Click-to-Edit Inspector & Live Console REPL ---
+  var inspectEnabled = false;
+  var hoverEl = null;
+  var selectedEl = null;
+  var hoverBox = null;
+  var hoverLabel = null;
+  var selectBox = null;
+
+  function isOverlayNode(el) {
+    return !!(el && el.getAttribute && el.getAttribute('data-lc-inspector') === '1');
+  }
+
+  function ensureOverlays() {
+    if (!document.body) return;
+    if (!hoverBox) {
+      hoverBox = document.createElement('div');
+      hoverBox.setAttribute('data-lc-inspector', '1');
+      hoverBox.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483645;border:1.5px solid #A86244;background:rgba(168,98,68,0.08);border-radius:4px;display:none;transition:all 60ms ease-out;box-sizing:border-box;';
+      document.body.appendChild(hoverBox);
+    }
+    if (!hoverLabel) {
+      hoverLabel = document.createElement('div');
+      hoverLabel.setAttribute('data-lc-inspector', '1');
+      hoverLabel.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1C1B19;color:#FAF9F5;font:600 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 6px;border-radius:4px;white-space:nowrap;display:none;box-shadow:0 4px 12px rgba(0,0,0,0.22);';
+      document.body.appendChild(hoverLabel);
+    }
+    if (!selectBox) {
+      selectBox = document.createElement('div');
+      selectBox.setAttribute('data-lc-inspector', '1');
+      selectBox.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #A86244;background:rgba(168,98,68,0.06);border-radius:4px;display:none;box-sizing:border-box;box-shadow:0 0 0 1px rgba(255,255,255,0.65);';
+      document.body.appendChild(selectBox);
+    }
+  }
+
+  function rgbToHex(rgb) {
+    if (!rgb || rgb === 'transparent' || rgb === 'rgba(0, 0, 0, 0)') return '';
+    var m = rgb.match(/^rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/i);
+    if (!m) return '';
+    if (m[4] !== undefined && parseFloat(m[4]) === 0) return '';
+    var toHex = function(n) {
+      var h = Math.max(0, Math.min(255, parseInt(n, 10))).toString(16);
+      return h.length === 1 ? '0' + h : h;
+    };
+    return '#' + toHex(m[1]) + toHex(m[2]) + toHex(m[3]);
+  }
+
+  function shortTagLabel(el) {
+    if (!el || el.nodeType !== 1) return '';
+    var tag = el.tagName.toLowerCase();
+    var id = el.id ? '#' + el.id : '';
+    var cls = '';
+    if (!id && typeof el.className === 'string' && el.className.trim()) {
+      var parts = el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2);
+      if (parts.length) cls = '.' + parts.join('.');
+    }
+    return tag + id + cls;
+  }
+
+  function buildSelector(el) {
+    if (!el || el.nodeType !== 1) return '';
+    if (el.id) return '#' + CSS.escape(el.id);
+    var parts = [];
+    var cur = el;
+    var depth = 0;
+    while (cur && cur.nodeType === 1 && cur !== document.documentElement && depth < 5) {
+      var tag = cur.tagName.toLowerCase();
+      if (cur.id) {
+        parts.unshift('#' + CSS.escape(cur.id));
+        break;
+      }
+      var seg = tag;
+      if (cur.parentElement) {
+        var siblings = Array.prototype.filter.call(cur.parentElement.children, function(c) {
+          return c.tagName === cur.tagName;
+        });
+        if (siblings.length > 1) {
+          var idx = siblings.indexOf(cur) + 1;
+          seg += ':nth-of-type(' + idx + ')';
+        }
+      }
+      parts.unshift(seg);
+      cur = cur.parentElement;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+
+  function isSimpleTextElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'img' || tag === 'svg' || tag === 'canvas' || tag === 'video') return false;
+    if (el.children.length === 0) return true;
+    // Allow if only inline formatting children or zero element children
+    var onlySimple = true;
+    for (var i = 0; i < el.children.length; i++) {
+      var cTag = el.children[i].tagName.toLowerCase();
+      if (['span', 'strong', 'em', 'b', 'i', 'small', 'br'].indexOf(cTag) === -1) {
+        onlySimple = false;
+        break;
+      }
+    }
+    return onlySimple && (el.innerText || '').trim().length > 0 && (el.innerText || '').trim().length <= 200;
+  }
+
+  function serializeElement(el) {
+    var rect = el.getBoundingClientRect();
+    var cs = window.getComputedStyle(el);
+    var classes = typeof el.className === 'string'
+      ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 8)
+      : [];
+    var rawText = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    var snippet = '';
+    try {
+      snippet = (el.outerHTML || '').replace(/\\s+/g, ' ').slice(0, 320);
+    } catch (e) {}
+    var ancestors = [];
+    var p = el.parentElement;
+    while (p && p !== document.documentElement && ancestors.length < 4) {
+      ancestors.unshift(shortTagLabel(p));
+      p = p.parentElement;
+    }
+    return {
+      tag: el.tagName.toLowerCase(),
+      id: el.id || '',
+      classes: classes,
+      label: shortTagLabel(el),
+      selector: buildSelector(el),
+      text: rawText.slice(0, 160),
+      isLeafText: isSimpleTextElement(el),
+      outerHtmlSnippet: snippet,
+      rect: { width: Math.round(rect.width), height: Math.round(rect.height) },
+      computed: {
+        color: rgbToHex(cs.color) || '#1C1B19',
+        backgroundColor: rgbToHex(cs.backgroundColor) || '',
+        fontSize: Math.round(parseFloat(cs.fontSize) || 14),
+        fontWeight: cs.fontWeight || '400',
+        borderRadius: Math.round(parseFloat(cs.borderRadius) || 0),
+        padding: cs.padding || ''
+      },
+      hasParent: !!(el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement),
+      ancestors: ancestors
+    };
+  }
+
+  function positionBox(box, el) {
+    if (!box || !el || !document.contains(el)) {
+      if (box) box.style.display = 'none';
+      return null;
+    }
+    var r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) {
+      box.style.display = 'none';
+      return null;
+    }
+    box.style.display = 'block';
+    box.style.left = r.left + 'px';
+    box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px';
+    box.style.height = r.height + 'px';
+    return r;
+  }
+
+  function positionHover(el) {
+    ensureOverlays();
+    if (!inspectEnabled || !el || isOverlayNode(el) || el === document.documentElement || el === document.body) {
+      if (hoverBox) hoverBox.style.display = 'none';
+      if (hoverLabel) hoverLabel.style.display = 'none';
+      return;
+    }
+    var r = positionBox(hoverBox, el);
+    if (!r || !hoverLabel) return;
+    hoverLabel.textContent = shortTagLabel(el) + ' · ' + Math.round(r.width) + '×' + Math.round(r.height);
+    hoverLabel.style.display = 'block';
+    var topPos = r.top - 24;
+    if (topPos < 4) topPos = Math.min(window.innerHeight - 26, r.bottom + 4);
+    var leftPos = Math.max(4, Math.min(window.innerWidth - 180, r.left));
+    hoverLabel.style.top = topPos + 'px';
+    hoverLabel.style.left = leftPos + 'px';
+  }
+
+  function refreshSelectionBox() {
+    if (selectedEl && document.contains(selectedEl)) {
+      ensureOverlays();
+      positionBox(selectBox, selectedEl);
+    } else if (selectBox) {
+      selectBox.style.display = 'none';
+    }
+  }
+
+  function selectElement(el) {
+    if (!el || isOverlayNode(el) || el === document.documentElement) return;
+    selectedEl = el;
+    refreshSelectionBox();
+    try {
+      window.parent.postMessage({
+        source: 'longclaw-preview',
+        runId: RUN_ID,
+        type: 'element-selected',
+        element: serializeElement(el)
+      }, '*');
+    } catch (e) {}
+  }
+
+  function setInspect(enabled) {
+    inspectEnabled = !!enabled;
+    if (document.documentElement) {
+      document.documentElement.style.cursor = inspectEnabled ? 'crosshair' : '';
+    }
+    if (!inspectEnabled) {
+      hoverEl = null;
+      if (hoverBox) hoverBox.style.display = 'none';
+      if (hoverLabel) hoverLabel.style.display = 'none';
+    }
+  }
+
+  document.addEventListener('mousemove', function(e) {
+    if (!inspectEnabled) return;
+    var t = e.target;
+    if (!t || t === hoverEl || isOverlayNode(t)) return;
+    hoverEl = t;
+    positionHover(t);
+  }, true);
+
+  document.addEventListener('mouseleave', function() {
+    if (!inspectEnabled) return;
+    hoverEl = null;
+    if (hoverBox) hoverBox.style.display = 'none';
+    if (hoverLabel) hoverLabel.style.display = 'none';
+  }, true);
+
+  window.addEventListener('scroll', function() {
+    if (hoverEl && inspectEnabled) positionHover(hoverEl);
+    if (selectedEl) refreshSelectionBox();
+  }, true);
+
+  window.addEventListener('resize', function() {
+    if (hoverEl && inspectEnabled) positionHover(hoverEl);
+    if (selectedEl) refreshSelectionBox();
+  });
+
+  // Intercept clicks in inspect mode BEFORE page handlers run
+  document.addEventListener('click', function(e) {
+    if (!inspectEnabled) return;
+    var t = e.target;
+    if (!t || isOverlayNode(t)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    selectElement(t);
+  }, true);
+
+  window.addEventListener('message', function(event) {
+    var data = event && event.data;
+    if (!data || data.source !== 'longclaw-studio' || data.runId !== RUN_ID) return;
+
+    if (data.type === 'set-inspect') {
+      setInspect(data.enabled);
+      if (!data.enabled && data.clearSelection) {
+        selectedEl = null;
+        if (selectBox) selectBox.style.display = 'none';
+      }
+      return;
+    }
+
+    if (data.type === 'clear-selection') {
+      selectedEl = null;
+      if (selectBox) selectBox.style.display = 'none';
+      return;
+    }
+
+    if (data.type === 'select-parent') {
+      if (selectedEl && selectedEl.parentElement && selectedEl.parentElement !== document.documentElement) {
+        selectElement(selectedEl.parentElement);
+      }
+      return;
+    }
+
+    if (data.type === 'apply-live-patch') {
+      var target = selectedEl;
+      if (!target && data.selector) {
+        try { target = document.querySelector(data.selector); } catch (e) {}
+      }
+      if (!target) return;
+      var p = data.patch || {};
+      if (typeof p.text === 'string') {
+        target.textContent = p.text;
+      }
+      if (typeof p.color === 'string' && p.color) {
+        target.style.color = p.color;
+      }
+      if (typeof p.backgroundColor === 'string') {
+        target.style.backgroundColor = p.backgroundColor;
+      }
+      if (typeof p.fontSize === 'number' && p.fontSize > 0) {
+        target.style.fontSize = p.fontSize + 'px';
+      }
+      if (typeof p.borderRadius === 'number' && p.borderRadius >= 0) {
+        target.style.borderRadius = p.borderRadius + 'px';
+      }
+      if (p.hidden === true) {
+        target.style.display = 'none';
+      }
+      refreshSelectionBox();
+      try {
+        window.parent.postMessage({
+          source: 'longclaw-preview',
+          runId: RUN_ID,
+          type: 'element-updated',
+          element: serializeElement(target)
+        }, '*');
+      } catch (e) {}
+      return;
+    }
+
+    if (data.type === 'eval' && typeof data.code === 'string') {
+      try {
+        var res = (0, eval)(data.code);
+        send('eval-result', 'info', [res]);
+      } catch (err) {
+        send('eval-error', 'error', [err instanceof Error ? (err.name + ': ' + err.message) : String(err)]);
+      }
+    }
+  });
+
   // Prevent relative/empty/external <a> clicks from navigating the preview iframe to Longclaw
   document.addEventListener('click', function(e) {
-    if (e.defaultPrevented) return;
+    if (inspectEnabled || e.defaultPrevented) return;
     var target = e.target;
     if (!target || typeof target.closest !== 'function') return;
     var anchor = target.closest('a[href]');
@@ -288,8 +625,8 @@ function buildHtmlPreview(
   const { sanitized, skippedAssets } = sanitizeHtmlForSandbox(code);
   const trimmed = sanitized.trim();
   const hasFullDoc = /<!doctype|<html[\s>]/i.test(trimmed);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
 
   const hasExternalScriptRef = skippedAssets.some((a) => /\.(?:m?js|ts)$/i.test(a));
   const hasExternalCssRef = skippedAssets.some((a) => /\.css$/i.test(a));
@@ -363,8 +700,8 @@ function buildHtmlPreview(
 
 function buildSvgPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const grid = theme === 'dark' ? '#262626' : '#E5E5E5';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const grid = theme === 'dark' ? '#2D2C28' : '#E4E0D6';
 
   return `<!doctype html>
 <html>
@@ -658,8 +995,8 @@ export function preprocessScriptPreviewSource(rawCode: string): string {
 
 function buildReactPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
   const { transformedSource, defaultName } = preprocessReactPreviewSource(code);
 
   return `<!doctype html>
@@ -684,10 +1021,10 @@ function buildReactPreview(code: string, runId: string, theme: 'light' | 'dark')
     .lc-err {
       margin: 16px;
       padding: 14px 16px;
-      border-radius: 12px;
+      border-radius: 10px;
       background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #ef4444;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: ${theme === 'dark' ? '#FCA5A5' : '#B91C1C'};
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       white-space: pre-wrap;
@@ -775,8 +1112,8 @@ function buildScriptPreview(
   theme: 'light' | 'dark'
 ): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
   const isTs = language === 'typescript';
 
   return `<!doctype html>
@@ -833,8 +1170,8 @@ function buildScriptPreview(
 
 function buildCssPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
   return `<!doctype html>
 <html>
 <head>
@@ -866,9 +1203,9 @@ function buildCssPreview(code: string, runId: string, theme: 'light' | 'dark'): 
 
 function buildJsonPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
-  const mut = theme === 'dark' ? '#9A9A9A' : '#666666';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
+  const mut = theme === 'dark' ? '#9B968D' : '#6E6A63';
 
   let formatted = code;
   let valid = true;
@@ -899,7 +1236,7 @@ function buildJsonPreview(code: string, runId: string, theme: 'light' | 'dark'):
       font-family: system-ui, sans-serif;
       font-size: 12px;
       margin-bottom: 12px;
-      color: ${valid ? '#10b981' : '#ef4444'};
+      color: ${valid ? (theme === 'dark' ? '#34D399' : '#059669') : (theme === 'dark' ? '#FCA5A5' : '#DC2626')};
       font-weight: 600;
     }
     pre {
@@ -919,8 +1256,8 @@ function buildJsonPreview(code: string, runId: string, theme: 'light' | 'dark'):
 
 function buildMermaidPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
 
   return `<!doctype html>
 <html>
@@ -954,11 +1291,11 @@ function buildMermaidPreview(code: string, runId: string, theme: 'light' | 'dark
 
 function buildMarkdownPreview(code: string, runId: string, theme: 'light' | 'dark'): string {
   const bridge = buildBridgeScript(runId);
-  const bg = theme === 'dark' ? '#000000' : '#FFFFFF';
-  const tx = theme === 'dark' ? '#FFFFFF' : '#000000';
-  const mut = theme === 'dark' ? '#9A9A9A' : '#666666';
-  const surf = theme === 'dark' ? '#141414' : '#F5F5F5';
-  const bd = theme === 'dark' ? '#262626' : '#E5E5E5';
+  const bg = theme === 'dark' ? '#161614' : '#F9F8F4';
+  const tx = theme === 'dark' ? '#F2EFE9' : '#1C1B19';
+  const mut = theme === 'dark' ? '#9B968D' : '#6E6A63';
+  const surf = theme === 'dark' ? '#1F1F1C' : '#F1EFE9';
+  const bd = theme === 'dark' ? '#2D2C28' : '#E4E0D6';
 
   return `<!doctype html>
 <html>

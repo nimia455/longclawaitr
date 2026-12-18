@@ -285,17 +285,17 @@ export function AndroidLaunchPage({
         <div
           role="tablist"
           aria-label={isTr ? 'İndirme platformu seçin' : 'Choose download platform'}
-          className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--bd)] bg-[var(--surf)]"
+          className="inline-flex items-center gap-5 border-b border-[var(--bd)]"
         >
           <button
             type="button"
             role="tab"
             aria-selected={platform === 'pc'}
             onClick={() => setPlatform('pc')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 pb-2 border-b-2 -mb-[1px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
               platform === 'pc'
-                ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
-                : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                ? 'border-[var(--tx)] text-[var(--tx)] font-semibold'
+                : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
             }`}
           >
             <Monitor className="w-3.5 h-3.5" />
@@ -306,10 +306,10 @@ export function AndroidLaunchPage({
             role="tab"
             aria-selected={platform === 'android'}
             onClick={() => setPlatform('android')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 pb-2 border-b-2 -mb-[1px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
               platform === 'android'
-                ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
-                : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                ? 'border-[var(--tx)] text-[var(--tx)] font-semibold'
+                : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
@@ -787,11 +787,11 @@ export function AndroidLaunchPage({
               </h2>
             </div>
 
-            {/* Clean Segmented Control */}
+            {/* Flat Underlined Tabs */}
             <div
               role="tablist"
               aria-label={isTr ? 'Kurulum yöntemleri' : 'Installation methods'}
-              className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--bd)] bg-[var(--surf)] self-start md:self-auto"
+              className="inline-flex items-center gap-5 border-b border-[var(--bd)] self-start md:self-auto"
             >
               {(
                 [
@@ -808,10 +808,10 @@ export function AndroidLaunchPage({
                     aria-selected={active}
                     type="button"
                     onClick={() => setInstallTab(tab.id)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`pb-2.5 border-b-2 -mb-[1px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
-                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                        ? 'border-[var(--tx)] text-[var(--tx)] font-semibold'
+                        : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
                     }`}
                   >
                     {tab.label}
@@ -821,7 +821,7 @@ export function AndroidLaunchPage({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--bd)] bg-[var(--card)] p-6 sm:p-8">
+          <div className="border-t border-[var(--bd)] pt-8">
             <AnimatePresence mode="wait" initial={false}>
               {installTab === 'android' && (
                 <motion.div
@@ -996,7 +996,7 @@ export function AndroidLaunchPage({
                       >
                         {copiedCmd ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                             <span>{isTr ? 'Kopyalandı' : 'Copied'}</span>
                           </>
                         ) : (

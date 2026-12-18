@@ -87,7 +87,7 @@ function CodeBlock({
   };
 
   return (
-    <div className="my-4 w-full max-w-full rounded-xl overflow-hidden border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)]">
+    <div className="my-4 w-full max-w-full rounded-lg overflow-hidden border border-[var(--bd)] bg-[var(--card)]">
       <div className="px-4 py-2 border-b border-[var(--bd)]/80 bg-[var(--surf)]/65 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-mono text-[11.5px] font-medium text-[var(--mut)] truncate">
@@ -234,7 +234,7 @@ function renderInlineMarkdown(
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline underline-offset-2 text-[var(--tx)] font-medium hover:text-[var(--editorial-accent)] transition-colors break-words"
+            className="underline underline-offset-2 decoration-[var(--code-accent)]/45 text-[var(--code-accent)] font-medium hover:decoration-[var(--code-accent)] transition-colors break-words"
           >
             {match[2]}
           </a>
@@ -756,7 +756,7 @@ function MarkdownTable({
 
   return (
     <>
-      <div className="my-4 w-full rounded-xl border border-[var(--bd)] bg-[var(--card)] shadow-[var(--sh-card)] overflow-hidden">
+      <div className="my-4 w-full rounded-lg border border-[var(--bd)] bg-[var(--card)] overflow-hidden">
         {!isStreaming && rows.length > 0 && renderToolbar(false)}
         <div className="w-full overflow-x-auto">{renderTableElement(false)}</div>
       </div>
@@ -970,7 +970,7 @@ function renderTextSegment(
     elements.push(
       <blockquote
         key={`${baseKey}-bq-${firstIdx}`}
-        className="my-3.5 rounded-xl bg-[var(--surf)]/75 border border-[var(--bd)]/70 px-4 py-3 font-display italic text-[15px] leading-[1.7] text-[var(--tx)]/88 space-y-1.5"
+        className="my-3.5 rounded-lg bg-[var(--surf)]/65 border border-[var(--bd)]/70 px-4 py-3 font-display italic text-[15px] leading-[1.7] text-[var(--tx)]/88 space-y-1.5"
       >
         {quoteLines.map((qLine, qIdx) => {
           const isLineActive = isStreamingTail && qLine.lineIdx === lastContentLineIdx;

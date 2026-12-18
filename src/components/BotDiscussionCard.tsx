@@ -54,15 +54,15 @@ const BOT_META: Record<
     name: 'Vex',
     roleEn: 'Builder',
     roleTr: 'Geliştirici',
-    dotClass: 'bg-indigo-500',
-    nameClass: 'text-indigo-700 dark:text-indigo-400',
+    dotClass: 'bg-[var(--code-accent)]',
+    nameClass: 'text-[var(--code-accent)]',
   },
 };
 
 function ActionIcon({ kind }: { kind: BotActionReceipt['kind'] }) {
-  if (kind === 'code') return <Code2 className="w-3 h-3 text-indigo-500 shrink-0" />;
-  if (kind === 'terminal') return <Terminal className="w-3 h-3 text-emerald-500 shrink-0" />;
-  if (kind === 'search') return <Globe className="w-3 h-3 text-amber-500 shrink-0" />;
+  if (kind === 'code') return <Code2 className="w-3 h-3 text-[var(--code-accent)] shrink-0" />;
+  if (kind === 'terminal') return <Terminal className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+  if (kind === 'search') return <Globe className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />;
   return <FileText className="w-3 h-3 text-[var(--mut)] shrink-0" />;
 }
 
@@ -85,17 +85,17 @@ export function BotDiscussionCard({
       initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
       animate={SPRING_ENTRY_ANIMATE}
       transition={TOOL_CARD_SPRING}
-      className="rounded-2xl border border-[var(--bd)]/80 bg-[var(--surf)]/55 overflow-hidden"
+      className="border-y border-[var(--bd)] overflow-hidden"
     >
       {/* Header Row */}
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--bd)]/55">
+      <div className="flex items-center justify-between gap-2 py-2 border-b border-[var(--bd)]/55">
         <button
           type="button"
           onClick={() => {
             if (!isLive) setOpen((prev) => !prev);
           }}
           className={`flex items-center gap-2 min-w-0 text-xs font-medium text-[var(--tx)] ${
-            isLive ? 'cursor-default' : 'cursor-pointer hover:opacity-85'
+            isLive ? 'cursor-default' : 'cursor-pointer hover:opacity-80'
           }`}
         >
           <Bot className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
@@ -125,7 +125,7 @@ export function BotDiscussionCard({
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <div className="px-3.5 py-2">
+            <div className="py-2">
               {turns.length === 0 && isLive ? (
                 <div className="flex items-center gap-2 py-1.5 text-xs text-[var(--mut)]">
                   <span className="animate-shimmer">

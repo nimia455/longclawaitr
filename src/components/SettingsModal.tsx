@@ -525,14 +525,14 @@ export function SettingsModal({
                       </div>
 
                       {profileError && (
-                        <p className="text-xs text-red-500 flex items-center gap-1.5">
+                        <p className="text-xs text-rose-600 dark:text-rose-400 font-medium flex items-center gap-1.5">
                           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                           <span>{profileError}</span>
                         </p>
                       )}
 
                       {profileSaved && (
-                        <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
                           <Check className="w-3.5 h-3.5 shrink-0" />
                           <span>{profileSaved}</span>
                         </p>
@@ -662,11 +662,11 @@ export function SettingsModal({
                       </div>
 
                       {formError && (
-                        <p className="text-xs text-red-500">{formError}</p>
+                        <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{formError}</p>
                       )}
 
                       {savedNotice && (
-                        <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
                           <Check className="w-3.5 h-3.5" />
                           <span>{savedNotice}</span>
                         </p>
@@ -782,7 +782,7 @@ export function SettingsModal({
                                     void onDeleteCommand(cmd.id);
                                   }}
                                   title={isTr ? 'Sil' : 'Delete'}
-                                  className="p-1.5 rounded-lg text-[var(--mut)] hover:text-red-500 hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-lg text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--surf)] transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1027,7 +1027,7 @@ export function SettingsModal({
                                         onClick={() => onChangeFontPref(opt.id)}
                                         className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                                           active
-                                            ? 'border-[var(--tx)] bg-[var(--surf)] text-[var(--tx)]'
+                                            ? 'border-[var(--editorial-accent)] bg-[var(--surf)] text-[var(--tx)]'
                                             : 'border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)]/65 text-[var(--tx)]'
                                         }`}
                                       >
@@ -1066,7 +1066,13 @@ export function SettingsModal({
                         <p className="text-sm font-medium">
                           {isTr ? 'Google Workspace bağlayıcıları' : 'Google Workspace connectors'}
                         </p>
-                        <p className="text-xs text-[var(--mut)] mt-0.5 truncate">
+                        <p
+                          className={`text-xs mt-0.5 truncate ${
+                            workspaceConnected
+                              ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              : 'text-[var(--mut)]'
+                          }`}
+                        >
                           {workspaceConnected
                             ? workspaceEmail || (isTr ? 'Bağlı' : 'Connected')
                             : isTr

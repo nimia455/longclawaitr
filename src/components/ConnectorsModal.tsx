@@ -1515,7 +1515,7 @@ export function ConnectorsModal({
                         }
                       }}
                       title={cText.disconnect}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">{cText.disconnect}</span>
@@ -1626,14 +1626,16 @@ export function ConnectorsModal({
                           onToggleConnector(activeConnector, !connectorToggles[activeConnector])
                         }
                         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer mt-0.5 ${
-                          connectorToggles[activeConnector] ? 'bg-emerald-500' : 'bg-[var(--bd)]'
+                          connectorToggles[activeConnector]
+                            ? 'bg-emerald-600 dark:bg-emerald-500'
+                            : 'bg-[var(--bd)]'
                         }`}
                       >
                         <span
-                          className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                          className={`inline-block h-4.5 w-4.5 rounded-full transition-transform ${
                             connectorToggles[activeConnector]
-                              ? 'translate-x-5.5'
-                              : 'translate-x-0.5'
+                              ? 'translate-x-5.5 bg-white'
+                              : 'translate-x-0.5 bg-[var(--bg)]'
                           }`}
                         />
                       </button>
@@ -1647,10 +1649,10 @@ export function ConnectorsModal({
                         type="button"
                         disabled={connecting}
                         onClick={handleConnect}
-                        className="inline-flex items-center justify-center gap-3 w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-full bg-white text-[#1f1f1f] border border-[#747775]/40 hover:bg-[#f8fafd] active:scale-[0.99] shadow-xs text-sm font-medium transition-all cursor-pointer disabled:opacity-60"
+                        className="inline-flex items-center justify-center gap-3 w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-full bg-[var(--bg)] text-[var(--tx)] border border-[var(--bd)] hover:bg-[var(--surf)] active:scale-[0.99] text-sm font-medium transition-all cursor-pointer disabled:opacity-60"
                       >
                         {connecting ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-[#4285F4]" />
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--tx)]" />
                         ) : (
                           <GoogleIcon className="w-4.5 h-4.5 shrink-0" />
                         )}
@@ -1773,7 +1775,7 @@ export function ConnectorsModal({
                             type="button"
                             disabled={githubConnecting}
                             onClick={() => void handleConnectGitHubOAuth()}
-                            className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-full bg-[#24292F] text-white hover:bg-[#1b1f23] active:scale-[0.99] shadow-xs text-sm font-medium transition-all cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-full bg-[var(--ac)] text-[var(--on)] hover:opacity-90 active:scale-[0.99] text-sm font-medium transition-all cursor-pointer disabled:opacity-60"
                           >
                             {githubConnecting ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1879,7 +1881,7 @@ export function ConnectorsModal({
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] cursor-pointer shrink-0"
                             >
                               {copiedCallbackUrl ? (
-                                <Check className="w-3 h-3 text-emerald-500" />
+                                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                               ) : (
                                 <Copy className="w-3 h-3" />
                               )}
@@ -1892,14 +1894,14 @@ export function ConnectorsModal({
                   )}
 
                   {errorMsg && (
-                    <div className="flex items-start gap-2 text-xs text-red-500 bg-red-500/8 border border-red-500/20 rounded-2xl px-3.5 py-2.5">
+                    <div className="flex items-start gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium border-y border-rose-500/30 py-2.5">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span className="leading-relaxed">{errorMsg}</span>
                     </div>
                   )}
 
                   {statusMsg && (
-                    <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 border-y border-emerald-500/30 py-2.5">
                       <Check className="w-4 h-4 shrink-0" />
                       <span>{statusMsg}</span>
                     </div>
@@ -2001,7 +2003,7 @@ export function ConnectorsModal({
                                         <div className="flex items-center justify-between gap-2">
                                           <div className="flex items-center gap-2 min-w-0">
                                             {msg.unread && (
-                                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                                              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" />
                                             )}
                                             <span
                                               className={`text-xs truncate ${
@@ -2176,7 +2178,7 @@ export function ConnectorsModal({
                               onClick={() => setCalendarSubTab('upcoming')}
                               className={`pb-2.5 border-b-2 transition-colors cursor-pointer ${
                                 calendarSubTab === 'upcoming'
-                                  ? 'border-[var(--tx)] text-[var(--tx)]'
+                                  ? 'border-[var(--editorial-accent)] text-[var(--tx)]'
                                   : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
                               }`}
                             >
@@ -2187,7 +2189,7 @@ export function ConnectorsModal({
                               onClick={() => setCalendarSubTab('new')}
                               className={`pb-2.5 border-b-2 transition-colors cursor-pointer ${
                                 calendarSubTab === 'new'
-                                  ? 'border-[var(--tx)] text-[var(--tx)]'
+                                  ? 'border-[var(--editorial-accent)] text-[var(--tx)]'
                                   : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
                               }`}
                             >
@@ -2661,7 +2663,7 @@ export function ConnectorsModal({
                                     className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
                                   >
                                     {isDone ? (
-                                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 shrink-0 mt-0.5" />
+                                      <CheckCircle2 className="w-4.5 h-4.5 text-[var(--tx)] shrink-0 mt-0.5" />
                                     ) : (
                                       <Circle className="w-4.5 h-4.5 text-[var(--mut)] group-hover:text-[var(--tx)] shrink-0 mt-0.5" />
                                     )}
@@ -3346,7 +3348,7 @@ export function ConnectorsModal({
                                           >
                                             <div className="min-w-0 flex-1">
                                               <p className="font-medium text-[var(--tx)] truncate inline-flex items-center gap-1.5 max-w-full">
-                                                <GitPullRequest className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                                <GitPullRequest className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
                                                 <span className="truncate">
                                                   #{pr.number} {pr.title}
                                                 </span>

@@ -307,7 +307,13 @@ export function ScheduledChatsModal({
                   <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.02em]">
                     {tr ? 'Zamanlanmış Sohbetler' : 'Scheduled Chats'}
                   </h3>
-                  <span className="text-xs text-[var(--mut)] tabular-nums">
+                  <span
+                    className={`text-xs tabular-nums ${
+                      activeCount > 0
+                        ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                        : 'text-[var(--mut)]'
+                    }`}
+                  >
                     · {activeCount} {tr ? 'aktif' : 'active'}
                   </span>
                 </div>
@@ -489,7 +495,7 @@ export function ScheduledChatsModal({
                   </div>
 
                   {formError && (
-                    <p className="text-xs text-red-500 bg-red-500/8 border border-red-500/20 rounded-xl px-3 py-2">
+                    <p className="text-xs text-rose-600 dark:text-rose-400 font-medium border-y border-rose-500/30 py-2">
                       {formError}
                     </p>
                   )}
@@ -566,8 +572,8 @@ export function ScheduledChatsModal({
                                     : task.status === 'active'
                                       ? 'bg-emerald-500'
                                       : task.status === 'paused'
-                                        ? 'bg-[var(--mut)]/50'
-                                        : 'bg-blue-500'
+                                        ? 'bg-amber-500/50'
+                                        : 'bg-[var(--mut)]/45'
                                 }`}
                               />
                               <h4 className="text-[14px] font-semibold text-[var(--tx)] truncate">
@@ -588,7 +594,7 @@ export function ScheduledChatsModal({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surf)] hover:bg-[var(--bd)]/65 text-[11px] font-medium text-[var(--tx)] cursor-pointer disabled:opacity-50"
                             >
                               {isRunning ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <Loader2 className="w-3 h-3 animate-spin text-amber-600 dark:text-amber-400" />
                               ) : (
                                 <Play className="w-3 h-3" />
                               )}
@@ -648,8 +654,8 @@ export function ScheduledChatsModal({
                               }
                               className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                                 isArmed
-                                  ? 'bg-red-500/15 text-red-500'
-                                  : 'hover:bg-red-500/10 text-[var(--mut)] hover:text-red-500'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'hover:bg-[var(--surf)] text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400'
                               }`}
                             >
                               {isArmed ? (

@@ -214,29 +214,37 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
       ref={containerRef}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="rounded-2xl bg-[var(--card)] border border-[var(--bd)] overflow-hidden"
+      className="border-y border-[var(--bd)]"
     >
-      {/* Interactive Depth Selector Bar */}
+      {/* Interactive Hairline-Divided Depth Selector Bar */}
       <div
         role="tablist"
         aria-label={lang === 'tr' ? 'Düşünme derinliği' : 'Reasoning depth'}
         onKeyDown={handleKeyDown}
-        className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--bd)] bg-[var(--surf)]/55 p-1.5 gap-1.5"
+        className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--bd)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--bd)]"
       >
         {answers.map((d, i) => {
           const active = currentIdx === i;
           const Icon = depthIcons[i % depthIcons.length];
           const bars = i + 1;
+          const tierBarClass =
+            i === 0 ? 'bg-amber-600/85' : i === 1 ? 'bg-emerald-600/85' : 'bg-[var(--code-accent)]';
+          const tierTextClass =
+            i === 0
+              ? 'text-amber-700 dark:text-amber-400'
+              : i === 1
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-[var(--code-accent)]';
           return (
             <motion.button
               key={d.title}
               type="button"
               role="tab"
               aria-selected={active}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
               transition={LIQUID_TAP}
               onClick={() => handleSelectDepth(i)}
-              className={`relative px-4 py-3 rounded-xl text-left transition-colors cursor-pointer ${
+              className={`relative px-4 sm:px-5 first:sm:pl-0 last:sm:pr-0 py-4 text-left transition-colors cursor-pointer ${
                 active ? 'text-[var(--tx)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
@@ -244,7 +252,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
                 <motion.span
                   layoutId="depths-active-tab-surface"
                   transition={LIQUID_MORPH}
-                  className="absolute inset-0 rounded-xl bg-[var(--card)] border border-[var(--bd)]"
+                  className={`absolute inset-x-0 bottom-0 h-[2px] ${tierBarClass}`}
                   aria-hidden="true"
                 />
               )}
@@ -254,7 +262,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
                   <div className="flex items-center gap-2 mb-1">
                     <Icon
                       className={`w-4 h-4 shrink-0 transition-colors ${
-                        active ? 'text-[var(--editorial-accent)]' : 'text-[var(--mut)]'
+                        active ? tierTextClass : 'text-[var(--mut)]'
                       }`}
                     />
                     <span className="font-soft text-[15px] font-semibold tracking-tight whitespace-nowrap">
@@ -277,9 +285,9 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
                           scaleY: active && filled ? 1 : 0.85,
                         }}
                         transition={{ duration: 0.24, ease: LIQUID_EASE }}
-                        className={`w-[3px] rounded-full origin-bottom ${heights[b]} ${
-                          active && filled ? 'bg-[var(--editorial-accent)]' : 'bg-[var(--tx)]'
-                        }`}
+                        className={`w-[3px] rounded-full origin-bottom ${
+                          active && filled ? tierBarClass : 'bg-[var(--tx)]'
+                        } ${heights[b]}`}
                       />
                     );
                   })}
@@ -290,8 +298,8 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
         })}
       </div>
 
-      {/* Animated Geometric Reasoning Stage (Replaces Static Photo) */}
-      <div className="relative bg-[var(--surf)]/55 border-b border-[var(--bd)]/75 px-4 sm:px-8 pt-6 pb-5 overflow-hidden">
+      {/* Animated Geometric Reasoning Stage */}
+      <div className="relative border-b border-[var(--bd)] py-6 overflow-hidden">
         {/* Top micro-header inside stage */}
         <div className="flex items-center justify-between gap-3 mb-2">
           <div className="flex items-center gap-4 text-xs font-medium text-[var(--mut)] overflow-x-auto no-scrollbar">
@@ -878,7 +886,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
       </div>
 
       {/* Synchronized Live Answer Stage */}
-      <div className="p-6 sm:p-8 space-y-5">
+      <div className="py-6 sm:py-8 space-y-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-[var(--bd)]/75">
           <p className="font-soft text-base sm:text-lg font-medium text-[var(--tx)]">
             “{prompt}”

@@ -275,8 +275,8 @@ export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageC
           >
             {downloadedFmt === 'image' ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-                <span>{labels.downloaded}</span>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-600 dark:text-emerald-400">{labels.downloaded}</span>
               </>
             ) : downloading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -307,8 +307,8 @@ export function GeneratedImageCard({ image, lang, onEditImage }: GeneratedImageC
             >
               {downloadedFmt === 'svg' ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>{labels.downloaded}</span>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-emerald-600 dark:text-emerald-400">{labels.downloaded}</span>
                 </>
               ) : (
                 <span>{labels.downloadSvg}</span>

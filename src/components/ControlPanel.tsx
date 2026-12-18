@@ -1632,7 +1632,7 @@ export function ControlPanel({
           <div className="hidden md:block pt-4 mt-auto border-t border-[var(--bd)] space-y-2.5 text-xs">
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Şu An Aktif' : 'Active Now'}</span>
-              <span className="inline-flex items-center gap-1.5 tabular-nums text-emerald-600 dark:text-emerald-400 font-medium">
+              <span className="inline-flex items-center gap-1.5 tabular-nums text-[var(--tx)] font-medium">
                 {stats.activeNow > 0 && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
                 )}
@@ -1659,13 +1659,13 @@ export function ControlPanel({
             </div>
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Zamanlı Banlı' : 'Timed Bans'}</span>
-              <span className="tabular-nums text-amber-600 dark:text-amber-400 font-medium">
+              <span className="tabular-nums text-[var(--tx)] font-medium">
                 {stats.banned}
               </span>
             </div>
             <div className="flex items-center justify-between text-[var(--mut)]">
               <span>{tr ? 'Sonlandırılan' : 'Terminated'}</span>
-              <span className="tabular-nums text-red-600 dark:text-red-400 font-medium">
+              <span className="tabular-nums text-[var(--tx)] font-medium">
                 {stats.terminated}
               </span>
             </div>
@@ -1726,7 +1726,7 @@ export function ControlPanel({
                       ))}
                     </div>
                   ) : accountsError ? (
-                    <div className="p-6 text-sm text-red-600 dark:text-red-400 space-y-2">
+                    <div className="p-6 text-sm text-[var(--tx)] space-y-2">
                       <p className="font-medium">
                         {tr ? 'Hesaplar yüklenemedi' : 'Failed to load accounts'}
                       </p>
@@ -1786,14 +1786,14 @@ export function ControlPanel({
                               {acc.terminated ? (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="text-red-600 dark:text-red-400 font-medium shrink-0">
+                                  <span className="text-[var(--tx)] font-semibold shrink-0">
                                     {tr ? 'Sonlandırıldı' : 'Terminated'}
                                   </span>
                                 </>
                               ) : accBan.isBanned ? (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="text-amber-600 dark:text-amber-400 font-medium tabular-nums shrink-0">
+                                  <span className="text-[var(--tx)] font-medium tabular-nums shrink-0">
                                     {tr ? 'Banlı' : 'Banned'} ({formatBanRemainingShort(accBan.remainingMs, lang)})
                                   </span>
                                 </>
@@ -1831,17 +1831,17 @@ export function ControlPanel({
                               size="sm"
                             />
                             {selectedAccount.terminated ? (
-                              <span className="text-xs font-medium text-red-600 dark:text-red-400">
+                              <span className="text-xs font-semibold text-[var(--tx)] underline underline-offset-2">
                                 {tr ? '· Sonlandırılmış Hesap' : '· Terminated'}
                               </span>
                             ) : selectedAccountBan.isBanned ? (
-                              <span className="text-xs font-medium text-amber-600 dark:text-amber-400 tabular-nums">
+                              <span className="text-xs font-semibold text-[var(--tx)] tabular-nums">
                                 {tr
                                   ? `· Zamanlı Banlı (${formatBanRemainingShort(selectedAccountBan.remainingMs, lang)})`
                                   : `· Timed Ban (${formatBanRemainingShort(selectedAccountBan.remainingMs, lang)} left)`}
                               </span>
                             ) : (
-                              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                              <span className="text-xs font-medium text-[var(--tx)]">
                                 {tr ? '· Aktif' : '· Active'}
                               </span>
                             )}
@@ -1865,7 +1865,7 @@ export function ControlPanel({
                             {selectedAccount.activeChatId && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span className="text-[var(--tx)] font-medium">
                                   {tr ? 'Açık sohbet:' : 'Open chat:'}{' '}
                                   {selectedAccount.activeChatTitle || selectedAccount.activeChatId}
                                 </span>
@@ -2060,7 +2060,7 @@ export function ControlPanel({
                                               handleRevokeCustomMedal(selectedAccount, cm)
                                             }
                                             title={tr ? 'Madalyayı kaldır' : 'Remove medal'}
-                                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-40 shrink-0 cursor-pointer"
+                                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:underline disabled:opacity-40 shrink-0 cursor-pointer"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                             <span>{tr ? 'Kaldır' : 'Remove'}</span>
@@ -2129,7 +2129,7 @@ export function ControlPanel({
                               ))}
                             </div>
                           ) : chatsError ? (
-                            <div className="p-4 rounded-xl border border-red-500/30 text-sm text-red-600 dark:text-red-400">
+                            <div className="p-4 rounded-xl border border-rose-500/30 text-sm text-rose-600 dark:text-rose-400 font-medium">
                               {chatsError}
                             </div>
                           ) : filteredChats.length === 0 ? (
@@ -2172,7 +2172,7 @@ export function ControlPanel({
                                         <div className="flex items-center gap-1.5 text-xs text-[var(--mut)] mt-1">
                                           {isCurrentOpen && (
                                             <>
-                                              <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
+                                              <span className="text-[var(--tx)] font-medium shrink-0">
                                                 {tr ? 'Şu an açık' : 'Current'}
                                               </span>
                                               <span aria-hidden="true">·</span>
@@ -2191,7 +2191,7 @@ export function ControlPanel({
                                         type="button"
                                         disabled={deletingChatId === chat.id}
                                         onClick={() => handleDeleteSingleChat(chat.id)}
-                                        className="p-1.5 rounded-lg text-[var(--mut)] hover:text-red-600 dark:hover:text-red-400 hover:bg-[var(--card)] transition-colors shrink-0"
+                                        className="p-1.5 rounded-lg text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--card)] transition-colors shrink-0"
                                         title={tr ? 'Sohbeti sil' : 'Delete chat'}
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -2350,7 +2350,7 @@ export function ControlPanel({
                           {/* Timed Account Ban Controls */}
                           <section className="pt-6 border-t border-[var(--bd)] space-y-4">
                             <div>
-                              <h2 className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+                              <h2 className="text-sm font-semibold text-[var(--tx)]">
                                 {selectedAccountBan.isBanned
                                   ? tr
                                     ? 'Zamanlı Hesap Banı Aktif'
@@ -2375,9 +2375,9 @@ export function ControlPanel({
                             ) : (
                               <div className="space-y-4">
                                 {selectedAccountBan.isBanned && (
-                                  <div className="p-4 rounded-xl bg-[var(--surf)] border border-amber-500/30 space-y-2 text-xs">
+                                  <div className="p-4 rounded-xl bg-[var(--surf)] border border-[var(--tx)]/35 space-y-2 text-xs">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--tx)] tabular-nums">
                                         <Timer className="w-3.5 h-3.5" />
                                         <span>
                                           {tr ? 'Kalan süre:' : 'Remaining:'}{' '}
@@ -2528,7 +2528,7 @@ export function ControlPanel({
                           {/* Account Termination Controls */}
                           <section className="pt-6 border-t border-[var(--bd)] space-y-4">
                             <div>
-                              <h2 className="text-sm font-semibold text-red-600 dark:text-red-400">
+                              <h2 className="text-sm font-semibold text-[var(--tx)]">
                                 {selectedAccount.terminated
                                   ? tr
                                     ? 'Hesap Sonlandırıldı'
@@ -2586,7 +2586,7 @@ export function ControlPanel({
                                       type="button"
                                       disabled={actionBusy}
                                       onClick={() => setConfirmPurge(true)}
-                                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors whitespace-nowrap shrink-0"
+                                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap shrink-0"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                       <span>{tr ? 'Tüm Veriyi Kalıcı Sil' : 'Purge Cloud Data'}</span>
@@ -2597,7 +2597,7 @@ export function ControlPanel({
                                         type="button"
                                         disabled={actionBusy}
                                         onClick={handlePurgeAccount}
-                                        className="px-4 py-2 rounded-lg text-xs font-medium bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+                                        className="px-4 py-2 rounded-lg text-xs font-medium bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0"
                                       >
                                         {tr ? 'Kalıcı Silmeyi Onayla' : 'Confirm Permanent Purge'}
                                       </button>
@@ -2646,7 +2646,7 @@ export function ControlPanel({
                                     type="button"
                                     disabled={actionBusy}
                                     onClick={() => setConfirmTerminate(true)}
-                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors whitespace-nowrap shrink-0"
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap shrink-0"
                                   >
                                     <Ban className="w-3.5 h-3.5" />
                                     <span>{tr ? 'Hesabı Sonlandır' : 'Terminate Account'}</span>
@@ -2657,7 +2657,7 @@ export function ControlPanel({
                                       type="button"
                                       disabled={actionBusy}
                                       onClick={() => handleToggleTerminate(true)}
-                                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+                                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0"
                                     >
                                       <Ban className="w-3.5 h-3.5" />
                                       <span>{tr ? 'Sonlandırmayı Onayla' : 'Confirm Termination'}</span>
@@ -2919,7 +2919,7 @@ export function ControlPanel({
                             type="button"
                             disabled={deletingChatId === liveChat.id}
                             onClick={() => handleDeleteSingleChat(liveChat.id, selectedLiveAccount.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors whitespace-nowrap shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--bd)] text-[var(--tx)] hover:bg-[var(--surf)] transition-colors whitespace-nowrap shrink-0"
                             title={tr ? 'Sohbeti sil' : 'Delete chat'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2938,7 +2938,7 @@ export function ControlPanel({
                           ))}
                         </div>
                       ) : liveChatError ? (
-                        <div className="max-w-3xl mx-auto p-4 rounded-xl border border-red-500/30 text-sm text-red-600 dark:text-red-400">
+                        <div className="max-w-3xl mx-auto p-4 rounded-xl border border-[var(--tx)]/35 text-sm text-[var(--tx)] font-medium">
                           {liveChatError}
                         </div>
                       ) : !liveChat ? (
@@ -3264,7 +3264,7 @@ export function ControlPanel({
                                             aria-label={
                                               tr ? `${cm.name} madalyasını kaldır` : `Remove ${cm.name}`
                                             }
-                                            className="p-0.5 rounded hover:bg-[var(--card)] text-[var(--mut)] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                                            className="p-0.5 rounded hover:bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                                           >
                                             <X className="w-3 h-3" />
                                           </button>
@@ -3344,12 +3344,12 @@ export function ControlPanel({
                           setSettingsDraft((s) => ({ ...s, endOfEraEnabled: !s.endOfEraEnabled }))
                         }
                         className={`w-11 h-6 rounded-full transition-colors relative shrink-0 cursor-pointer ${
-                          settingsDraft.endOfEraEnabled ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                          settingsDraft.endOfEraEnabled ? 'bg-rose-600' : 'bg-[var(--bd)]'
                         }`}
                       >
                         <span
-                          className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
-                            settingsDraft.endOfEraEnabled ? 'translate-x-6' : 'translate-x-1'
+                          className={`block w-4 h-4 rounded-full transition-transform absolute top-1 ${
+                            settingsDraft.endOfEraEnabled ? 'translate-x-6 bg-white' : 'translate-x-1 bg-[var(--card)]'
                           }`}
                         />
                       </button>
@@ -3394,12 +3394,12 @@ export function ControlPanel({
                           setSettingsDraft((s) => ({ ...s, maintenanceMode: !s.maintenanceMode }))
                         }
                         className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                          settingsDraft.maintenanceMode ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                          settingsDraft.maintenanceMode ? 'bg-amber-600' : 'bg-[var(--bd)]'
                         }`}
                       >
                         <span
-                          className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
-                            settingsDraft.maintenanceMode ? 'translate-x-6' : 'translate-x-1'
+                          className={`block w-4 h-4 rounded-full transition-transform absolute top-1 ${
+                            settingsDraft.maintenanceMode ? 'translate-x-6 bg-white' : 'translate-x-1 bg-[var(--card)]'
                           }`}
                         />
                       </button>
@@ -3441,12 +3441,12 @@ export function ControlPanel({
                           setSettingsDraft((s) => ({ ...s, announcementEnabled: !s.announcementEnabled }))
                         }
                         className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                          settingsDraft.announcementEnabled ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                          settingsDraft.announcementEnabled ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-[var(--bd)]'
                         }`}
                       >
                         <span
-                          className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
-                            settingsDraft.announcementEnabled ? 'translate-x-6' : 'translate-x-1'
+                          className={`block w-4 h-4 rounded-full transition-transform absolute top-1 ${
+                            settingsDraft.announcementEnabled ? 'translate-x-6 bg-white' : 'translate-x-1 bg-[var(--card)]'
                           }`}
                         />
                       </button>
@@ -3487,12 +3487,12 @@ export function ControlPanel({
                         setSettingsDraft((s) => ({ ...s, allowGuestAccess: !s.allowGuestAccess }))
                       }
                       className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                        settingsDraft.allowGuestAccess ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                        settingsDraft.allowGuestAccess ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-[var(--bd)]'
                       }`}
                     >
                       <span
-                        className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
-                          settingsDraft.allowGuestAccess ? 'translate-x-6' : 'translate-x-1'
+                        className={`block w-4 h-4 rounded-full transition-transform absolute top-1 ${
+                          settingsDraft.allowGuestAccess ? 'translate-x-6 bg-white' : 'translate-x-1 bg-[var(--card)]'
                         }`}
                       />
                     </button>
@@ -3519,12 +3519,12 @@ export function ControlPanel({
                           setSettingsDraft((s) => ({ ...s, imageGenEnabled: !s.imageGenEnabled }))
                         }
                         className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                          settingsDraft.imageGenEnabled ? 'bg-[var(--ac)]' : 'bg-[var(--bd)]'
+                          settingsDraft.imageGenEnabled ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-[var(--bd)]'
                         }`}
                       >
                         <span
-                          className={`block w-4 h-4 rounded-full bg-[var(--card)] transition-transform absolute top-1 ${
-                            settingsDraft.imageGenEnabled ? 'translate-x-6' : 'translate-x-1'
+                          className={`block w-4 h-4 rounded-full transition-transform absolute top-1 ${
+                            settingsDraft.imageGenEnabled ? 'translate-x-6 bg-white' : 'translate-x-1 bg-[var(--card)]'
                           }`}
                         />
                       </button>
@@ -3753,7 +3753,7 @@ export function ControlPanel({
                           {tr ? 'Zamanlanmış görevler yükleniyor…' : 'Loading scheduled tasks…'}
                         </div>
                       ) : adminSchedError ? (
-                        <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-xs text-red-600 dark:text-red-400">
+                        <div className="p-4 rounded-xl border border-[var(--tx)]/35 bg-[var(--surf)] text-xs text-[var(--tx)] font-medium">
                           {adminSchedError}
                         </div>
                       ) : adminScheduledTasks.length === 0 ? (
@@ -3818,9 +3818,9 @@ export function ControlPanel({
                                       <span
                                         className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${
                                           task.status === 'active'
-                                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                            ? 'border-[var(--tx)] bg-[var(--ac)] text-[var(--on)]'
                                             : task.status === 'paused'
-                                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                                            ? 'border-[var(--tx)]/35 bg-[var(--surf)] text-[var(--tx)]'
                                             : 'border-[var(--bd)] bg-[var(--surf)] text-[var(--mut)]'
                                         }`}
                                       >
@@ -3863,8 +3863,8 @@ export function ControlPanel({
                                       onClick={() => handleDeleteSchedTask(task)}
                                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 ${
                                         confirmDeleteSchedId === task.id
-                                          ? 'bg-red-600 text-white border-red-600'
-                                          : 'border-[var(--bd)] text-red-600 dark:text-red-400 hover:bg-red-500/10'
+                                          ? 'bg-[var(--ac)] text-[var(--on)] border-[var(--ac)]'
+                                          : 'border-[var(--bd)] text-[var(--tx)] hover:bg-[var(--surf)]'
                                       }`}
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -4011,7 +4011,7 @@ export function ControlPanel({
                                 isUser
                                   ? 'bg-[var(--ac)] text-[var(--on)]'
                                   : msg.error
-                                  ? 'bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400'
+                                  ? 'bg-[var(--surf)] border border-[var(--tx)]/35 text-[var(--tx)] font-medium'
                                   : 'bg-[var(--card)] border border-[var(--bd)] text-[var(--tx)]'
                               }`}
                             >
@@ -4026,7 +4026,7 @@ export function ControlPanel({
                                   {msg.addedMemories?.map((item, idx) => (
                                     <div
                                       key={`${msg.id}-add-${idx}`}
-                                      className="inline-flex items-start gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300"
+                                      className="inline-flex items-start gap-2 px-3 py-1.5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-xs text-[var(--tx)]"
                                     >
                                       <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                                       <span className="leading-snug">
@@ -4040,11 +4040,11 @@ export function ControlPanel({
                                   {msg.removedTexts?.map((removed, idx) => (
                                     <div
                                       key={`${msg.id}-rem-${idx}`}
-                                      className="inline-flex items-start gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300"
+                                      className="inline-flex items-start gap-2 px-3 py-1.5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-xs text-[var(--mut)]"
                                     >
                                       <Trash2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                                       <span className="leading-snug">
-                                        <strong className="font-semibold">
+                                        <strong className="font-semibold text-[var(--tx)]">
                                           {tr ? 'Hafızadan silindi:' : 'Removed from memory:'}
                                         </strong>{' '}
                                         {removed}
@@ -4133,8 +4133,8 @@ export function ControlPanel({
                       onBlur={() => setConfirmClearMemories(false)}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                         confirmClearMemories
-                          ? 'bg-red-600 text-white border-red-600'
-                          : 'border-[var(--bd)] text-red-600 dark:text-red-400 hover:bg-red-500/10'
+                          ? 'bg-[var(--ac)] text-[var(--on)] border-[var(--ac)]'
+                          : 'border-[var(--bd)] text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
                     >
                       {confirmClearMemories
@@ -4239,7 +4239,7 @@ export function ControlPanel({
                           onClick={() => void handleDeleteMemoryItem(mem.id)}
                           title={tr ? 'Hafızadan sil' : 'Delete memory'}
                           aria-label={tr ? 'Hafızadan sil' : 'Delete memory'}
-                          className="p-1.5 rounded-lg text-[var(--mut)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer disabled:opacity-40"
+                          className="p-1.5 rounded-lg text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--surf)] transition-colors shrink-0 cursor-pointer disabled:opacity-40"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -4258,9 +4258,9 @@ export function ControlPanel({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-[100] px-4 py-2.5 rounded-xl border text-xs font-medium shadow-lg ${
+          className={`fixed bottom-5 right-5 z-[100] px-4 py-2.5 rounded-xl border text-xs font-medium ${
             toast.tone === 'danger'
-              ? 'bg-red-600 text-white border-red-700'
+              ? 'bg-rose-600 text-white border-rose-700'
               : 'bg-[var(--card)] text-[var(--tx)] border-[var(--bd)]'
           }`}
         >

@@ -130,13 +130,13 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
           ? { duration: 0.1 }
           : { type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }
       }
-      className="rounded-xl border border-[var(--bd)]/80 bg-[var(--surf)]/55 overflow-hidden"
+      className="border-y border-[var(--bd)] overflow-hidden"
     >
       {/* Header / Disclosure Toggle */}
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--surf)]/80 transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-3 py-2.5 text-left hover:opacity-80 transition-opacity cursor-pointer"
         aria-expanded={open}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -169,9 +169,9 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
 
       {/* Subtle hairline activity track while live */}
       {isLive && (
-        <div className="h-[2px] w-full bg-[var(--bd)]/60 overflow-hidden relative" aria-hidden="true">
+        <div className="h-[1.5px] w-full bg-[var(--bd)] overflow-hidden relative" aria-hidden="true">
           <motion.span
-            className="absolute inset-y-0 left-0 w-1/3 bg-[var(--editorial-accent)]/85"
+            className="absolute inset-y-0 left-0 w-1/3 bg-[var(--editorial-accent)]"
             initial={{ x: '-100%' }}
             animate={{ x: '320%' }}
             transition={{
@@ -191,27 +191,27 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
             animate={{ opacity: 1, height: 'auto' }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden border-t border-[var(--bd)]/60"
+            className="overflow-hidden border-t border-[var(--bd)]/70"
           >
-            <div className="px-3.5 py-3 space-y-3 text-[12.5px]">
+            <div className="py-3 space-y-3 text-[12.5px]">
               {/* 4-Stage Pipeline Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-[var(--bd)]/60 pb-2.5">
                 {t.steps.map((step, idx) => {
                   const isDone = !isLive || idx < currentStageIdx;
                   const isActive = isLive && idx === currentStageIdx;
                   return (
                     <div
                       key={step.id}
-                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[11.5px] transition-colors ${
+                      className={`flex items-center gap-1.5 text-[11.5px] transition-colors ${
                         isActive
-                          ? 'border-[var(--editorial-accent)]/50 bg-[var(--card)] text-[var(--tx)] font-medium'
+                          ? 'text-[var(--editorial-accent)] font-semibold'
                           : isDone
-                            ? 'border-[var(--bd)]/60 bg-[var(--card)]/55 text-[var(--tx)]'
-                            : 'border-transparent bg-transparent text-[var(--mut)]/65'
+                            ? 'text-[var(--tx)]'
+                            : 'text-[var(--mut)]/65'
                       }`}
                     >
                       {isDone ? (
-                        <Check className="w-3 h-3 text-[var(--editorial-accent)] shrink-0" />
+                        <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       ) : (
                         <span className={isActive ? 'text-[var(--editorial-accent)]' : 'opacity-70'}>
                           {stepIcon(step.id)}

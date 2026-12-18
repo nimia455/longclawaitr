@@ -75,48 +75,48 @@ const BOARD_THEMES: BoardTheme[] = [
     selDark: '#BACA2B',
     lastLight: '#F5F682',
     lastDark: '#B9CA43',
-    coordOnLight: '#769656',
+    coordOnLight: '#5C7742',
     coordOnDark: '#EEEED2',
-    frame: '#312E2B',
+    frame: '#2B3522',
   },
   {
     id: 'wood',
     label: { en: 'Walnut', tr: 'Ceviz' },
     light: '#F0D9B5',
     dark: '#B58863',
-    selLight: '#F7EC74',
-    selDark: '#DAC34B',
-    lastLight: '#F7E78E',
-    lastDark: '#CDD26A',
-    coordOnLight: '#B58863',
+    selLight: '#F6E27F',
+    selDark: '#D4A84A',
+    lastLight: '#EBD684',
+    lastDark: '#C8A055',
+    coordOnLight: '#8E6240',
     coordOnDark: '#F0D9B5',
-    frame: '#4A3321',
+    frame: '#3D2817',
   },
   {
     id: 'slate',
     label: { en: 'Slate', tr: 'Arduvaz' },
     light: '#DEE3E6',
     dark: '#8CA2AD',
-    selLight: '#B8D8E8',
-    selDark: '#73A6C2',
-    lastLight: '#C8E1EE',
-    lastDark: '#87B5CC',
-    coordOnLight: '#708794',
-    coordOnDark: '#EEF2F5',
-    frame: '#2B353B',
+    selLight: '#B9D9EB',
+    selDark: '#6E9FBF',
+    lastLight: '#C8DCE6',
+    lastDark: '#7FA4B8',
+    coordOnLight: '#5C7380',
+    coordOnDark: '#DEE3E6',
+    frame: '#25323A',
   },
   {
     id: 'mono',
     label: { en: 'Studio', tr: 'Stüdyo' },
-    light: '#F3F3F1',
-    dark: '#9B9B96',
-    selLight: '#D8D8D2',
-    selDark: '#787872',
-    lastLight: '#E3E3DC',
-    lastDark: '#878781',
-    coordOnLight: '#6F6F6B',
-    coordOnDark: '#F3F3F1',
-    frame: '#1C1C1B',
+    light: '#FFFFFF',
+    dark: '#8C8C8C',
+    selLight: '#D9D9D9',
+    selDark: '#525252',
+    lastLight: '#E6E6E6',
+    lastDark: '#737373',
+    coordOnLight: '#525252',
+    coordOnDark: '#FFFFFF',
+    frame: '#141417',
   },
 ];
 
@@ -1132,7 +1132,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
                           ...(isKingInCheck
                             ? {
                                 backgroundImage:
-                                  'radial-gradient(circle at center, #FF4D4D 0%, #D92B2B 68%, rgba(160,0,0,0.92) 100%)',
+                                  'radial-gradient(circle at center, #EF4444 0%, #DC2626 62%, rgba(185,28,28,0.88) 100%)',
                               }
                             : {}),
                         }}
@@ -1211,7 +1211,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
                             key={kind}
                             type="button"
                             onClick={() => commitMove(opt)}
-                            className="w-12 h-12 rounded-lg border border-[var(--bd)] bg-[#EEEED2] hover:bg-[#F6F669] flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-12 h-12 rounded-lg border border-[var(--bd)] bg-[#EBEBEB] hover:bg-[#D4D4D4] flex items-center justify-center transition-colors cursor-pointer"
                           >
                             <ChessPieceIcon color={current.turn} kind={kind} className="w-10 h-10" />
                           </button>
@@ -1254,7 +1254,7 @@ export function ChessWidget({ lang }: { lang: Language }) {
                 onClick={handleCopyPgn}
                 className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
               >
-                {copiedPgn ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copiedPgn ? <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedPgn ? (lang === 'tr' ? 'Kopyalandı' : 'Copied') : 'PGN'}</span>
               </button>
             )}

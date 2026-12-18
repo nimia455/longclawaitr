@@ -343,7 +343,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
     }
     if (model.status === 'exhausted') {
       return (
-        <span className="text-xs font-medium text-red-600 dark:text-red-400 whitespace-nowrap shrink-0">
+        <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0">
           {isTr ? 'Günlük kota doldu' : 'Daily quota reached'}
         </span>
       );
@@ -411,7 +411,16 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
             {isTr ? 'Gerçek zamanlı API kullanımı ve kota' : 'Real-time API usage & quota'}
           </h3>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--mut)] mt-0.5">
-            <span>
+            <span
+              className={
+                streamConnected
+                  ? 'inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium'
+                  : undefined
+              }
+            >
+              {streamConnected && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              )}
               {streamConnected
                 ? isTr
                   ? 'Canlı akış'
@@ -463,7 +472,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
 
       {/* Error state */}
       {error && (
-        <div className="flex items-start justify-between gap-3 py-3 px-3.5 rounded-xl border border-red-500/30 bg-red-500/5 text-xs text-red-600 dark:text-red-400">
+        <div className="flex items-start justify-between gap-3 py-3 border-y border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
           <div className="flex items-start gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
@@ -557,11 +566,11 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                 {isTr ? 'Bağlı yapay zeka modelleri ve kalan kotalar' : 'Integrated AI models & remaining quota'}
               </h4>
 
-              {/* Interactive segmented category filter */}
+              {/* Flat underlined category filter */}
               <div
                 role="tablist"
                 aria-label={isTr ? 'Model kategorisi' : 'Model category'}
-                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--surf)] border border-[var(--bd)]/75"
+                className="inline-flex items-center gap-3"
               >
                 {(
                   [
@@ -579,10 +588,10 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setFilter(item.id)}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      className={`pb-1 border-b-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         isActive
-                          ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                          ? 'border-[var(--editorial-accent)] text-[var(--tx)] font-semibold'
+                          : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
                       }`}
                     >
                       {item.label}
@@ -600,10 +609,10 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                 );
                 const barTone =
                   model.status === 'exhausted' || model.quotaPercentUsed >= 95
-                    ? 'bg-red-500'
+                    ? 'bg-rose-500'
                     : model.status === 'cooldown' || model.quotaPercentUsed >= 75
                       ? 'bg-amber-500'
-                      : 'bg-[var(--tx)]';
+                      : 'bg-[var(--editorial-accent)]';
 
                 const unitLabel =
                   model.dailyQuotaUnit === 'tokens'
@@ -804,7 +813,7 @@ export function ApiUsageSection({ lang, active }: ApiUsageSectionProps) {
                               OK
                             </span>
                           ) : (
-                            <span className="text-red-600 dark:text-red-400 font-medium">
+                            <span className="text-rose-600 dark:text-rose-400 font-semibold">
                               {evt.statusCode || 'ERR'}
                             </span>
                           )}

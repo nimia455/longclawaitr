@@ -134,7 +134,13 @@ export function AccountRestrictionScreen({
       <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-12 sm:py-16">
         <div className="w-full max-w-[620px]">
           {/* Quiet Kicker */}
-          <p className="text-xs font-medium text-[var(--mut)] mb-4">
+          <p
+            className={`text-xs font-medium mb-4 ${
+              isTimedBan
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
             {isTimedBan
               ? tr
                 ? 'Hesap bildirimi · Geçici kısıtlama'
@@ -204,7 +210,7 @@ export function AccountRestrictionScreen({
                     preserveAspectRatio="none"
                   >
                     <rect x="0" y="0" width="100" height="2" fill="var(--bd)" />
-                    <rect x="0" y="0" width={elapsedPct} height="2" fill="var(--tx)" />
+                    <rect x="0" y="0" width={elapsedPct} height="2" fill="#D97706" />
                   </svg>
                 </div>
               )}
@@ -240,10 +246,10 @@ export function AccountRestrictionScreen({
                 {tr ? 'Durum' : 'Status'}
               </dt>
               <dd
-                className={`font-medium ${
+                className={`font-semibold ${
                   isTimedBan
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-red-700 dark:text-red-400'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {isTimedBan
@@ -292,7 +298,7 @@ export function AccountRestrictionScreen({
                 >
                   {copiedRef ? (
                     <>
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>{tr ? 'Kopyalandı' : 'Copied'}</span>
                     </>
                   ) : (
