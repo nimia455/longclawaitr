@@ -119,6 +119,15 @@
         "pin": {
           "type": "boolean"
         },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional ChatFolder document ID this chat belongs to (empty string if uncategorized)"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short lowercase tags for organizing and filtering chats"
+        },
         "messages": {
           "type": "array"
         },
@@ -132,6 +141,91 @@
         }
       },
       "required": ["id", "userId", "title", "mode", "depth", "createdAt", "updatedAt"]
+    },
+    "ChatFolder": {
+      "title": "ChatFolder",
+      "description": "User-created folder for grouping related chat conversations",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "color": {
+          "type": "string",
+          "enum": ["stone", "clay", "amber", "emerald", "sky", "indigo", "rose"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "name", "color", "createdAt", "updatedAt"]
+    },
+    "SavedPrompt": {
+      "title": "SavedPrompt",
+      "description": "Reusable prompt template saved in a user's personal prompt library with optional {{variable}} placeholders",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["writing", "coding", "analysis", "research", "productivity", "custom"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 6 short lowercase tags for filtering saved prompts"
+        },
+        "favorite": {
+          "type": "boolean"
+        },
+        "usageCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "title", "content", "category", "favorite", "usageCount", "createdAt", "updatedAt"]
     },
     "SlashCommand": {
       "title": "SlashCommand",
@@ -353,6 +447,69 @@
       },
       "required": ["uid", "email", "updatedAt"]
     },
+    "CommunityArt": {
+      "title": "CommunityArt",
+      "description": "Public fan-created artwork exhibited on the Community Art gallery with creator attribution",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "artistName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "artistHandle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "artistLink": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "enum": ["fanart", "illustration", "concept", "pixel", "3d", "poster", "other"]
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600000
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["portrait", "landscape", "square", "wide"]
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "artistName", "category", "imageUrl", "aspectRatio", "featured", "createdAt", "updatedAt"]
+    },
     "TestConnection": {
       "title": "TestConnection",
       "description": "Smoke test connection health verification document",
@@ -373,6 +530,14 @@
       "schema": "ChatSession",
       "description": "Stores conversation sessions for a specific user (readable/deletable by verified administrators)"
     },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": "ChatFolder",
+      "description": "Stores user-created chat folders for grouping conversations"
+    },
+    "/users/{userId}/prompts/{promptId}": {
+      "schema": "SavedPrompt",
+      "description": "Stores user-saved reusable prompt templates and favorites"
+    },
     "/users/{userId}/commands/{commandId}": {
       "schema": "SlashCommand",
       "description": "Stores custom slash commands created by a specific user"
@@ -388,6 +553,10 @@
     "/admins/{adminId}": {
       "schema": "AdminRecord",
       "description": "Stores delegated administrator UIDs managed strictly by the primary verified administrator"
+    },
+    "/communityArt/{artId}": {
+      "schema": "CommunityArt",
+      "description": "Public showcase of fan-created community artworks with artist attribution (public read, verified admin write)"
     },
     "/test/{docId}": {
       "schema": "TestConnection",

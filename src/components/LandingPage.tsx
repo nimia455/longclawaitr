@@ -39,6 +39,7 @@ import { LegalDocType } from './LegalModal';
 import { FAMILY_MODELS } from '../lib/models';
 import { BenchmarkPage } from './BenchmarkPage';
 import { AndroidLaunchPage } from './AndroidLaunchPage';
+import { CommunityArtPage } from './CommunityArtPage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { Language, TRANSLATIONS } from '../lib/i18n';
 import {
@@ -51,22 +52,26 @@ import {
 
 interface LandingPageProps {
   user?: User | null;
+  isAdminUser?: boolean;
+  artComposerSignal?: number;
   onOpenAuth: (tab: 'in' | 'up') => void;
   onOpenLegal: (type: LegalDocType) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
-  initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android';
-  onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android') => void;
+  initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art';
+  onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art') => void;
   onLaunchAndroidAction?: (action?: 'new' | 'voice' | 'ultracode') => void;
   onOpenCodeSpace?: () => void;
 }
 
-type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads' | 'code';
+type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads' | 'art' | 'code';
 
 export function LandingPage({
   user,
+  isAdminUser = false,
+  artComposerSignal = 0,
   onOpenAuth,
   onOpenLegal,
   theme,
@@ -84,7 +89,7 @@ export function LandingPage({
   const depthAnswers = l.depthAnswers;
   const prefersReducedMotion = useReducedMotion();
 
-  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
+  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'downloads' | 'android' | 'art'>(
     initialPage
   );
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
@@ -162,6 +167,15 @@ export function LandingPage({
     }
   };
 
+  const openCommunityArt = () => {
+    setMobileNavOpen(false);
+    setActivePage('art');
+    onPageChange?.('art');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const navigateToSection = (sectionId: 'top' | 'gun' | 'modlar' | 'sss') => {
     setMobileNavOpen(false);
     setActivePage('home');
@@ -184,7 +198,9 @@ export function LandingPage({
       ? 'benchmarks'
       : activePage === 'downloads' || activePage === 'android'
         ? 'downloads'
-        : activeSection;
+        : activePage === 'art'
+          ? 'art'
+          : activeSection;
 
   const navItems: Array<{
     key: NavTarget;
@@ -206,6 +222,11 @@ export function LandingPage({
     { key: 'modlar', label: t.nav.depths, onClick: () => navigateToSection('modlar') },
     { key: 'gun', label: t.nav.whatItDoes, onClick: () => navigateToSection('gun') },
     { key: 'benchmarks', label: t.nav.benchmarks, onClick: openBenchmarks },
+    {
+      key: 'art',
+      label: lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art',
+      onClick: openCommunityArt,
+    },
     { key: 'downloads', label: t.nav.android, onClick: () => openDownloads('downloads') },
     { key: 'sss', label: t.nav.faq, onClick: () => navigateToSection('sss') },
   ];
@@ -553,6 +574,25 @@ export function LandingPage({
                   onOpenAuth('up');
                 }
               }}
+            />
+          </motion.div>
+        ) : activePage === 'art' ? (
+          <motion.div
+            key="community-art-view"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.28, ease: EDITORIAL_EASE }}
+            className="relative z-10"
+          >
+            <CommunityArtPage
+              lang={lang}
+              user={user ?? null}
+              isAdminUser={isAdminUser}
+              openComposerSignal={artComposerSignal}
+              onBack={() => navigateToSection('top')}
+              onOpenAuth={(mode) => onOpenAuth(mode || 'in')}
+              onStartChat={() => onOpenAuth('up')}
             />
           </motion.div>
         ) : (
@@ -1094,6 +1134,13 @@ export function LandingPage({
                 className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
               >
                 {l.benchmarksCta}
+              </button>
+              <button
+                type="button"
+                onClick={openCommunityArt}
+                className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
+              >
+                {lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art'}
               </button>
               <button
                 type="button"

@@ -50,7 +50,7 @@ export default function App() {
 
   const parseRouteFromPath = (pathname: string): {
     initialView: 'landing' | 'chat' | 'code';
-    landingPage: 'home' | 'benchmarks' | 'downloads' | 'android';
+    landingPage: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art';
     legalDoc: LegalDocType;
   } => {
     const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
@@ -71,6 +71,9 @@ export default function App() {
     }
     if (clean === '/android') {
       return { initialView: 'landing', landingPage: 'android', legalDoc: null };
+    }
+    if (clean === '/art' || clean === '/community-art') {
+      return { initialView: 'landing', landingPage: 'art', legalDoc: null };
     }
     if (clean === '/code') {
       return { initialView: 'code', landingPage: 'home', legalDoc: null };
@@ -99,9 +102,10 @@ export default function App() {
     }
     return initialRoute.initialView;
   });
-  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
+  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'downloads' | 'android' | 'art'>(
     initialRoute.landingPage
   );
+  const [artComposerSignal, setArtComposerSignal] = useState(0);
 
   // Chats state (synced with Firestore when authenticated, local fallback when guest)
   const [chats, setChats] = useState<ChatSession[]>([]);
@@ -110,7 +114,8 @@ export default function App() {
   const getChatSyncSignature = (chat: ChatSession): string => {
     const msgs = chat.messages || [];
     const last = msgs[msgs.length - 1];
-    return `${chat.title || ''}|${chat.pin ? 1 : 0}|${msgs.length}|${last?.id || ''}|${last?.content?.length || 0}|${last?.sources?.length || 0}`;
+    const tagsKey = Array.isArray(chat.tags) ? chat.tags.join(',') : '';
+    return `${chat.title || ''}|${chat.pin ? 1 : 0}|${chat.folderId || ''}|${tagsKey}|${msgs.length}|${last?.id || ''}|${last?.content?.length || 0}|${last?.sources?.length || 0}`;
   };
   const pendingLocalChatsRef = useRef<
     Map<string, { chat: ChatSession; updatedAt: number; signature: string }>
@@ -275,7 +280,7 @@ export default function App() {
         setView('code');
       } else if (next.initialView === 'chat') {
         setView('chat');
-      } else if (!auth.currentUser) {
+      } else if (next.landingPage === 'art' || !auth.currentUser) {
         setView('landing');
       }
     };
@@ -300,17 +305,28 @@ export default function App() {
       else if (landingPage === 'benchmarks') syncPathSilently('/benchmarks');
       else if (landingPage === 'downloads') syncPathSilently('/downloads');
       else if (landingPage === 'android') syncPathSilently('/android');
+      else if (landingPage === 'art') syncPathSilently('/art');
       else syncPathSilently('/');
     }
   };
 
-  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'downloads' | 'android') => {
+  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art') => {
     setLandingPage(page);
     if (page === 'benchmarks') syncPathSilently('/benchmarks');
     else if (page === 'downloads') syncPathSilently('/downloads');
     else if (page === 'android') syncPathSilently('/android');
+    else if (page === 'art') syncPathSilently('/art');
     else syncPathSilently('/');
   };
+
+  const handleOpenCommunityArt = useCallback(() => {
+    setView('landing');
+    setLandingPage('art');
+    syncPathSilently('/art');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
 
   const handleLaunchAndroidAction = (action?: 'new' | 'voice' | 'ultracode') => {
     if (action) {
@@ -377,7 +393,13 @@ export default function App() {
         }
         setAuthModalOpen(false);
         setInitialResetCode(null);
-        setView('chat');
+        const currentPath =
+          typeof window !== 'undefined'
+            ? window.location.pathname.replace(/\/+$/, '').toLowerCase()
+            : '';
+        if (currentPath !== '/art' && currentPath !== '/community-art') {
+          setView('chat');
+        }
       } else {
         authFlowPendingRef.current = false;
       }
@@ -576,6 +598,8 @@ export default function App() {
                   c.depth === 'fast' || c.depth === 'deep' || c.depth === 'vision'
                     ? c.depth
                     : 'mid',
+                folderId: typeof c.folderId === 'string' ? c.folderId : '',
+                tags: Array.isArray(c.tags) ? c.tags : [],
                 messages: c.messages,
               };
             });
@@ -648,7 +672,8 @@ export default function App() {
   // Operations
   // Create a chat synchronously so users can send their very first message without opening a chat first
   const handleCreateChat = (
-    initialDepth: 'fast' | 'mid' | 'deep' | 'vision' = 'mid'
+    initialDepth: 'fast' | 'mid' | 'deep' | 'vision' = 'mid',
+    initialFolderId?: string
   ): ChatSession => {
     const newChat: ChatSession = {
       id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -657,6 +682,8 @@ export default function App() {
       mode: 'chat',
       depth: initialDepth,
       pin: false,
+      folderId: initialFolderId || '',
+      tags: [],
       messages: [],
     };
 
@@ -760,6 +787,73 @@ export default function App() {
         await saveChatSession(user.uid, updatedChat, false);
       } catch (err) {
         console.warn('Could not persist chat rename:', err);
+      }
+    } else {
+      saveChatsToLocalCache('lc_guest_chats', updated);
+    }
+  };
+
+  const handleUpdateChatMeta = async (
+    id: string,
+    patch: { folderId?: string; tags?: string[] }
+  ) => {
+    if (deletedChatIdsRef.current.has(id)) return;
+    const target = chatsRef.current.find((c) => c.id === id);
+    if (!target) return;
+    const updatedChat: ChatSession = {
+      ...target,
+      ...(patch.folderId !== undefined ? { folderId: patch.folderId } : {}),
+      ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+    };
+
+    const updated = chatsRef.current.map((c) => (c.id === id ? updatedChat : c));
+    chatsRef.current = updated;
+    setChats(updated);
+
+    if (user) {
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, updated);
+      pendingLocalChatsRef.current.set(id, {
+        chat: updatedChat,
+        updatedAt: Date.now(),
+        signature: getChatSyncSignature(updatedChat),
+      });
+      if (!unpersistedChatIdsRef.current.has(id)) {
+        try {
+          await saveChatSession(user.uid, updatedChat, false);
+        } catch (err) {
+          console.warn('Could not persist chat folder/tags:', err);
+        }
+      }
+    } else {
+      saveChatsToLocalCache('lc_guest_chats', updated);
+    }
+  };
+
+  const handleClearFolderFromChats = async (folderId: string) => {
+    if (!folderId) return;
+    const affected = chatsRef.current.filter((c) => c.folderId === folderId);
+    if (affected.length === 0) return;
+    const updated = chatsRef.current.map((c) =>
+      c.folderId === folderId ? { ...c, folderId: '' } : c
+    );
+    chatsRef.current = updated;
+    setChats(updated);
+
+    if (user) {
+      saveChatsToLocalCache(`lc_user_chats_${user.uid}`, updated);
+      const now = Date.now();
+      for (const chat of affected) {
+        const nextChat: ChatSession = { ...chat, folderId: '' };
+        pendingLocalChatsRef.current.set(chat.id, {
+          chat: nextChat,
+          updatedAt: now,
+          signature: getChatSyncSignature(nextChat),
+        });
+        if (!unpersistedChatIdsRef.current.has(chat.id)) {
+          void saveChatSession(user.uid, nextChat, false).catch((err) => {
+            console.warn('Could not clear deleted folder from chat:', err);
+          });
+        }
       }
     } else {
       saveChatsToLocalCache('lc_guest_chats', updated);
@@ -953,6 +1047,87 @@ export default function App() {
     },
   ]);
 
+  // Global hidden Ctrl + G + R chord to open the Community Art gallery publisher
+  useEffect(() => {
+    const pressed = new Set<string>();
+    let lastCtrlGAt = 0;
+    let lastCtrlRAt = 0;
+
+    const triggerArtComposer = () => {
+      pressed.clear();
+      lastCtrlGAt = 0;
+      lastCtrlRAt = 0;
+      setView('landing');
+      setLandingPage('art');
+      syncPathSilently('/art');
+      setArtComposerSignal((n) => n + 1);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (anyModalOpen) return;
+      const key = e.key.toLowerCase();
+      const hasMod = e.ctrlKey || e.metaKey;
+      const now = Date.now();
+
+      if (key === 'g' || key === 'r') {
+        pressed.add(key);
+      }
+
+      if (hasMod && key === 'g') {
+        if (pressed.has('r') || now - lastCtrlRAt < 1200) {
+          e.preventDefault();
+          e.stopPropagation();
+          triggerArtComposer();
+          return;
+        }
+        lastCtrlGAt = now;
+        // Prevent browser Find Next while waiting for the R key on the art page or when chord is initiated
+        e.preventDefault();
+        return;
+      }
+
+      if (hasMod && key === 'r') {
+        if (pressed.has('g') || now - lastCtrlGAt < 1200) {
+          e.preventDefault();
+          e.stopPropagation();
+          triggerArtComposer();
+          return;
+        }
+        lastCtrlRAt = now;
+        return;
+      }
+
+      if ((key === 'control' || key === 'meta') && pressed.has('g') && pressed.has('r')) {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerArtComposer();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      pressed.delete(key);
+      if (key === 'control' || key === 'meta') {
+        pressed.clear();
+      }
+    };
+
+    const onBlur = () => {
+      pressed.clear();
+      lastCtrlGAt = 0;
+      lastCtrlRAt = 0;
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [anyModalOpen]);
+
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--tx)] font-sans antialiased">
       {gmpQuotaExceeded && (
@@ -1066,6 +1241,8 @@ export default function App() {
         <div key="landing-shell" className="animate-fade">
           <LandingPage
             user={user}
+            isAdminUser={isAdminUser}
+            artComposerSignal={artComposerSignal}
             onOpenAuth={handleOpenAuth}
             onOpenLegal={handleOpenLegal}
             theme={theme}
@@ -1110,6 +1287,8 @@ export default function App() {
             onDeleteChat={handleDeleteChat}
             onTogglePinChat={handleTogglePinChat}
             onRenameChat={handleRenameChat}
+            onUpdateChatMeta={handleUpdateChatMeta}
+            onClearFolderFromChats={handleClearFolderFromChats}
             onUpdateChatMessages={handleUpdateChatMessages}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}
@@ -1123,8 +1302,10 @@ export default function App() {
             onChangeFontPref={setFontPref}
             onBackToLanding={() => {
               setView('landing');
+              setLandingPage('home');
               syncPathSilently('/');
             }}
+            onOpenCommunityArt={handleOpenCommunityArt}
             onOpenCodeSpace={() => {
               setView('code');
               syncPathSilently('/code');
@@ -1193,7 +1374,7 @@ export default function App() {
           setInitialResetCode(null);
           if (wasPending && auth.currentUser) {
             setUser(auth.currentUser);
-            if (!platformConfig.endOfEraEnabled) {
+            if (!platformConfig.endOfEraEnabled && !(view === 'landing' && landingPage === 'art')) {
               setView('chat');
             }
           }
@@ -1206,7 +1387,7 @@ export default function App() {
             setUser(auth.currentUser);
             void syncUserProfile(auth.currentUser).catch(() => {});
           }
-          if (!platformConfig.endOfEraEnabled) {
+          if (!platformConfig.endOfEraEnabled && !(view === 'landing' && landingPage === 'art')) {
             setView('chat');
           }
         }}

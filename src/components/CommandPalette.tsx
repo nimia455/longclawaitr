@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  BookMarked,
   Bot,
   CalendarClock,
   Check,
   Code2,
   Copy,
   Download,
+  FolderPlus,
   Globe,
   Image as ImageIcon,
   MessageSquare,
@@ -17,11 +19,12 @@ import {
   Settings,
   Sparkles,
   SquarePen,
+  Star,
   Sun,
   Telescope,
   X,
 } from 'lucide-react';
-import { ChatSession } from '../lib/firebase';
+import { ChatFolder, ChatSession, SavedPrompt } from '../lib/firebase';
 import { Language } from '../lib/i18n';
 import {
   ChatDepth,
@@ -45,6 +48,8 @@ interface CommandPaletteProps {
   theme: 'light' | 'dark';
   modKey: string;
   chats: ChatSession[];
+  folders?: ChatFolder[];
+  savedPrompts?: SavedPrompt[];
   currentChatId: string | null;
   hasActiveMessages: boolean;
   selectedModel: ChatModelId;
@@ -57,6 +62,9 @@ interface CommandPaletteProps {
   onSelectChat: (id: string) => void;
   onNewChat: () => void;
   onOpenCodeSpace?: () => void;
+  onOpenPromptLibrary?: () => void;
+  onUseSavedPrompt?: (prompt: SavedPrompt) => void;
+  onOpenNewFolder?: () => void;
   onSelectModel: (id: ChatModelId) => void;
   onSelectDepth: (d: ChatDepth) => void;
   onToggleTheme: () => void;
@@ -74,7 +82,7 @@ interface CommandPaletteProps {
 
 interface PaletteItem {
   id: string;
-  group: 'actions' | 'chats' | 'models' | 'depth';
+  group: 'actions' | 'prompts' | 'chats' | 'models' | 'depth';
   label: string;
   subtitle?: string;
   keywords?: string;
@@ -107,6 +115,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   theme,
   modKey,
   chats,
+  folders = [],
+  savedPrompts = [],
   currentChatId,
   hasActiveMessages,
   selectedModel,
@@ -119,6 +129,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectChat,
   onNewChat,
   onOpenCodeSpace,
+  onOpenPromptLibrary,
+  onUseSavedPrompt,
+  onOpenNewFolder,
   onSelectModel,
   onSelectDepth,
   onToggleTheme,
@@ -189,6 +202,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <SquarePen className="w-4 h-4" />,
         run: onNewChat,
       },
+      ...(onOpenPromptLibrary
+        ? [
+            {
+              id: 'act-prompt-library',
+              group: 'actions' as const,
+              label: isTr ? 'İstem Kütüphanesini Aç' : 'Open Prompt Library',
+              subtitle: isTr
+                ? `${savedPrompts.length} kayıtlı istem ve hazır şablonlar`
+                : `${savedPrompts.length} saved prompts & starter templates`,
+              keywords: 'prompt library template saved istem kutuphane sablon',
+              icon: <BookMarked className="w-4 h-4" />,
+              run: onOpenPromptLibrary,
+            },
+          ]
+        : []),
+      ...(onOpenNewFolder
+        ? [
+            {
+              id: 'act-new-folder',
+              group: 'actions' as const,
+              label: isTr ? 'Yeni sohbet klasörü oluştur' : 'Create new chat folder',
+              keywords: 'folder organize group klasor duzenle',
+              icon: <FolderPlus className="w-4 h-4" />,
+              run: onOpenNewFolder,
+            },
+          ]
+        : []),
       ...(hasActiveMessages
         ? [
             {
@@ -307,8 +347,42 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
-    // 2. Conversations (search title + message content)
+    // 1.5 Saved Prompts (search title, content, tags, category)
+    if (onUseSavedPrompt && savedPrompts.length > 0) {
+      const promptCandidates: PaletteItem[] = [];
+      const tagQ = q.replace(/^#/, '');
+      for (const prompt of savedPrompts) {
+        const tagText = (prompt.tags || []).map((t) => `#${t}`).join(' ');
+        if (
+          !q ||
+          prompt.title.toLowerCase().includes(q) ||
+          prompt.content.toLowerCase().includes(q) ||
+          prompt.category.toLowerCase().includes(q) ||
+          (prompt.tags || []).some((t) => t.toLowerCase().includes(tagQ))
+        ) {
+          promptCandidates.push({
+            id: `prompt-${prompt.id}`,
+            group: 'prompts',
+            label: prompt.title,
+            subtitle: tagText
+              ? `${tagText} · ${prompt.content.slice(0, 68)}`
+              : prompt.content.slice(0, 80),
+            icon: prompt.favorite ? (
+              <Star className="w-3.5 h-3.5 text-amber-500 fill-current" />
+            ) : (
+              <BookMarked className="w-3.5 h-3.5" />
+            ),
+            run: () => onUseSavedPrompt(prompt),
+          });
+        }
+      }
+      result.push(...promptCandidates.slice(0, q ? 8 : 4));
+    }
+
+    // 2. Conversations (search title, folder name, #tags, and message content)
+    const folderNameMap = new Map(folders.map((f) => [f.id, f.name]));
     const chatCandidates: PaletteItem[] = [];
+    const normalizedTagQ = q.replace(/^#/, '');
     for (const chat of chats) {
       const title =
         !chat.title || chat.title === 'Yeni sohbet' || chat.title === 'New chat'
@@ -316,23 +390,34 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             ? 'Yeni sohbet'
             : 'New chat'
           : chat.title;
+      const folderName = chat.folderId ? folderNameMap.get(chat.folderId) : undefined;
+      const chatTags = chat.tags || [];
       const titleHit = !q || title.toLowerCase().includes(q);
+      const folderHit = !!q && !!folderName && folderName.toLowerCase().includes(q);
+      const tagHit =
+        !!q && chatTags.some((t) => t.toLowerCase().includes(normalizedTagQ));
       const snippet = q ? findMatchingSnippet(chat, trimmed) : undefined;
-      if (!q || titleHit || snippet) {
+      if (!q || titleHit || folderHit || tagHit || snippet) {
         const msgCount = chat.messages?.length || 0;
-        const defaultSub =
-          msgCount > 0
-            ? isTr
-              ? `${msgCount} mesaj`
-              : `${msgCount} message${msgCount === 1 ? '' : 's'}`
-            : isTr
-              ? 'Boş sohbet'
-              : 'Empty chat';
+        const metaParts: string[] = [];
+        if (folderName) metaParts.push(folderName);
+        if (chatTags.length > 0) metaParts.push(chatTags.slice(0, 3).map((t) => `#${t}`).join(' '));
+        if (metaParts.length === 0) {
+          metaParts.push(
+            msgCount > 0
+              ? isTr
+                ? `${msgCount} mesaj`
+                : `${msgCount} message${msgCount === 1 ? '' : 's'}`
+              : isTr
+                ? 'Boş sohbet'
+                : 'Empty chat'
+          );
+        }
         chatCandidates.push({
           id: `chat-${chat.id}`,
           group: 'chats',
           label: title,
-          subtitle: snippet || defaultSub,
+          subtitle: snippet || metaParts.join(' · '),
           active: chat.id === currentChatId,
           icon: chat.pin ? (
             <Pin className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
@@ -424,12 +509,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     canUseImageGen,
     theme,
     chats,
+    folders,
+    savedPrompts,
     currentChatId,
     selectedModel,
     availableModels,
     depth,
     onNewChat,
     onOpenCodeSpace,
+    onOpenPromptLibrary,
+    onUseSavedPrompt,
+    onOpenNewFolder,
     onExportMarkdown,
     onCopyMarkdown,
     onPrintChat,
@@ -449,12 +539,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const groupLabels: Record<PaletteItem['group'], string> = isTr
     ? {
         actions: 'Hızlı İşlemler',
+        prompts: 'Kayıtlı İstemler',
         chats: 'Sohbetler',
         depth: 'Düşünme Derinliği',
         models: 'Modeller',
       }
     : {
         actions: 'Quick Actions',
+        prompts: 'Saved Prompts',
         chats: 'Conversations',
         depth: 'Reasoning Depth',
         models: 'Models',
@@ -462,8 +554,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const orderedItems = useMemo(() => {
     const groupedOrder: PaletteItem['group'][] = query.trim()
-      ? ['chats', 'actions', 'models', 'depth']
-      : ['actions', 'chats', 'models', 'depth'];
+      ? ['chats', 'prompts', 'actions', 'models', 'depth']
+      : ['actions', 'prompts', 'chats', 'models', 'depth'];
 
     const list: Array<{ item: PaletteItem; flatIndex: number; showHeader: boolean }> = [];
     let runningIdx = 0;

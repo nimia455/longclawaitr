@@ -36,6 +36,7 @@ import {
   query,
   orderBy,
   where,
+  limit,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { CustomMedal, MedalId, sanitizeCustomMedalsList, sanitizeMedalsList } from './medals';
@@ -226,6 +227,59 @@ export interface ChatMessage {
   createdAt?: number;
 }
 
+export type FolderColor = 'stone' | 'clay' | 'amber' | 'emerald' | 'sky' | 'indigo' | 'rose';
+
+export interface ChatFolder {
+  id: string;
+  userId: string;
+  name: string;
+  color: FolderColor;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type PromptCategory =
+  | 'writing'
+  | 'coding'
+  | 'analysis'
+  | 'research'
+  | 'productivity'
+  | 'custom';
+
+export interface SavedPrompt {
+  id: string;
+  userId: string;
+  title: string;
+  content: string;
+  category: PromptCategory;
+  tags: string[];
+  favorite: boolean;
+  usageCount: number;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export function sanitizeChatTags(tags?: string[], maxCount = 8): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw
+      .trim()
+      .replace(/^#+/, '')
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^\p{L}\p{N}_-]/gu, '')
+      .slice(0, 24);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}
+
 export interface ChatSession {
   id: string;
   userId: string;
@@ -233,6 +287,8 @@ export interface ChatSession {
   mode: 'chat' | 'sum' | 'write';
   depth: 'fast' | 'mid' | 'deep' | 'vision';
   pin?: boolean;
+  folderId?: string;
+  tags?: string[];
   messages: ChatMessage[];
   createdAt?: any;
   updatedAt?: any;
@@ -441,6 +497,8 @@ export function saveChatsToLocalCache(storageKey: string, chats: ChatSession[]) 
     mode: c.mode || 'chat',
     depth: c.depth || 'mid',
     pin: !!c.pin,
+    folderId: typeof c.folderId === 'string' ? c.folderId : '',
+    tags: sanitizeChatTags(c.tags, 8),
     messages: prepareMessagesForLimit(c.messages || [], 250_000),
     updatedAt: typeof c.updatedAt === 'number' ? c.updatedAt : Date.now(),
   }));
@@ -504,11 +562,15 @@ export async function saveChatSession(userId: string, chat: ChatSession, isNew =
         chat.depth === 'fast' || chat.depth === 'deep' || chat.depth === 'vision'
           ? chat.depth
           : 'mid';
+      const safeFolderId =
+        chat.folderId && /^[a-zA-Z0-9_-]{1,128}$/.test(chat.folderId) ? chat.folderId : '';
       const baseFields = {
         title: (chat.title || 'Yeni sohbet').slice(0, 200),
         mode: safeMode,
         depth: safeDepth,
         pin: !!chat.pin,
+        folderId: safeFolderId,
+        tags: sanitizeChatTags(chat.tags, 8),
         messages: safeMessages,
         updatedAt: serverTimestamp(),
       };
@@ -760,17 +822,20 @@ export async function syncUserProfile(user: User) {
 }
 
 export async function deleteUserProfileAndCommands(userId: string) {
-  try {
-    const cmdQuery = query(
-      collection(db, 'users', userId, 'commands'),
-      where('userId', '==', userId)
-    );
-    const cmdSnap = await getDocs(cmdQuery);
-    await Promise.all(
-      cmdSnap.docs.map((d) => deleteDoc(doc(db, 'users', userId, 'commands', d.id)).catch(() => {}))
-    );
-  } catch {
-    // Best-effort cleanup
+  const subcollections = ['commands', 'folders', 'prompts', 'scheduledTasks'];
+  for (const sub of subcollections) {
+    try {
+      const subQuery = query(
+        collection(db, 'users', userId, sub),
+        where('userId', '==', userId)
+      );
+      const subSnap = await getDocs(subQuery);
+      await Promise.all(
+        subSnap.docs.map((d) => deleteDoc(doc(db, 'users', userId, sub, d.id)).catch(() => {}))
+      );
+    } catch {
+      // Best-effort cleanup
+    }
   }
   try {
     await deleteDoc(doc(db, 'users', userId));
@@ -1367,6 +1432,18 @@ export async function purgeAccountDataAsAdmin(targetUserId: string) {
         deleteDoc(doc(db, 'users', targetUserId, 'scheduledTasks', d.id)).catch(() => {})
       )
     );
+    const foldersSnap = await getDocs(collection(db, 'users', targetUserId, 'folders'));
+    await Promise.all(
+      foldersSnap.docs.map((d) =>
+        deleteDoc(doc(db, 'users', targetUserId, 'folders', d.id)).catch(() => {})
+      )
+    );
+    const promptsSnap = await getDocs(collection(db, 'users', targetUserId, 'prompts'));
+    await Promise.all(
+      promptsSnap.docs.map((d) =>
+        deleteDoc(doc(db, 'users', targetUserId, 'prompts', d.id)).catch(() => {})
+      )
+    );
     await deleteDoc(doc(db, 'users', targetUserId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -1599,6 +1676,292 @@ export function saveGuestScheduledTasks(tasks: ScheduledTask[]): void {
   }
 }
 
+// ─── Chat Folders & Saved Prompt Library Operations ───
+
+const VALID_FOLDER_COLORS = new Set<FolderColor>([
+  'stone',
+  'clay',
+  'amber',
+  'emerald',
+  'sky',
+  'indigo',
+  'rose',
+]);
+
+const VALID_PROMPT_CATEGORIES = new Set<PromptCategory>([
+  'writing',
+  'coding',
+  'analysis',
+  'research',
+  'productivity',
+  'custom',
+]);
+
+function normalizeChatFolder(docId: string, raw: Record<string, any>, fallbackUid: string): ChatFolder {
+  const color = VALID_FOLDER_COLORS.has(raw.color) ? (raw.color as FolderColor) : 'stone';
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
+    userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 48) : 'Folder',
+    color,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+function normalizeSavedPrompt(docId: string, raw: Record<string, any>, fallbackUid: string): SavedPrompt {
+  const category = VALID_PROMPT_CATEGORIES.has(raw.category)
+    ? (raw.category as PromptCategory)
+    : 'custom';
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
+    userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 80) : 'Untitled prompt',
+    content: typeof raw.content === 'string' ? raw.content.slice(0, 4000) : '',
+    category,
+    tags: sanitizeChatTags(raw.tags, 6),
+    favorite: !!raw.favorite,
+    usageCount:
+      typeof raw.usageCount === 'number' && Number.isFinite(raw.usageCount)
+        ? Math.min(100000, Math.max(0, Math.floor(raw.usageCount)))
+        : 0,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function subscribeToUserFolders(
+  userId: string,
+  onUpdate: (folders: ChatFolder[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/folders`;
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'folders'),
+      where('userId', '==', userId),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => normalizeChatFolder(d.id, d.data() as Record<string, any>, userId))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveChatFolder(
+  userId: string,
+  folder: { id: string; name: string; color: FolderColor },
+  isNew: boolean
+): Promise<void> {
+  const safeId = folder.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `folder-${Date.now()}`;
+  const safeName = (folder.name || '').trim().slice(0, 48);
+  const safeColor: FolderColor = VALID_FOLDER_COLORS.has(folder.color) ? folder.color : 'stone';
+  if (!safeName) throw new Error('Folder name is required.');
+
+  const path = `users/${userId}/folders/${safeId}`;
+  try {
+    const ref = doc(db, 'users', userId, 'folders', safeId);
+    const mutable = {
+      name: safeName,
+      color: safeColor,
+      updatedAt: serverTimestamp(),
+    };
+    if (isNew) {
+      await setDoc(ref, {
+        id: safeId,
+        userId,
+        ...mutable,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, mutable);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteChatFolder(userId: string, folderId: string): Promise<void> {
+  const safeId = folderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${userId}/folders/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'folders', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const GUEST_FOLDERS_KEY = 'lc_guest_folders_v1';
+
+export function loadGuestFolders(): ChatFolder[] {
+  try {
+    const raw = localStorage.getItem(GUEST_FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string')
+      .map((item) => normalizeChatFolder(item.id, item, 'guest'))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestFolders(folders: ChatFolder[]): void {
+  try {
+    localStorage.setItem(GUEST_FOLDERS_KEY, JSON.stringify(folders.slice(0, 50)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function subscribeToUserPrompts(
+  userId: string,
+  onUpdate: (prompts: SavedPrompt[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/prompts`;
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'prompts'),
+      where('userId', '==', userId),
+      limit(100)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) =>
+          normalizeSavedPrompt(d.id, d.data() as Record<string, any>, userId)
+        );
+        list.sort((a, b) => {
+          if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+          if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+          return a.title.localeCompare(b.title);
+        });
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveUserPrompt(
+  userId: string,
+  prompt: {
+    id: string;
+    title: string;
+    content: string;
+    category: PromptCategory;
+    tags?: string[];
+    favorite?: boolean;
+    usageCount?: number;
+  },
+  isNew: boolean
+): Promise<void> {
+  const safeId = prompt.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `prompt-${Date.now()}`;
+  const safeTitle = (prompt.title || '').trim().slice(0, 80);
+  const safeContent = (prompt.content || '').trim().slice(0, 4000);
+  const safeCategory: PromptCategory = VALID_PROMPT_CATEGORIES.has(prompt.category)
+    ? prompt.category
+    : 'custom';
+  if (!safeTitle || !safeContent) {
+    throw new Error('Prompt title and content are required.');
+  }
+
+  const path = `users/${userId}/prompts/${safeId}`;
+  try {
+    const ref = doc(db, 'users', userId, 'prompts', safeId);
+    const mutable = {
+      title: safeTitle,
+      content: safeContent,
+      category: safeCategory,
+      tags: sanitizeChatTags(prompt.tags, 6),
+      favorite: !!prompt.favorite,
+      usageCount: Math.min(100000, Math.max(0, Math.floor(Number(prompt.usageCount) || 0))),
+      updatedAt: serverTimestamp(),
+    };
+    if (isNew) {
+      await setDoc(ref, {
+        id: safeId,
+        userId,
+        ...mutable,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, mutable);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserPrompt(userId: string, promptId: string): Promise<void> {
+  const safeId = promptId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${userId}/prompts/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'prompts', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const GUEST_PROMPTS_KEY = 'lc_guest_prompts_v1';
+
+export function loadGuestPrompts(): SavedPrompt[] {
+  try {
+    const raw = localStorage.getItem(GUEST_PROMPTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.id === 'string' && typeof item.content === 'string')
+      .map((item) => normalizeSavedPrompt(item.id, item, 'guest'))
+      .sort((a, b) => {
+        if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+        if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+        return a.title.localeCompare(b.title);
+      });
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestPrompts(prompts: SavedPrompt[]): void {
+  try {
+    localStorage.setItem(GUEST_PROMPTS_KEY, JSON.stringify(prompts.slice(0, 100)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function fetchCoAdmins(): Promise<AdminRecord[]> {
   const path = 'admins';
   try {
@@ -1631,6 +1994,225 @@ export async function revokeCoAdmin(uid: string) {
   const path = `admins/${safeUid}`;
   try {
     await deleteDoc(doc(db, 'admins', safeUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export type CommunityArtCategory =
+  | 'fanart'
+  | 'illustration'
+  | 'concept'
+  | 'pixel'
+  | '3d'
+  | 'poster'
+  | 'other';
+
+export type CommunityArtAspect = 'portrait' | 'landscape' | 'square' | 'wide';
+
+export interface CommunityArtItem {
+  id: string;
+  title: string;
+  artistName: string;
+  artistHandle?: string;
+  artistLink?: string;
+  category: CommunityArtCategory;
+  caption?: string;
+  imageUrl: string;
+  aspectRatio: CommunityArtAspect;
+  featured: boolean;
+  addedBy?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+const VALID_COMMUNITY_ART_CATEGORIES = new Set<CommunityArtCategory>([
+  'fanart',
+  'illustration',
+  'concept',
+  'pixel',
+  '3d',
+  'poster',
+  'other',
+]);
+
+const VALID_COMMUNITY_ART_ASPECTS = new Set<CommunityArtAspect>([
+  'portrait',
+  'landscape',
+  'square',
+  'wide',
+]);
+
+function normalizeCommunityArtItem(docId: string, raw: Record<string, any>): CommunityArtItem {
+  const category: CommunityArtCategory = VALID_COMMUNITY_ART_CATEGORIES.has(raw.category)
+    ? raw.category
+    : 'fanart';
+  const aspectRatio: CommunityArtAspect = VALID_COMMUNITY_ART_ASPECTS.has(raw.aspectRatio)
+    ? raw.aspectRatio
+    : 'landscape';
+  const rawLink = typeof raw.artistLink === 'string' ? raw.artistLink.trim().slice(0, 300) : '';
+  const artistLink = rawLink.startsWith('https://') ? rawLink : '';
+  const rawImage = typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '';
+
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 120) : 'Untitled',
+    artistName:
+      typeof raw.artistName === 'string' && raw.artistName.trim()
+        ? raw.artistName.trim().slice(0, 80)
+        : 'Community Artist',
+    artistHandle: typeof raw.artistHandle === 'string' ? raw.artistHandle.trim().slice(0, 80) : '',
+    artistLink,
+    category,
+    caption: typeof raw.caption === 'string' ? raw.caption.trim().slice(0, 600) : '',
+    imageUrl: rawImage,
+    aspectRatio,
+    featured: !!raw.featured,
+    addedBy: typeof raw.addedBy === 'string' ? raw.addedBy.slice(0, 128) : '',
+    createdAt: raw.createdAt ?? null,
+    updatedAt: raw.updatedAt ?? null,
+  };
+}
+
+export function subscribeToCommunityArt(
+  onUpdate: (items: CommunityArtItem[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = 'communityArt';
+  try {
+    const q = query(
+      collection(db, 'communityArt'),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => normalizeCommunityArtItem(d.id, d.data() as Record<string, any>))
+          .filter((item) => !!item.imageUrl);
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveCommunityArt(
+  item: {
+    id: string;
+    title: string;
+    artistName: string;
+    artistHandle?: string;
+    artistLink?: string;
+    category: CommunityArtCategory;
+    caption?: string;
+    imageUrl: string;
+    aspectRatio: CommunityArtAspect;
+    featured: boolean;
+  },
+  isNew = false,
+  addedByUid = ''
+) {
+  const safeId =
+    String(item.id || '')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 128) || `art-${Date.now()}`;
+  const title = (item.title || '').trim().slice(0, 120);
+  const artistName = (item.artistName || '').trim().slice(0, 80);
+  const rawHandle = (item.artistHandle || '').trim().slice(0, 80);
+  const artistHandle = rawHandle
+    ? rawHandle.startsWith('@')
+      ? rawHandle
+      : `@${rawHandle}`
+    : '';
+  let artistLink = (item.artistLink || '').trim().slice(0, 300);
+  if (artistLink && !/^https:\/\//i.test(artistLink)) {
+    if (/^http:\/\//i.test(artistLink)) {
+      artistLink = `https://${artistLink.slice(7)}`;
+    } else if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(artistLink)) {
+      artistLink = `https://${artistLink}`;
+    } else {
+      throw new Error('Artist link must start with https://');
+    }
+  }
+  const category: CommunityArtCategory = VALID_COMMUNITY_ART_CATEGORIES.has(item.category)
+    ? item.category
+    : 'fanart';
+  const aspectRatio: CommunityArtAspect = VALID_COMMUNITY_ART_ASPECTS.has(item.aspectRatio)
+    ? item.aspectRatio
+    : 'landscape';
+  const caption = (item.caption || '').trim().slice(0, 600);
+  const imageUrl = (item.imageUrl || '').trim();
+  const safeAddedBy = String(addedByUid || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+
+  if (!title) {
+    throw new Error('Artwork title is required.');
+  }
+  if (!artistName) {
+    throw new Error('Artist name is required.');
+  }
+  if (
+    imageUrl.length < 10 ||
+    imageUrl.length > 600_000 ||
+    !/^(https:\/\/|data:image\/(jpeg|jpg|png|webp|gif);base64,)/i.test(imageUrl)
+  ) {
+    throw new Error('Image must be a valid https:// URL or compressed image upload under 580 KB.');
+  }
+
+  const path = `communityArt/${safeId}`;
+  const docRef = doc(db, 'communityArt', safeId);
+  const mutableFields = {
+    title,
+    artistName,
+    artistHandle: artistHandle.slice(0, 80),
+    artistLink: artistLink.slice(0, 300),
+    category,
+    caption,
+    imageUrl,
+    aspectRatio,
+    featured: !!item.featured,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isNew) {
+      await setDoc(docRef, {
+        id: safeId,
+        ...mutableFields,
+        addedBy: safeAddedBy,
+        createdAt: serverTimestamp(),
+      });
+      return safeId;
+    }
+
+    await updateDoc(docRef, mutableFields);
+    return safeId;
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    return safeId;
+  }
+}
+
+export async function deleteCommunityArt(artId: string) {
+  const safeId = String(artId || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (!safeId) throw new Error('Invalid artwork ID.');
+  const path = `communityArt/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'communityArt', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

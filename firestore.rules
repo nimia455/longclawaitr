@@ -157,17 +157,53 @@ service cloud.firestore {
         );
     }
 
+    function isValidTagList(tags, maxLen) {
+      return tags is list
+        && tags.size() <= maxLen
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 24));
+    }
+
     // Validation for ChatSession
     function isValidChatSession(data) {
       return data.keys().hasAll(['id', 'userId', 'title', 'mode', 'depth', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'userId', 'title', 'mode', 'depth', 'pin', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'mode', 'depth', 'pin', 'folderId', 'tags', 'messages', 'createdAt', 'updatedAt'])
         && data.id is string && isValidId(data.id)
         && data.userId is string && isValidId(data.userId)
         && data.title is string && data.title.size() <= 200
         && (data.mode in ['chat', 'sum', 'write'])
         && (data.depth in ['fast', 'mid', 'deep', 'vision'])
         && (!('pin' in data) || data.pin is bool)
+        && (!('folderId' in data) || (data.folderId is string && (data.folderId == '' || isValidId(data.folderId))))
+        && (!('tags' in data) || isValidTagList(data.tags, 8))
         && (!('messages' in data) || (data.messages is list && data.messages.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for ChatFolder
+    function isValidChatFolder(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'color', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && (data.color in ['stone', 'clay', 'amber', 'emerald', 'sky', 'indigo', 'rose'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for SavedPrompt
+    function isValidSavedPrompt(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'content', 'category', 'favorite', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'content', 'category', 'tags', 'favorite', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && (data.category in ['writing', 'coding', 'analysis', 'research', 'productivity', 'custom'])
+        && (!('tags' in data) || isValidTagList(data.tags, 6))
+        && data.favorite is bool
+        && (data.usageCount is int || data.usageCount is float) && data.usageCount >= 0 && data.usageCount <= 100000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -306,6 +342,50 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation for CommunityArt (/communityArt/{artId})
+    function isValidCommunityArt(data) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'artistName',
+          'category',
+          'imageUrl',
+          'aspectRatio',
+          'featured',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'artistName',
+          'artistHandle',
+          'artistLink',
+          'category',
+          'caption',
+          'imageUrl',
+          'aspectRatio',
+          'featured',
+          'addedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 80
+        && (!('artistHandle' in data) || (data.artistHandle is string && data.artistHandle.size() <= 80))
+        && (!('artistLink' in data) || (data.artistLink is string && data.artistLink.size() <= 300 && (data.artistLink == '' || data.artistLink.matches('^https://.*'))))
+        && (data.category in ['fanart', 'illustration', 'concept', 'pixel', '3d', 'poster', 'other'])
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 600))
+        && data.imageUrl is string && data.imageUrl.size() >= 10 && data.imageUrl.size() <= 600000
+        && data.imageUrl.matches('^(https://|data:image/(jpeg|jpg|png|webp|gif);base64,).*')
+        && (data.aspectRatio in ['portrait', 'landscape', 'square', 'wide'])
+        && data.featured is bool
+        && (!('addedBy' in data) || (data.addedBy is string && (data.addedBy == '' || isValidId(data.addedBy))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // User profile documents
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -359,9 +439,65 @@ service cloud.firestore {
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'depth', 'pin', 'messages', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'depth', 'pin', 'folderId', 'tags', 'messages', 'updatedAt'])
           && isUserNotRestricted(userId);
         allow delete: if isValidId(userId) && isValidId(chatId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Chat folders subcollection
+      match /folders/{folderId} {
+        allow get: if isValidId(userId) && isValidId(folderId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin());
+        allow create: if isOwner(userId)
+          && (!isEndOfEraActive() || isAdmin())
+          && isValidId(userId)
+          && isValidId(folderId)
+          && isValidChatFolder(incoming())
+          && incoming().id == folderId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
+        allow update: if isOwner(userId)
+          && (!isEndOfEraActive() || isAdmin())
+          && isValidId(userId)
+          && isValidId(folderId)
+          && isValidChatFolder(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt'])
+          && isUserNotRestricted(userId);
+        allow delete: if isValidId(userId) && isValidId(folderId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Saved prompts library subcollection
+      match /prompts/{promptId} {
+        allow get: if isValidId(userId) && isValidId(promptId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && resource.data.userId == request.auth.uid) || isAdmin());
+        allow create: if isOwner(userId)
+          && (!isEndOfEraActive() || isAdmin())
+          && isValidId(userId)
+          && isValidId(promptId)
+          && isValidSavedPrompt(incoming())
+          && incoming().id == promptId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
+        allow update: if isOwner(userId)
+          && (!isEndOfEraActive() || isAdmin())
+          && isValidId(userId)
+          && isValidId(promptId)
+          && isValidSavedPrompt(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'tags', 'favorite', 'usageCount', 'updatedAt'])
+          && isUserNotRestricted(userId);
+        allow delete: if isValidId(userId) && isValidId(promptId) && (isOwner(userId) || isAdmin());
       }
 
       // Custom slash commands subcollection
@@ -462,6 +598,37 @@ service cloud.firestore {
         && incoming().uid == adminId
         && incoming().updatedAt == request.time;
       allow delete: if isPrimaryAdmin() && isValidId(adminId);
+    }
+
+    // Public Community Art gallery (non-PII fan art showcase; public read, verified admin write)
+    match /communityArt/{artId} {
+      allow get: if isValidId(artId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(artId)
+        && isValidCommunityArt(incoming())
+        && incoming().id == artId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(artId)
+        && isValidCommunityArt(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'artistName',
+          'artistHandle',
+          'artistLink',
+          'category',
+          'caption',
+          'imageUrl',
+          'aspectRatio',
+          'featured',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(artId);
     }
 
     // Connectivity test endpoint

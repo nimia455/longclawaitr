@@ -281,17 +281,22 @@ kbd {
 }
 
 .composer-3d {
-  background-color: var(--bg);
+  background-color: var(--card);
   border: 1px solid var(--bd);
-  transition: border-color 0.15s var(--ease-calm), background-color 0.15s var(--ease-calm);
+  box-shadow: var(--sh-dock);
+  transition:
+    border-color 0.16s var(--ease-calm),
+    background-color 0.16s var(--ease-calm),
+    box-shadow 0.16s var(--ease-calm);
 }
 
 .composer-3d:hover {
-  border-color: color-mix(in srgb, var(--tx) 28%, var(--bd));
+  border-color: color-mix(in srgb, var(--tx) 26%, var(--bd));
 }
 
 .composer-3d:focus-within {
   border-color: color-mix(in srgb, var(--editorial-accent) 55%, var(--bd));
+  box-shadow: 0 10px 30px -14px rgba(28, 27, 25, 0.14);
 }
 
 .btn-3d-primary {
@@ -441,15 +446,21 @@ kbd {
   border: 1px solid var(--bd);
 }
 
-/* Flat monochrome segmented control (no drop shadows) */
+/* Tactile warm editorial segmented control */
 .segmented-track-3d {
-  background-color: transparent;
+  background-color: var(--surf);
   border: 1px solid var(--bd);
 }
 
 .segmented-thumb-3d {
-  background-color: var(--tx);
-  color: var(--bg);
+  background-color: var(--card);
+  color: var(--tx);
+  box-shadow: 0 1px 3px rgba(28, 27, 25, 0.08), 0 0 0 1px rgba(28, 27, 25, 0.04);
+}
+
+[data-theme="dark"] .segmented-thumb-3d {
+  background-color: var(--surf-hover);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(242, 239, 233, 0.08);
 }
 
 .bar-3d-track {
@@ -465,7 +476,11 @@ kbd {
 }
 
 .sidebar-3d {
-  background-color: var(--bg);
+  background-color: color-mix(in srgb, var(--surf) 58%, var(--bg));
+}
+
+[data-theme="dark"] .sidebar-3d {
+  background-color: #1A1A17;
 }
 
 .no-scrollbar {

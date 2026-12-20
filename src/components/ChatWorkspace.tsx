@@ -54,6 +54,12 @@ import {
   Command,
   MoreHorizontal,
   Plus,
+  BookMarked,
+  BookmarkPlus,
+  Folder,
+  FolderPlus,
+  Palette,
+  Tag,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -70,24 +76,38 @@ import {
   AttachedImage,
   BotActionReceipt,
   BotDiscussionTurn,
+  ChatFolder,
   ChatSession,
   ChatMessage,
   CustomSlashCommand,
   DEFAULT_PLATFORM_CONFIG,
   DeepResearchSummary,
+  FolderColor,
   GeneratedImageData,
   ModelMemoryItem,
   PlatformConfig,
+  PromptCategory,
+  SavedPrompt,
   ScheduledTask,
   computeNextScheduledRunMs,
+  deleteChatFolder,
   deleteScheduledTask,
   deleteUserCommand,
+  deleteUserPrompt,
+  loadGuestFolders,
+  loadGuestPrompts,
   loadGuestScheduledTasks,
+  saveChatFolder,
+  saveGuestFolders,
+  saveGuestPrompts,
   saveGuestScheduledTasks,
   saveScheduledTask,
   saveUserCommand,
+  saveUserPrompt,
   sendEmailVerification,
   subscribeToUserCommands,
+  subscribeToUserFolders,
+  subscribeToUserPrompts,
   subscribeToUserScheduledTasks,
   syncUserProfile,
 } from '../lib/firebase';
@@ -159,6 +179,12 @@ import { LegalDocType } from './LegalModal';
 import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
 import { CommandPalette } from './CommandPalette';
+import { PromptLibraryModal } from './PromptLibraryModal';
+import {
+  ChatOrganizerModal,
+  FOLDER_COLORS,
+  FOLDER_COLOR_SWATCH,
+} from './ChatOrganizerModal';
 import type { AndroidLaunchIntent } from '../hooks/usePWAInstall';
 import { readAloudController, ReadAloudState } from '../lib/readAloud';
 import { copyTextReliable } from '../lib/clipboard';
@@ -299,10 +325,12 @@ interface ChatWorkspaceProps {
   currentChatId: string | null;
   onSelectChat: (id: string) => void;
   onNewChat: () => void;
-  onCreateChat: (initialDepth?: ChatDepth) => ChatSession;
+  onCreateChat: (initialDepth?: ChatDepth, initialFolderId?: string) => ChatSession;
   onDeleteChat: (id: string) => void;
   onTogglePinChat: (id: string) => void;
   onRenameChat: (id: string, newTitle: string) => void;
+  onUpdateChatMeta?: (chatId: string, patch: { folderId?: string; tags?: string[] }) => void;
+  onClearFolderFromChats?: (folderId: string) => void;
   onUpdateChatMessages: (chatId: string, messages: ChatMessage[], newTitle?: string) => Promise<void>;
   onSignOut: () => void;
   onDeleteAccount: () => Promise<void>;
@@ -315,6 +343,7 @@ interface ChatWorkspaceProps {
   fontPref: FontPreference;
   onChangeFontPref: (pref: FontPreference) => void;
   onBackToLanding: () => void;
+  onOpenCommunityArt?: () => void;
   onOpenCodeSpace?: () => void;
   sidebarOpen: boolean;
   onOpenSidebar: () => void;
@@ -343,6 +372,8 @@ export function ChatWorkspace({
   onDeleteChat,
   onTogglePinChat,
   onRenameChat,
+  onUpdateChatMeta,
+  onClearFolderFromChats,
   onUpdateChatMessages,
   onSignOut,
   onDeleteAccount,
@@ -355,6 +386,7 @@ export function ChatWorkspace({
   fontPref,
   onChangeFontPref,
   onBackToLanding,
+  onOpenCommunityArt,
   onOpenCodeSpace,
   sidebarOpen,
   onOpenSidebar,
@@ -500,18 +532,31 @@ export function ChatWorkspace({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [depthMenuOpen, setDepthMenuOpen] = useState(false);
   const [composerToolsOpen, setComposerToolsOpen] = useState(false);
-  const [sidebarToolsOpen, setSidebarToolsOpen] = useState(false);
-  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
+  const [emptyStarterTab, setEmptyStarterTab] = useState<'everyday' | 'write' | 'code' | 'gmail'>('everyday');
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
-  const depthMenuRef = useRef<HTMLDivElement | null>(null);
   const composerToolsRef = useRef<HTMLDivElement | null>(null);
   const [otherModelsOpen, setOtherModelsOpen] = useState(() =>
     OTHER_MODELS.some((m) => m.id === selectedModel)
   );
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [editTitleInput, setEditTitleInput] = useState('');
+
+  // Chat Folders, Tags & Saved Prompt Library state
+  const [folders, setFolders] = useState<ChatFolder[]>([]);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
+  const [activeFolderFilter, setActiveFolderFilter] = useState<string>('all');
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [promptDraftContent, setPromptDraftContent] = useState<string | null>(null);
+  const [promptDraftTitle, setPromptDraftTitle] = useState<string | null>(null);
+  const [organizerChatId, setOrganizerChatId] = useState<string | null>(null);
+  const [creatingFolderInSidebar, setCreatingFolderInSidebar] = useState(false);
+  const [sidebarNewFolderName, setSidebarNewFolderName] = useState('');
+  const [sidebarNewFolderColor, setSidebarNewFolderColor] = useState<FolderColor>('clay');
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [editFolderName, setEditFolderName] = useState('');
+  const [armedDeleteFolderId, setArmedDeleteFolderId] = useState<string | null>(null);
   const [deleteArm, setDeleteArm] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
@@ -809,6 +854,222 @@ export function ChatWorkspace({
     );
     return () => unsub();
   }, [user?.uid]);
+
+  // Subscribe to user's chat folders in Firestore (or localStorage for guests)
+  useEffect(() => {
+    if (!user?.uid) {
+      setFolders(loadGuestFolders());
+      return;
+    }
+    const unsub = subscribeToUserFolders(
+      user.uid,
+      (list) => setFolders(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Subscribe to user's saved prompt library in Firestore (or localStorage for guests)
+  useEffect(() => {
+    if (!user?.uid) {
+      setSavedPrompts(loadGuestPrompts());
+      return;
+    }
+    const unsub = subscribeToUserPrompts(
+      user.uid,
+      (list) => setSavedPrompts(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid]);
+
+  // Keep activeFolderFilter valid if a folder is removed
+  useEffect(() => {
+    if (
+      activeFolderFilter !== 'all' &&
+      !folders.some((f) => f.id === activeFolderFilter)
+    ) {
+      setActiveFolderFilter('all');
+    }
+  }, [folders, activeFolderFilter]);
+
+  const handleCreateFolder = async (
+    name: string,
+    color: FolderColor
+  ): Promise<ChatFolder | null> => {
+    const cleanName = name.trim().slice(0, 48);
+    if (!cleanName) return null;
+    const newFolder: ChatFolder = {
+      id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: user?.uid || 'guest',
+      name: cleanName,
+      color,
+    };
+    if (user?.uid) {
+      await saveChatFolder(user.uid, { id: newFolder.id, name: cleanName, color }, true);
+    } else {
+      setFolders((prev) => {
+        const next = [...prev, newFolder].sort((a, b) => a.name.localeCompare(b.name));
+        saveGuestFolders(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      lang === 'tr' ? `“${cleanName}” klasörü oluşturuldu.` : `Folder “${cleanName}” created.`
+    );
+    return newFolder;
+  };
+
+  const handleRenameFolder = async (folder: ChatFolder, nextName: string) => {
+    const cleanName = nextName.trim().slice(0, 48);
+    if (!cleanName || cleanName === folder.name) return;
+    if (user?.uid) {
+      await saveChatFolder(
+        user.uid,
+        { id: folder.id, name: cleanName, color: folder.color },
+        false
+      );
+    } else {
+      setFolders((prev) => {
+        const next = prev
+          .map((f) => (f.id === folder.id ? { ...f, name: cleanName } : f))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        saveGuestFolders(next);
+        return next;
+      });
+    }
+  };
+
+  const handleDeleteFolder = async (folderId: string) => {
+    if (user?.uid) {
+      await deleteChatFolder(user.uid, folderId);
+    } else {
+      setFolders((prev) => {
+        const next = prev.filter((f) => f.id !== folderId);
+        saveGuestFolders(next);
+        return next;
+      });
+    }
+    if (activeFolderFilter === folderId) {
+      setActiveFolderFilter('all');
+    }
+    onClearFolderFromChats?.(folderId);
+    showWorkspaceToast(lang === 'tr' ? 'Klasör silindi.' : 'Folder deleted.');
+  };
+
+  const handleSavePrompt = async (
+    prompt: {
+      id: string;
+      title: string;
+      content: string;
+      category: PromptCategory;
+      tags: string[];
+      favorite: boolean;
+      usageCount: number;
+    },
+    isNew: boolean
+  ) => {
+    if (user?.uid) {
+      await saveUserPrompt(user.uid, prompt, isNew);
+    } else {
+      const fullPrompt: SavedPrompt = {
+        ...prompt,
+        userId: 'guest',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      setSavedPrompts((prev) => {
+        const next = isNew
+          ? [...prev, fullPrompt]
+          : prev.map((p) => (p.id === fullPrompt.id ? { ...p, ...fullPrompt } : p));
+        next.sort((a, b) => {
+          if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+          if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+          return a.title.localeCompare(b.title);
+        });
+        saveGuestPrompts(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      isNew
+        ? lang === 'tr'
+          ? 'İstem kütüphaneye kaydedildi.'
+          : 'Prompt saved to library.'
+        : lang === 'tr'
+          ? 'İstem güncellendi.'
+          : 'Prompt updated.'
+    );
+  };
+
+  const handleDeletePrompt = async (promptId: string) => {
+    if (user?.uid) {
+      await deleteUserPrompt(user.uid, promptId);
+    } else {
+      setSavedPrompts((prev) => {
+        const next = prev.filter((p) => p.id !== promptId);
+        saveGuestPrompts(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(lang === 'tr' ? 'İstem silindi.' : 'Prompt deleted.');
+  };
+
+  const bumpPromptUsage = (promptId?: string) => {
+    if (!promptId) return;
+    const existing = savedPrompts.find((p) => p.id === promptId);
+    if (!existing) return;
+    const nextCount = Math.min(100000, (existing.usageCount || 0) + 1);
+    if (user?.uid) {
+      void saveUserPrompt(
+        user.uid,
+        {
+          id: existing.id,
+          title: existing.title,
+          content: existing.content,
+          category: existing.category,
+          tags: existing.tags || [],
+          favorite: existing.favorite,
+          usageCount: nextCount,
+        },
+        false
+      ).catch(() => {});
+    } else {
+      setSavedPrompts((prev) => {
+        const next = prev.map((p) =>
+          p.id === promptId ? { ...p, usageCount: nextCount } : p
+        );
+        saveGuestPrompts(next);
+        return next;
+      });
+    }
+  };
+
+  const handleUsePromptText = (text: string, promptId?: string, autoSend = false) => {
+    const clean = text.trim();
+    if (!clean) return;
+    bumpPromptUsage(promptId);
+    if (autoSend) {
+      void handleSendMessage(clean);
+      return;
+    }
+    setInputMessage((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${clean}` : clean));
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.style.height = 'auto';
+        el.style.height = `${Math.min(el.scrollHeight, 176)}px`;
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  };
+
+  const openPromptLibrary = (draftContent: string | null = null, draftTitle: string | null = null) => {
+    setPromptDraftContent(draftContent);
+    setPromptDraftTitle(draftTitle);
+    setPromptLibraryOpen(true);
+  };
 
   const handleSaveScheduledTask = async (
     task: Omit<ScheduledTask, 'userId' | 'createdAt' | 'updatedAt'>,
@@ -1530,14 +1791,11 @@ export function ChatWorkspace({
   }, [profileMenuOpen]);
 
   useEffect(() => {
-    if (!exportMenuOpen && !depthMenuOpen && !composerToolsOpen) return;
+    if (!exportMenuOpen && !composerToolsOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
-      }
-      if (depthMenuOpen && depthMenuRef.current && !depthMenuRef.current.contains(target)) {
-        setDepthMenuOpen(false);
       }
       if (composerToolsOpen && composerToolsRef.current && !composerToolsRef.current.contains(target)) {
         setComposerToolsOpen(false);
@@ -1545,7 +1803,7 @@ export function ChatWorkspace({
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen, depthMenuOpen, composerToolsOpen]);
+  }, [exportMenuOpen, composerToolsOpen]);
 
   // Sync depth, restore per-chat draft, and reset active code preview when chat changes
   useEffect(() => {
@@ -1869,7 +2127,13 @@ export function ChatWorkspace({
       shift: false,
       alt: false,
       allowInInput: false,
-      enabled: !modalsOpen && !settingsOpen && !connectorsOpen && !commandPaletteOpen,
+      enabled:
+        !modalsOpen &&
+        !settingsOpen &&
+        !connectorsOpen &&
+        !commandPaletteOpen &&
+        !promptLibraryOpen &&
+        !organizerChatId,
       handler: () => {
         setSlashMenuDismissed(false);
         setInputMessage((prev) => (prev.trim() ? prev : '/'));
@@ -1892,9 +2156,14 @@ export function ChatWorkspace({
             exportMenuOpen ||
             slashMenuOpen ||
             settingsOpen ||
+            promptLibraryOpen ||
+            organizerChatId ||
+            creatingFolderInSidebar ||
+            editingFolderId ||
             editingTitleId ||
             editingUserMsgId ||
             armedDeleteChatId ||
+            armedDeleteFolderId ||
             modelMenuOpen ||
             profileMenuOpen ||
             mobileMenuOpen ||
@@ -1911,6 +2180,17 @@ export function ChatWorkspace({
       handler: () => {
         if (commandPaletteOpen) {
           setCommandPaletteOpen(false);
+        } else if (organizerChatId) {
+          setOrganizerChatId(null);
+        } else if (promptLibraryOpen) {
+          setPromptLibraryOpen(false);
+        } else if (creatingFolderInSidebar) {
+          setCreatingFolderInSidebar(false);
+          setSidebarNewFolderName('');
+        } else if (editingFolderId) {
+          setEditingFolderId(null);
+        } else if (armedDeleteFolderId) {
+          setArmedDeleteFolderId(null);
         } else if (exportMenuOpen) {
           setExportMenuOpen(false);
         } else if (voice.isRecording || voice.isTranscribing) {
@@ -2760,7 +3040,12 @@ export function ChatWorkspace({
       textareaRef.current.style.height = 'auto';
     }
 
-    const targetChat = liveCurrentChat || onCreateChat(effectiveDepth);
+    const targetChat =
+      liveCurrentChat ||
+      onCreateChat(
+        effectiveDepth,
+        activeFolderFilter !== 'all' ? activeFolderFilter : undefined
+      );
 
     let updatedWithUser: ChatMessage[];
     let activeUserMsgId: string;
@@ -4580,14 +4865,35 @@ export function ChatWorkspace({
     }
   };
 
-  // Filtered chats list
+  // Folder lookup, all unique tags, and filtered chats list
+  const folderById = new Map(folders.map((f) => [f.id, f]));
+  const allChatTags = Array.from(
+    new Set(chats.flatMap((c) => (Array.isArray(c.tags) ? c.tags : [])))
+  ).sort((a, b) => a.localeCompare(b));
+  const organizerChat = organizerChatId
+    ? chats.find((c) => c.id === organizerChatId) || null
+    : null;
+  const activeChatFolder = currentChat?.folderId
+    ? folderById.get(currentChat.folderId) || null
+    : null;
+
   const filteredChats = chats
     .filter((c) => {
+      if (activeFolderFilter !== 'all' && (c.folderId || '') !== activeFolderFilter) {
+        return false;
+      }
+      if (activeTagFilter && !(c.tags || []).includes(activeTagFilter)) {
+        return false;
+      }
       if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
+      const tagQ = q.replace(/^#/, '');
       const matchTitle = c.title?.toLowerCase().includes(q);
       const matchContent = c.messages?.some((m) => m.content.toLowerCase().includes(q));
-      return matchTitle || matchContent;
+      const matchTags = (c.tags || []).some((tag) => tag.toLowerCase().includes(tagQ));
+      const folderName = c.folderId ? folderById.get(c.folderId)?.name : '';
+      const matchFolder = !!folderName && folderName.toLowerCase().includes(q);
+      return matchTitle || matchContent || matchTags || matchFolder;
     })
     .sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0));
 
@@ -4612,42 +4918,22 @@ export function ChatWorkspace({
         }`}
       >
         <div className="w-[82vw] max-w-[288px] md:w-[264px] h-full flex flex-col px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] gap-3">
-          {/* Brand Header + Click-to-Open Search & Collapse */}
+          {/* Brand Header + Collapse */}
           <div className="flex items-center justify-between px-1 py-0.5">
             <button
               onClick={onBackToLanding}
-              className="flex items-center gap-2 font-space font-semibold text-[14.5px] tracking-[-0.02em] text-[var(--tx)] hover:opacity-70 transition-opacity cursor-pointer"
+              className="flex items-center gap-2 font-space font-semibold text-[15px] tracking-[-0.02em] text-[var(--tx)] hover:opacity-75 transition-opacity cursor-pointer"
               title={cText.backToLandingTitle}
             >
-              <LongclawLogo className="w-[20px] h-[20px] text-[var(--tx)]" />
+              <LongclawLogo className="w-[21px] h-[21px] text-[var(--tx)]" />
               <span>Longclaw</span>
             </button>
 
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                onClick={() => {
-                  setSidebarSearchOpen((prev) => {
-                    const next = !prev;
-                    if (!next) setSearchQuery('');
-                    else setTimeout(() => searchInputRef.current?.focus(), 40);
-                    return next;
-                  });
-                }}
-                className={`inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer ${
-                  sidebarSearchOpen || searchQuery
-                    ? 'bg-[var(--surf)] text-[var(--tx)]'
-                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                }`}
-                aria-label={cText.searchPlaceholder}
-                title={cText.searchTitle}
-              >
-                <Search className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
                 onClick={onToggleSidebar}
-                className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)]/70 transition-colors cursor-pointer"
                 aria-label={cText.hideSidebar}
                 title={`${cText.hideSidebar} (${modKey}+B)`}
               >
@@ -4655,7 +4941,7 @@ export function ChatWorkspace({
               </button>
               <button
                 onClick={() => onSetMobileMenuOpen(false)}
-                className="md:hidden w-8 h-8 flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                className="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)]/70 transition-colors cursor-pointer"
                 aria-label={cText.closeMenuAria}
               >
                 <X className="w-4 h-4" />
@@ -4663,48 +4949,15 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          {/* Click-to-Open Search Bar */}
-          {(sidebarSearchOpen || searchQuery) && (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder={cText.searchPlaceholder}
-                title={cText.searchTitle}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearchQuery('');
-                    setSidebarSearchOpen(false);
-                  }
-                }}
-                className="w-full bg-[var(--surf)] border border-[var(--bd)] rounded-lg pl-8 pr-7 py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none focus:border-[var(--tx)]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSidebarSearchOpen(false);
-                }}
-                aria-label={lang === 'tr' ? 'Aramayı kapat' : 'Close search'}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {/* Primary Actions + Collapsible Workspace Tools */}
-          <div className="space-y-1 pb-3 border-b border-[var(--bd)] shrink-0">
+          {/* Primary Action + Always-Visible Search + Direct Workspace Tools */}
+          <div className="space-y-2 pb-3 border-b border-[var(--bd)] shrink-0">
             <button
               onClick={() => {
                 onNewChat();
                 onSetMobileMenuOpen(false);
               }}
               title={`${cText.newChatTitle} (${modKey}+K)`}
-              className="btn-3d-primary w-full flex items-center justify-between py-2 px-3 rounded-lg font-medium text-[13px] cursor-pointer whitespace-nowrap"
+              className="btn-3d-primary w-full flex items-center justify-between py-2.5 px-3.5 rounded-xl font-medium text-[13px] cursor-pointer whitespace-nowrap"
             >
               <span className="flex items-center gap-2">
                 <SquarePen className="w-3.5 h-3.5 shrink-0" />
@@ -4715,144 +4968,472 @@ export function ChatWorkspace({
               </span>
             </button>
 
-            {onOpenCodeSpace && (
+            {/* Always-Visible Sidebar Search */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                placeholder={cText.searchPlaceholder}
+                title={cText.searchTitle}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchQuery) {
+                    setSearchQuery('');
+                  }
+                }}
+                className="well-3d w-full rounded-xl pl-8.5 pr-7 py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Direct Workspace Shortcuts */}
+            <div className="space-y-0.5 pt-0.5">
+              {onOpenCodeSpace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCodeSpace();
+                    onSetMobileMenuOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
+                    <span className="truncate">LongClaw Code</span>
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--code-accent)] shrink-0">
+                    {lang === 'tr' ? 'Stüdyo' : 'Studio'}
+                  </span>
+                </button>
+              )}
+
+              {onOpenCommunityArt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCommunityArt();
+                    onSetMobileMenuOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Palette className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                    <span className="truncate">
+                      {lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art'}
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--mut)] shrink-0">
+                    {lang === 'tr' ? 'Galeri' : 'Gallery'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
-                  onOpenCodeSpace();
+                  openConnectors(
+                    workspaceConnected
+                      ? 'gmail'
+                      : githubConnected
+                        ? 'github'
+                        : notionConnected
+                          ? 'notion'
+                          : linearConnected
+                            ? 'linear'
+                            : 'gmail'
+                  );
                   onSetMobileMenuOpen(false);
                 }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
-                  <span className="truncate">LongClaw Code</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                  <span className="truncate">{cText.connectors.title}</span>
                 </span>
-                <span className="text-[11px] font-medium text-[var(--code-accent)] shrink-0">
-                  {lang === 'tr' ? 'Stüdyo' : 'Studio'}
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums ${
+                    anyConnectorConnected
+                      ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                      : 'text-[var(--mut)]'
+                  }`}
+                >
+                  {anyConnectorConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                  {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
                 </span>
               </button>
-            )}
 
-            {/* Collapsible Tools Disclosure (Click-to-Open for Space Saving) */}
-            <div>
               <button
                 type="button"
-                onClick={() => setSidebarToolsOpen((v) => !v)}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                onClick={() => {
+                  openPromptLibrary(null, null);
+                  onSetMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Blocks className="w-3.5 h-3.5 shrink-0" />
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <BookMarked className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
                   <span className="truncate">
-                    {lang === 'tr' ? 'Araçlar' : 'Workspace Tools'}
+                    {lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 shrink-0">
-                  {(anyConnectorConnected || activeScheduledCount > 0 || !hasSeenRelease14) && (
-                    <span className="text-[10.5px] font-semibold tabular-nums text-[var(--editorial-accent)]">
-                      {enabledConnectorCount + activeScheduledCount > 0
-                        ? enabledConnectorCount + activeScheduledCount
-                        : '•'}
-                    </span>
-                  )}
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                      sidebarToolsOpen ? 'rotate-180' : ''
-                    }`}
-                  />
+                <span className="text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
+                  {savedPrompts.length}
                 </span>
               </button>
 
-              <AnimatePresence initial={false}>
-                {sidebarToolsOpen && (
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
-                    transition={{ duration: 0.16 }}
-                    className="overflow-hidden pl-2 pt-1 space-y-0.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openConnectors(
-                          workspaceConnected
-                            ? 'gmail'
-                            : githubConnected
-                              ? 'github'
-                              : notionConnected
-                                ? 'notion'
-                                : linearConnected
-                                  ? 'linear'
-                                  : 'gmail'
-                        );
-                        onSetMobileMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        <span className="truncate">{cText.connectors.title}</span>
-                      </span>
-                      <span className={`inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums ${anyConnectorConnected ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-[var(--mut)]'}`}>
-                        {anyConnectorConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                        {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
-                      </span>
-                    </button>
+              <button
+                type="button"
+                onClick={() => {
+                  openScheduledChats('');
+                  onSetMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                  <span className="truncate">
+                    {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
+                  {runningScheduledIds.length > 0 && (
+                    <Loader2 className="w-3 h-3 text-amber-500 animate-spin shrink-0" />
+                  )}
+                  <span>{activeScheduledCount}</span>
+                </span>
+              </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openScheduledChats('');
-                        onSetMobileMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        <span className="truncate">
-                          {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
-                        {runningScheduledIds.length > 0 && (
-                          <Loader2 className="w-3 h-3 text-amber-500 animate-spin shrink-0" />
-                        )}
-                        <span>{activeScheduledCount}</span>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openReleaseNotes();
-                        onSetMobileMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                        <span className="truncate">
-                          {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
-                        </span>
-                      </span>
-                      {!hasSeenRelease14 && (
-                        <span className="text-[10.5px] font-semibold text-[var(--editorial-accent)] shrink-0">
-                          {lang === 'tr' ? 'Yeni' : 'New'}
-                        </span>
-                      )}
-                    </button>
-                  </motion.div>
+              <button
+                type="button"
+                onClick={() => {
+                  openReleaseNotes();
+                  onSetMobileMenuOpen(false);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                  <span className="truncate">
+                    {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
+                  </span>
+                </span>
+                {!hasSeenRelease14 && (
+                  <span className="text-[10.5px] font-semibold text-[var(--editorial-accent)] shrink-0">
+                    {lang === 'tr' ? 'Yeni' : 'New'}
+                  </span>
                 )}
-              </AnimatePresence>
+              </button>
             </div>
           </div>
 
-          {/* Chats List */}
+          {/* Chats List + Folders & Tags */}
           <div className="scroll-touch-smooth flex-1 overflow-y-auto space-y-3 pr-0.5">
+            {/* Compact Folders Strip */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between px-2 pt-0.5">
+                <span className="text-[11px] font-medium text-[var(--mut)]/90 select-none">
+                  {lang === 'tr' ? 'Klasörler' : 'Folders'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingFolderInSidebar((prev) => !prev);
+                    setSidebarNewFolderName('');
+                  }}
+                  className="w-5 h-5 rounded-md flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                  title={lang === 'tr' ? 'Yeni klasör oluştur' : 'Create new folder'}
+                  aria-label={lang === 'tr' ? 'Yeni klasör oluştur' : 'Create new folder'}
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {creatingFolderInSidebar && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!sidebarNewFolderName.trim()) return;
+                    await handleCreateFolder(sidebarNewFolderName, sidebarNewFolderColor);
+                    setSidebarNewFolderName('');
+                    setCreatingFolderInSidebar(false);
+                  }}
+                  className="p-2 rounded-xl bg-[var(--card)] border border-[var(--bd)] space-y-2"
+                >
+                  <input
+                    type="text"
+                    value={sidebarNewFolderName}
+                    onChange={(e) => setSidebarNewFolderName(e.target.value)}
+                    maxLength={48}
+                    autoFocus
+                    placeholder={lang === 'tr' ? 'Klasör adı...' : 'Folder name...'}
+                    className="w-full h-7 px-2 rounded-lg bg-[var(--bg)] border border-[var(--bd)] text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none focus:border-[var(--tx)]/40"
+                  />
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1">
+                      {FOLDER_COLORS.map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => setSidebarNewFolderColor(col)}
+                          className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                            FOLDER_COLOR_SWATCH[col].dot
+                          } ${
+                            sidebarNewFolderColor === col
+                              ? 'ring-2 ring-offset-1 ring-offset-[var(--card)] ring-[var(--tx)] scale-110'
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                          aria-label={col}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreatingFolderInSidebar(false);
+                          setSidebarNewFolderName('');
+                        }}
+                        className="p-1 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                        aria-label={lang === 'tr' ? 'İptal' : 'Cancel'}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!sidebarNewFolderName.trim()}
+                        className="h-6 px-2 rounded-md bg-[var(--tx)] text-[var(--bg)] text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                      >
+                        {lang === 'tr' ? 'Ekle' : 'Add'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {folders.length > 0 && (
+                <div className="space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveFolderFilter('all')}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                      activeFolderFilter === 'all'
+                        ? 'bg-[var(--card)] text-[var(--tx)] font-semibold border border-[var(--bd)]/75'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]/60 border border-transparent'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Folder className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                      <span className="truncate">
+                        {lang === 'tr' ? 'Tüm sohbetler' : 'All chats'}
+                      </span>
+                    </span>
+                    <span className="text-[11px] tabular-nums opacity-75 shrink-0">
+                      {chats.length}
+                    </span>
+                  </button>
+
+                  {folders.map((folder) => {
+                    const isSelected = activeFolderFilter === folder.id;
+                    const isEditingThis = editingFolderId === folder.id;
+                    const swatch =
+                      FOLDER_COLOR_SWATCH[folder.color] || FOLDER_COLOR_SWATCH.stone;
+                    const count = chats.filter((c) => c.folderId === folder.id).length;
+
+                    return (
+                      <div
+                        key={folder.id}
+                        onClick={() => {
+                          if (!isEditingThis) {
+                            setActiveFolderFilter(isSelected ? 'all' : folder.id);
+                          }
+                        }}
+                        className={`group relative flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-[var(--card)] text-[var(--tx)] font-semibold border border-[var(--bd)]/75'
+                            : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]/60 border border-transparent'
+                        }`}
+                      >
+                        {isEditingThis ? (
+                          <div
+                            className="flex items-center gap-1 w-full"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="text"
+                              value={editFolderName}
+                              onChange={(e) => setEditFolderName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  void handleRenameFolder(folder, editFolderName);
+                                  setEditingFolderId(null);
+                                } else if (e.key === 'Escape') {
+                                  setEditingFolderId(null);
+                                }
+                              }}
+                              autoFocus
+                              maxLength={48}
+                              className="flex-1 bg-[var(--bg)] border border-[var(--bd)] px-2 py-0.5 rounded-md text-xs text-[var(--tx)] outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleRenameFolder(folder, editFolderName);
+                                setEditingFolderId(null);
+                              }}
+                              className="p-1 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingFolderId(null)}
+                              className="p-1 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="inline-flex items-center gap-2 min-w-0 flex-1">
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${swatch.dot}`} />
+                              <span className="truncate">{folder.name}</span>
+                            </span>
+
+                            <span className="text-[11px] tabular-nums opacity-70 shrink-0 group-hover:opacity-0 transition-opacity">
+                              {count}
+                            </span>
+
+                            <div
+                              className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity pl-3 bg-gradient-to-l from-[var(--surf)] via-[var(--surf)] to-transparent rounded-r-xl"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingFolderId(folder.id);
+                                  setEditFolderName(folder.name);
+                                }}
+                                className="p-1 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)] cursor-pointer"
+                                title={lang === 'tr' ? 'Klasörü yeniden adlandır' : 'Rename folder'}
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (armedDeleteFolderId === folder.id) {
+                                    setArmedDeleteFolderId(null);
+                                    void handleDeleteFolder(folder.id);
+                                  } else {
+                                    setArmedDeleteFolderId(folder.id);
+                                    window.setTimeout(() => {
+                                      setArmedDeleteFolderId((curr) =>
+                                        curr === folder.id ? null : curr
+                                      );
+                                    }, 3200);
+                                  }
+                                }}
+                                className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                  armedDeleteFolderId === folder.id
+                                    ? 'bg-rose-600 text-white'
+                                    : 'text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--surf-hover)]'
+                                }`}
+                                title={
+                                  armedDeleteFolderId === folder.id
+                                    ? lang === 'tr'
+                                      ? 'Silmek için tekrar tıkla'
+                                      : 'Click again to delete'
+                                    : lang === 'tr'
+                                      ? 'Klasörü sil'
+                                      : 'Delete folder'
+                                }
+                              >
+                                {armedDeleteFolderId === folder.id ? (
+                                  <Check className="w-3 h-3" />
+                                ) : (
+                                  <Trash2 className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Active Tag Filter Strip (only shown when chats have tags) */}
+            {allChatTags.length > 0 && (
+              <div className="space-y-1 pt-0.5">
+                <div className="flex items-center justify-between px-2">
+                  <span className="text-[11px] font-medium text-[var(--mut)]/90 select-none">
+                    {lang === 'tr' ? 'Etiketler' : 'Tags'}
+                  </span>
+                  {activeTagFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTagFilter(null)}
+                      className="text-[10.5px] text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                    >
+                      {lang === 'tr' ? 'Temizle' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1 px-1">
+                  {allChatTags.slice(0, 12).map((tag) => {
+                    const isSelected = activeTagFilter === tag;
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => setActiveTagFilter(isSelected ? null : tag)}
+                        className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[var(--tx)] text-[var(--bg)]'
+                            : 'bg-[var(--card)]/75 text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] border border-[var(--bd)]/65'
+                        }`}
+                      >
+                        <span className="opacity-65">#</span>
+                        <span>{tag}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {filteredChats.length === 0 ? (
-              <div className="text-center py-8 text-xs text-[var(--mut)]">
-                {searchQuery ? cText.noResults : cText.noChatsYet}
+              <div className="text-center py-8 px-2 space-y-2 text-xs text-[var(--mut)]">
+                <p>
+                  {searchQuery || activeFolderFilter !== 'all' || activeTagFilter
+                    ? cText.noResults
+                    : cText.noChatsYet}
+                </p>
+                {(activeFolderFilter !== 'all' || activeTagFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFolderFilter('all');
+                      setActiveTagFilter(null);
+                    }}
+                    className="text-[11.5px] font-medium text-[var(--tx)] underline underline-offset-2 hover:opacity-75 cursor-pointer"
+                  >
+                    {lang === 'tr' ? 'Filtreleri sıfırla' : 'Reset filters'}
+                  </button>
+                )}
               </div>
             ) : (
               (() => {
@@ -4890,10 +5471,10 @@ export function ChatWorkspace({
                         onSelectChat(c.id);
                         onSetMobileMenuOpen(false);
                       }}
-                      className={`group relative flex items-center gap-2 px-2.5 py-2 md:py-1.5 min-h-[38px] md:min-h-0 rounded-lg text-[13px] cursor-pointer transition-colors ${
+                      className={`group relative flex items-center gap-2 px-2.5 py-2 md:py-1.5 min-h-[38px] md:min-h-0 rounded-xl text-[13px] cursor-pointer transition-colors ${
                         isActive
-                          ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
-                          : 'text-[var(--mut)] hover:bg-[var(--surf)]/60 hover:text-[var(--tx)] font-normal'
+                          ? 'bg-[var(--card)] text-[var(--tx)] font-semibold shadow-[0_1px_2px_rgba(28,27,25,0.05)] border border-[var(--bd)]/75'
+                          : 'text-[var(--mut)] hover:bg-[var(--card)]/65 hover:text-[var(--tx)] font-normal border border-transparent'
                       }`}
                     >
                       {isEditing ? (
@@ -4934,18 +5515,64 @@ export function ChatWorkspace({
                         </div>
                       ) : (
                         <>
-                          {c.pin && (
-                            <Pin className="w-3 h-3 text-[var(--editorial-accent)] shrink-0" />
-                          )}
-                          <span className="flex-1 truncate pr-1">{formatChatTitle(c.title)}</span>
+                          {(() => {
+                            const chatFolder = c.folderId ? folderById.get(c.folderId) : null;
+                            const folderSwatch = chatFolder
+                              ? FOLDER_COLOR_SWATCH[chatFolder.color] || FOLDER_COLOR_SWATCH.stone
+                              : null;
+                            const rowTags = Array.isArray(c.tags) ? c.tags : [];
+                            return (
+                              <div className="flex-1 min-w-0 pr-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {c.pin && (
+                                    <Pin className="w-3 h-3 text-[var(--editorial-accent)] shrink-0" />
+                                  )}
+                                  {activeFolderFilter === 'all' && folderSwatch && (
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${folderSwatch.dot}`}
+                                      title={chatFolder?.name}
+                                    />
+                                  )}
+                                  <span className="truncate">{formatChatTitle(c.title)}</span>
+                                </div>
+                                {rowTags.length > 0 && (
+                                  <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-[var(--mut)] font-normal truncate">
+                                    {rowTags.slice(0, 2).map((tag) => (
+                                      <span key={tag} className="truncate">
+                                        #{tag}
+                                      </span>
+                                    ))}
+                                    {rowTags.length > 2 && <span>+{rowTags.length - 2}</span>}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           <div
-                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-lg ${
+                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-xl ${
                               isActive
-                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
-                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--bg)] md:via-[var(--bg)] md:to-transparent'
+                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--card)] md:via-[var(--card)] md:to-transparent'
+                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
                             }`}
                           >
+                            {onUpdateChatMeta && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOrganizerChatId(c.id);
+                                }}
+                                className={`p-2 md:p-1 rounded-lg hover:bg-[var(--surf-hover)] cursor-pointer ${
+                                  c.folderId || (c.tags && c.tags.length > 0)
+                                    ? 'text-[var(--tx)]'
+                                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                                }`}
+                                title={lang === 'tr' ? 'Klasör ve etiketler' : 'Folder & tags'}
+                              >
+                                <Tag className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                              </button>
+                            )}
+
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -5244,12 +5871,12 @@ export function ChatWorkspace({
 
       {/* Main Chat Canvas */}
       <main className="ambient-chat-canvas flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Minimal Pure Monochrome Top Bar */}
-        <header className="@container relative z-20 h-[calc(48px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 @[520px]:px-5 flex items-center justify-between gap-2 bg-[var(--bg)] border-b border-[var(--bd)] shrink-0">
+        {/* Classic Editorial Top Bar */}
+        <header className="@container relative z-20 h-[calc(52px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 @[520px]:px-5 flex items-center justify-between gap-2 bg-[var(--bg)]/95 backdrop-blur-sm border-b border-[var(--bd)] shrink-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <button
               onClick={() => onSetMobileMenuOpen(true)}
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
               aria-label={cText.openSidebarAria}
               title={`${cText.sidebarLabel} (${modKey}+B)`}
             >
@@ -5260,7 +5887,7 @@ export function ChatWorkspace({
               <>
                 <button
                   onClick={onToggleSidebar}
-                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                   aria-label={cText.showSidebar}
                   title={`${cText.showSidebar} (${modKey}+B)`}
                 >
@@ -5269,7 +5896,7 @@ export function ChatWorkspace({
                 <button
                   type="button"
                   onClick={onNewChat}
-                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                  className="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                   aria-label={cText.newChatTitle}
                   title={`${cText.newChatTitle} (${modKey}+K)`}
                 >
@@ -5279,19 +5906,55 @@ export function ChatWorkspace({
             )}
 
             {currentChat?.messages && currentChat.messages.length > 0 ? (
-              <h2 className="font-soft text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--tx)] truncate min-w-0 flex-1">
-                {formatChatTitle(currentChat?.title)}
-              </h2>
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <h2 className="font-soft text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--tx)] truncate min-w-0">
+                  {formatChatTitle(currentChat?.title)}
+                </h2>
+                {onUpdateChatMeta && (
+                  <button
+                    type="button"
+                    onClick={() => setOrganizerChatId(currentChat.id)}
+                    className="hidden sm:inline-flex items-center gap-1.5 h-6 px-2 rounded-lg border border-[var(--bd)]/80 bg-[var(--card)]/70 hover:bg-[var(--surf)] text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0 max-w-[200px]"
+                    title={lang === 'tr' ? 'Klasör ve etiketleri düzenle' : 'Organize folder & tags'}
+                  >
+                    {activeChatFolder ? (
+                      <>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            (
+                              FOLDER_COLOR_SWATCH[activeChatFolder.color] ||
+                              FOLDER_COLOR_SWATCH.stone
+                            ).dot
+                          }`}
+                        />
+                        <span className="truncate text-[var(--tx)]">{activeChatFolder.name}</span>
+                      </>
+                    ) : (
+                      <Tag className="w-3 h-3 shrink-0" />
+                    )}
+                    {currentChat.tags && currentChat.tags.length > 0 && (
+                      <span className="truncate opacity-80">
+                        #{currentChat.tags[0]}
+                        {currentChat.tags.length > 1 ? ` +${currentChat.tags.length - 1}` : ''}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="flex-1 min-w-0" />
             )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Click-to-Open Depth Selector (Replaces Wide Segmented Box) */}
-            <div ref={depthMenuRef} className="relative shrink-0">
-              {(() => {
-                const depthOptions = [
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Classic Segmented Depth Control */}
+            <div
+              role="radiogroup"
+              aria-label={lang === 'tr' ? 'Düşünme derinliği' : 'Reasoning depth'}
+              className="segmented-track-3d inline-flex items-center p-0.5 rounded-xl shrink-0"
+            >
+              {(
+                [
                   { id: 'fast' as const, label: cText.depthFast, title: cText.depthFastTitle, Icon: FastDepthIcon },
                   { id: 'mid' as const, label: cText.depthMid, title: cText.depthMidTitle, Icon: BalancedDepthIcon },
                   { id: 'deep' as const, label: cText.depthDeep, title: cText.depthDeepTitle, Icon: DeepDepthIcon },
@@ -5305,178 +5968,119 @@ export function ChatWorkspace({
                         },
                       ]
                     : []),
-                ];
-                const currentOpt = depthOptions.find((o) => o.id === depth) || depthOptions[1];
-                const CurrentIcon = currentOpt.Icon;
+                ]
+              ).map(({ id, label, title, Icon }) => {
+                const active = depth === id;
                 return (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        setDepthMenuOpen((prev) => !prev);
-                      }}
-                      className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        depthMenuOpen
-                          ? 'bg-[var(--surf)] text-[var(--tx)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                      }`}
-                      title={currentOpt.title}
-                      aria-expanded={depthMenuOpen}
-                    >
-                      <CurrentIcon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
-                      <span>{currentOpt.label}</span>
-                      <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
-                    </button>
-
-                    <AnimatePresence>
-                      {depthMenuOpen && (
-                        <motion.div
-                          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
-                          transition={{ duration: 0.14 }}
-                          className="surface-3d-elevated absolute right-0 top-full mt-2 w-56 rounded-xl p-1.5 z-40 space-y-0.5"
-                        >
-                          {depthOptions.map(({ id, label, title, Icon }) => {
-                            const active = depth === id;
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                onClick={() => {
-                                  setDepth(id);
-                                  setDepthMenuOpen(false);
-                                }}
-                                title={title}
-                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left ${
-                                  active
-                                    ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
-                                    : 'text-[var(--tx)]/85 hover:bg-[var(--surf)]'
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-2 min-w-0">
-                                  <Icon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
-                                  <span className="truncate">{label}</span>
-                                </span>
-                                {active && (
-                                  <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </>
-                );
-              })()}
-            </div>
-
-            {/* Single Click-to-Open More Menu (Export, Print, Command Palette, Theme) */}
-            <div ref={exportMenuRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setDepthMenuOpen(false);
-                  setExportMenuOpen((prev) => !prev);
-                }}
-                className={`w-8 h-8 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
-                  exportMenuOpen
-                    ? 'bg-[var(--surf)] text-[var(--tx)]'
-                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                }`}
-                title={lang === 'tr' ? 'Daha fazla seçenek' : 'More options'}
-                aria-label={lang === 'tr' ? 'Daha fazla seçenek' : 'More options'}
-                aria-expanded={exportMenuOpen}
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-
-              <AnimatePresence>
-                {exportMenuOpen && (
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
-                    transition={{ duration: 0.14 }}
-                    className="surface-3d-elevated absolute right-0 top-full mt-2 w-56 rounded-xl p-1.5 z-40 divide-y divide-[var(--bd)]"
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setDepth(id)}
+                    title={title}
+                    className={`relative inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-[9px] text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'text-[var(--tx)] font-semibold'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
+                    }`}
                   >
-                    <div className="pb-1 space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          setCommandPaletteOpen(true);
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Command className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                          <span>{lang === 'tr' ? 'Komut Paleti' : 'Command Palette'}</span>
-                        </span>
-                        <span className="text-[10.5px] font-mono text-[var(--mut)] tabular-nums">
-                          {modKey}J
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          onToggleTheme();
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                      >
-                        {theme === 'dark' ? (
-                          <Sun className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        ) : (
-                          <Moon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                        )}
-                        <span>
-                          {theme === 'dark'
-                            ? lang === 'tr'
-                              ? 'Açık tema'
-                              : 'Light theme'
-                            : lang === 'tr'
-                              ? 'Koyu tema'
-                              : 'Dark theme'}
-                        </span>
-                      </button>
-                    </div>
-
-                    {currentChat?.messages && currentChat.messages.length > 0 && (
-                      <div className="pt-1 space-y-0.5">
-                        <button
-                          type="button"
-                          onClick={handleExportCurrentChatMarkdown}
-                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                          <span>{lang === 'tr' ? 'Markdown (.md) indir' : 'Download Markdown (.md)'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyCurrentChatMarkdown()}
-                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                        >
-                          <Copy className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                          <span>{lang === 'tr' ? 'Markdown kopyala' : 'Copy as Markdown'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handlePrintCurrentChat}
-                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                        >
-                          <Printer className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                          <span>{lang === 'tr' ? 'Yazdır / PDF kaydet' : 'Print / Save PDF'}</span>
-                        </button>
-                      </div>
+                    {active && (
+                      <motion.span
+                        layoutId="chat-depth-pill"
+                        transition={LIQUID_MORPH}
+                        className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
+                        aria-hidden="true"
+                      />
                     )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                    <span className={`relative z-10 ${active ? 'inline' : 'hidden @[560px]:inline'}`}>
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+
+            {/* Direct Command Palette Trigger */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              title={`${lang === 'tr' ? 'Komut Paleti' : 'Command Palette'} (${modKey}+J)`}
+              aria-label={lang === 'tr' ? 'Komut Paleti' : 'Command Palette'}
+            >
+              <Command className="w-3.5 h-3.5 shrink-0" />
+              <kbd className="text-[10.5px] font-mono opacity-80 tabular-nums">{modKey}J</kbd>
+            </button>
+
+            {/* Export / Print Menu (shown when chat has messages) */}
+            {currentChat?.messages && currentChat.messages.length > 0 && (
+              <div ref={exportMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  className={`w-8 h-8 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    exportMenuOpen
+                      ? 'bg-[var(--surf)] text-[var(--tx)]'
+                      : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                  }`}
+                  title={lang === 'tr' ? 'Dışa aktar veya yazdır' : 'Export or print'}
+                  aria-label={lang === 'tr' ? 'Dışa aktar veya yazdır' : 'Export or print'}
+                  aria-expanded={exportMenuOpen}
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+
+                <AnimatePresence>
+                  {exportMenuOpen && (
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
+                      transition={{ duration: 0.14 }}
+                      className="surface-3d-elevated absolute right-0 top-full mt-2 w-56 rounded-xl p-1.5 z-40 space-y-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleExportCurrentChatMarkdown}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Markdown (.md) indir' : 'Download Markdown (.md)'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCurrentChatMarkdown()}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Markdown kopyala' : 'Copy as Markdown'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePrintCurrentChat}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span>{lang === 'tr' ? 'Yazdır / PDF kaydet' : 'Print / Save PDF'}</span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
+            {/* Direct Theme Toggle */}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              title={theme === 'dark' ? cText.switchToLight : cText.switchToDark}
+              aria-label={theme === 'dark' ? cText.switchToLight : cText.switchToDark}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
           </div>
         </header>
 
@@ -5575,7 +6179,6 @@ export function ChatWorkspace({
             {(!currentChat?.messages || currentChat.messages.length === 0) &&
               (() => {
                 const ew = cText.emptyWorkspace;
-                const isTr = lang === 'tr';
                 const hour = new Date().getHours();
                 const firstName =
                   effectiveDisplayName && effectiveDisplayName !== t.common.defaultUser
@@ -5588,102 +6191,34 @@ export function ChatWorkspace({
                       ? ew.greetingAfternoon(firstName)
                       : ew.greetingEvening(firstName);
 
-                const starterCards: Array<{
-                  id: string;
-                  eyebrow: string;
-                  title: string;
-                  prompt: string;
-                  connector?: ConnectorId;
+                const tabDefs: Array<{
+                  id: 'everyday' | 'write' | 'code' | 'gmail';
+                  label: string;
                   Icon: React.ComponentType<{ className?: string }>;
-                }> = isTr
-                  ? [
-                      {
-                        id: 'creative',
-                        eyebrow: 'Yaratıcı Yazım',
-                        title: 'Yeni bir ürün lansmanı için akılda kalıcı 5 başlık ve kısa hikaye yaz',
-                        prompt:
-                          'Sade ve modern bir üretkenlik uygulaması lansmanı için 5 güçlü başlık önerisi ve kısa, sıcak bir açılış paragrafı yaz.',
-                        Icon: PenLine,
-                      },
-                      {
-                        id: 'reasoning',
-                        eyebrow: 'Derin Analiz',
-                        title: 'Karmaşık bir kararı net artı-eksi matrisiyle sakince analiz et',
-                        prompt:
-                          'Küçük bir ekibin monolit mimaride kalması ile mikroservislere geçmesi arasındaki takasları ilk ilkelerden analiz edip net bir karar çerçevesi kur.',
-                        Icon: Compass,
-                      },
-                      {
-                        id: 'code',
-                        eyebrow: 'Mühendislik',
-                        title: 'Temiz, tip güvenli bir TypeScript bileşeni veya API tasarla',
-                        prompt:
-                          'Yeniden deneme (exponential backoff) ve zaman aşımı destekli, temiz ve tip güvenli bir TypeScript fetch yardımcısı yaz.',
-                        Icon: Code2,
-                      },
-                      {
-                        id: 'workspace',
-                        eyebrow: 'Bağlayıcılar · 11 Araç',
-                        title: 'E-Tablolar, Slaytlar, Notion veya Linear çalışma alanını bağla',
-                        prompt: '',
-                        connector: 'sheets',
-                        Icon: Blocks,
-                      },
-                    ]
-                  : [
-                      {
-                        id: 'creative',
-                        eyebrow: 'Creative Writing',
-                        title: 'Craft 5 memorable launch headlines and an opening story',
-                        prompt:
-                          'Brainstorm 5 sharp launch headlines and a warm, memorable opening paragraph for a calm modern workspace app.',
-                        Icon: PenLine,
-                      },
-                      {
-                        id: 'reasoning',
-                        eyebrow: 'Deep Analysis',
-                        title: 'Break down a high-stakes trade-off from first principles',
-                        prompt:
-                          'Analyze the trade-offs between keeping a modular monolith versus splitting into microservices for a 6-person engineering team, and give a clear decision framework.',
-                        Icon: Compass,
-                      },
-                      {
-                        id: 'code',
-                        eyebrow: 'Engineering',
-                        title: 'Write a clean, type-safe utility with proper edge handling',
-                        prompt:
-                          'Write a clean, strictly typed TypeScript fetch wrapper with AbortController timeouts, exponential backoff retries, and typed error handling.',
-                        Icon: Code2,
-                      },
-                      {
-                        id: 'workspace',
-                        eyebrow: 'Connectors · 11 Live Tools',
-                        title: 'Connect Sheets, Slides, Contacts, Notion, or Linear to chat',
-                        prompt: '',
-                        connector: 'sheets',
-                        Icon: Blocks,
-                      },
-                    ];
+                }> = [
+                  { id: 'everyday', label: ew.tabs.everyday, Icon: Compass },
+                  { id: 'write', label: ew.tabs.write, Icon: PenLine },
+                  { id: 'code', label: ew.tabs.code, Icon: Code2 },
+                  { id: 'gmail', label: ew.tabs.gmail, Icon: GmailIcon },
+                ];
 
-                const activeDepthLabel =
-                  depth === 'fast'
-                    ? cText.depthFast
-                    : depth === 'deep'
-                      ? cText.depthDeep
-                      : depth === 'vision'
-                        ? cText.depthVision
-                        : cText.depthMid;
+                const activeStarters = ew.starters[emptyStarterTab] || ew.starters.everyday;
+                const recentWithMessages = chats
+                  .filter((c) => Array.isArray(c.messages) && c.messages.length > 0)
+                  .slice(0, 3);
 
                 return (
-                  <div className="flex-1 flex flex-col items-center justify-center py-10 sm:py-16 px-2 space-y-10 animate-up max-w-[42rem] mx-auto w-full">
-                    {/* Airy Monochrome Greeting */}
+                  <div className="flex-1 flex flex-col items-center justify-center py-6 sm:py-12 px-1 space-y-7 animate-up max-w-[44rem] mx-auto w-full">
+                    {/* Warm Editorial Welcome Header */}
                     <div className="flex flex-col items-center text-center space-y-3">
-                      <LongclawLogo
-                        className="w-11 h-11 sm:w-12 sm:h-12 text-[var(--tx)] select-none"
-                        aria-hidden="true"
-                      />
+                      <div className="w-12 h-12 rounded-2xl bg-[var(--card)] border border-[var(--bd)] shadow-[0_4px_14px_-6px_rgba(28,27,25,0.12)] flex items-center justify-center">
+                        <LongclawLogo
+                          className="w-7 h-7 text-[var(--tx)] select-none"
+                          aria-hidden="true"
+                        />
+                      </div>
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <h3 className="font-display text-[2rem] sm:text-[2.6rem] font-normal tracking-[-0.03em] leading-[1.08] text-balance text-[var(--tx)]">
+                        <h3 className="font-display text-[1.95rem] sm:text-[2.5rem] font-normal tracking-[-0.03em] leading-[1.1] text-balance text-[var(--tx)]">
                           {greeting}
                         </h3>
                         <MedalIconsRow
@@ -5693,44 +6228,134 @@ export function ChatWorkspace({
                           size="md"
                         />
                       </div>
-                      <p className="text-[12.5px] text-[var(--mut)]">
-                        {activeModelDisplayName} · {activeDepthLabel}
+                      <p className="text-[13.5px] sm:text-[14px] text-[var(--mut)] max-w-md leading-relaxed">
+                        {ew.subtitle}
                       </p>
                     </div>
 
-                    {/* Flat Hairline 2-Column Prompt List (No Boxed Cards) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 w-full border-t border-[var(--bd)]">
-                      {starterCards.map((card, cardIdx) => {
-                        const CardIcon = card.Icon;
+                    {/* Classic Category Tabs */}
+                    <div
+                      role="tablist"
+                      aria-label={lang === 'tr' ? 'Başlangıç kategorileri' : 'Starter categories'}
+                      className="segmented-track-3d inline-flex flex-wrap items-center justify-center p-1 rounded-xl gap-0.5"
+                    >
+                      {tabDefs.map(({ id, label, Icon }) => {
+                        const active = emptyStarterTab === id;
                         return (
                           <button
-                            key={card.id}
+                            key={id}
                             type="button"
-                            onClick={() => {
-                              if (card.connector) {
-                                openConnectors(card.connector);
-                                return;
-                              }
-                              void handleSendMessage(card.prompt);
-                            }}
-                            className={`group text-left py-4 px-2 sm:px-4 border-b border-[var(--bd)] ${
-                              cardIdx % 2 === 0 ? 'sm:border-r sm:border-[var(--bd)]' : ''
-                            } hover:bg-[var(--surf)] transition-colors cursor-pointer`}
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setEmptyStarterTab(id)}
+                            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'text-[var(--tx)] font-semibold'
+                                : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
+                            }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--mut)]">
-                                <CardIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span>{card.eyebrow}</span>
-                              </span>
-                              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] transition-colors shrink-0" />
-                            </div>
-                            <p className="text-[13.5px] font-medium text-[var(--tx)] mt-1.5 leading-snug">
-                              {card.title}
-                            </p>
+                            {active && (
+                              <motion.span
+                                layoutId="empty-starter-tab"
+                                transition={LIQUID_MORPH}
+                                className="segmented-thumb-3d absolute inset-0 rounded-[9px]"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                            <span className="relative z-10">{label}</span>
                           </button>
                         );
                       })}
                     </div>
+
+                    {/* Optional Gmail Connect Banner inside Gmail Tab */}
+                    {emptyStarterTab === 'gmail' && !workspaceConnected && (
+                      <div className="w-full rounded-2xl bg-[var(--card)] border border-[var(--bd)] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-[var(--surf)] border border-[var(--bd)] flex items-center justify-center shrink-0 mt-0.5">
+                            <GmailIcon className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-[var(--tx)]">
+                              {ew.gmailPromptConnectTitle}
+                            </p>
+                            <p className="text-xs text-[var(--mut)] leading-relaxed mt-0.5">
+                              {ew.gmailPromptConnectDesc}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openConnectors('gmail')}
+                          className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-medium shrink-0 cursor-pointer"
+                        >
+                          {ew.gmailConnectAction}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Tactile 2x2 Starter Prompt Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+                      {activeStarters.map((card, cardIdx) => (
+                        <button
+                          key={`${emptyStarterTab}-${cardIdx}`}
+                          type="button"
+                          onClick={() => {
+                            if (emptyStarterTab === 'gmail' && !workspaceConnected) {
+                              openConnectors('gmail');
+                              return;
+                            }
+                            if (card.prompt.endsWith(':')) {
+                              setInputMessage(`${card.prompt} `);
+                              requestAnimationFrame(() => textareaRef.current?.focus());
+                            } else {
+                              void handleSendMessage(card.prompt);
+                            }
+                          }}
+                          className="group text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/28 hover:bg-[var(--surf)]/55 transition-all cursor-pointer shadow-[0_1px_2px_rgba(28,27,25,0.03)]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-[13.5px] font-semibold text-[var(--tx)] leading-snug">
+                              {card.title}
+                            </p>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] group-hover:translate-x-[1px] group-hover:-translate-y-[1px] transition-all shrink-0 mt-0.5" />
+                          </div>
+                          <p className="text-xs text-[var(--mut)] mt-1.5 leading-relaxed">
+                            {card.subtitle}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Pick Up Where You Left Off (Recent Chats) */}
+                    {recentWithMessages.length > 0 && (
+                      <div className="w-full pt-1 space-y-2">
+                        <p className="text-[11.5px] font-medium text-[var(--mut)] px-1">
+                          {ew.recentChatsTitle}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {recentWithMessages.map((rc) => (
+                            <button
+                              key={rc.id}
+                              type="button"
+                              onClick={() => onSelectChat(rc.id)}
+                              className="group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--card)]/75 hover:bg-[var(--card)] border border-[var(--bd)]/80 hover:border-[var(--tx)]/25 transition-colors text-left cursor-pointer min-w-0"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-[var(--tx)] truncate">
+                                  {formatChatTitle(rc.title)}
+                                </p>
+                                <p className="text-[11px] text-[var(--mut)] tabular-nums mt-0.5">
+                                  {ew.messagesCount(rc.messages.length)}
+                                </p>
+                              </div>
+                              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] shrink-0" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -5862,6 +6487,19 @@ export function ChatWorkspace({
                             >
                               <Pencil className="w-3 h-3" />
                               <span>{lang === 'tr' ? 'Düzenle' : 'Edit'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openPromptLibrary(msg.content, null)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              title={
+                                lang === 'tr'
+                                  ? 'İstem Kütüphanesine kaydet'
+                                  : 'Save to Prompt Library'
+                              }
+                            >
+                              <BookmarkPlus className="w-3 h-3" />
+                              <span>{lang === 'tr' ? 'Kaydet' : 'Save'}</span>
                             </button>
                           </div>
                         )}
@@ -6939,25 +7577,162 @@ export function ChatWorkspace({
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
 
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-1 min-w-0 flex-1">
-                  {/* Single Click-to-Open Tools & Attachments Popover */}
-                  <div ref={composerToolsRef} className="relative shrink-0">
+              <div className="flex items-center justify-between gap-2 pt-1.5">
+                <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
+                  {/* Direct Attach File Button */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    title={cText.attachFileTitle}
+                    aria-label={cText.attachFileTitle}
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </button>
+
+                  {/* Direct Desktop Tool Buttons */}
+                  <div className="hidden sm:flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openPromptLibrary(null, null)}
+                      className="relative w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                      title={lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
+                      aria-label={lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
+                    >
+                      <BookMarked className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openConnectors('gmail')}
+                      className={`relative w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                        anyConnectorConnected
+                          ? 'text-[var(--tx)] bg-[var(--surf)]/75 hover:bg-[var(--surf)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                      }`}
+                      title={cText.connectors.title}
+                      aria-label={cText.connectors.title}
+                    >
+                      <ConnectorsIcon className="w-4 h-4" />
+                      {anyConnectorConnected && enabledConnectorCount > 0 && (
+                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!platformConfig.imageGenEnabled && !isAdminUser) {
+                          showWorkspaceToast(
+                            lang === 'tr'
+                              ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
+                              : 'Image generation is currently disabled in platform settings.'
+                          );
+                          return;
+                        }
+                        setImageMode((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setBotMode(false);
+                            setDeepResearchMode(false);
+                          }
+                          return next;
+                        });
+                        textareaRef.current?.focus();
+                      }}
+                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                        imageMode
+                          ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                      }`}
+                      title={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
+                      aria-label={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
+                      aria-pressed={imageMode}
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBotMode((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setImageMode(false);
+                            setDeepResearchMode(false);
+                          }
+                          return next;
+                        });
+                        textareaRef.current?.focus();
+                      }}
+                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                        botMode
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                      }`}
+                      title="Longclaw Bots"
+                      aria-label="Longclaw Bots"
+                      aria-pressed={botMode}
+                    >
+                      <Bot className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeepResearchMode((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setImageMode(false);
+                            setBotMode(false);
+                          }
+                          return next;
+                        });
+                        textareaRef.current?.focus();
+                      }}
+                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                        deepResearchMode
+                          ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                      }`}
+                      title="Deep Research"
+                      aria-label="Deep Research"
+                      aria-pressed={deepResearchMode}
+                    >
+                      <Telescope className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openScheduledChats(inputMessage.trim())}
+                      className="relative w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                      title={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
+                      aria-label={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
+                    >
+                      <CalendarClock className="w-4 h-4" />
+                      {activeScheduledCount > 0 && (
+                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--editorial-accent)]" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Mobile-Only Compact Tools Popover */}
+                  <div ref={composerToolsRef} className="relative sm:hidden shrink-0">
                     <button
                       type="button"
                       onClick={() => {
                         setModelMenuOpen(false);
                         setComposerToolsOpen((prev) => !prev);
                       }}
-                      className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                         imageMode || botMode || deepResearchMode
                           ? 'bg-[var(--editorial-accent)] text-white'
                           : composerToolsOpen
                             ? 'bg-[var(--surf)] text-[var(--tx)]'
                             : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
-                      title={lang === 'tr' ? 'Dosya ekle ve araçlar' : 'Attach & tools'}
-                      aria-label={lang === 'tr' ? 'Dosya ekle ve araçlar' : 'Attach & tools'}
+                      title={lang === 'tr' ? 'Araçlar' : 'Tools'}
+                      aria-label={lang === 'tr' ? 'Araçlar' : 'Tools'}
                       aria-expanded={composerToolsOpen}
                     >
                       <Plus
@@ -6981,12 +7756,19 @@ export function ChatWorkspace({
                               type="button"
                               onClick={() => {
                                 setComposerToolsOpen(false);
-                                fileInputRef.current?.click();
+                                openPromptLibrary(null, null);
                               }}
-                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
                             >
-                              <Paperclip className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                              <span>{cText.attachFileTitle}</span>
+                              <span className="inline-flex items-center gap-2.5">
+                                <BookMarked className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                                <span>{lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}</span>
+                              </span>
+                              {savedPrompts.length > 0 && (
+                                <span className="text-[11px] text-[var(--mut)] tabular-nums">
+                                  {savedPrompts.length}
+                                </span>
+                              )}
                             </button>
 
                             <button
@@ -7118,8 +7900,13 @@ export function ChatWorkspace({
                     </AnimatePresence>
                   </div>
 
+                  <span
+                    aria-hidden="true"
+                    className="hidden sm:block w-px h-4 bg-[var(--bd)] mx-0.5 shrink-0"
+                  />
+
                   {/* Model Selector inside Typing Bar */}
-                  <div ref={modelMenuRef} className="min-w-0 max-w-full ml-0.5 sm:ml-1">
+                  <div ref={modelMenuRef} className="min-w-0 max-w-full">
                     <button
                       type="button"
                       onClick={() => setModelMenuOpen((prev) => !prev)}
@@ -7764,6 +8551,35 @@ export function ChatWorkspace({
         onCommitExchange={handleCommitVoiceExchange}
       />
 
+      <PromptLibraryModal
+        isOpen={promptLibraryOpen}
+        lang={lang}
+        prompts={savedPrompts}
+        initialDraftContent={promptDraftContent}
+        initialDraftTitle={promptDraftTitle}
+        onClose={() => {
+          setPromptLibraryOpen(false);
+          setPromptDraftContent(null);
+          setPromptDraftTitle(null);
+        }}
+        onSavePrompt={handleSavePrompt}
+        onDeletePrompt={handleDeletePrompt}
+        onUsePrompt={handleUsePromptText}
+      />
+
+      {onUpdateChatMeta && (
+        <ChatOrganizerModal
+          chat={organizerChat}
+          chatTitle={organizerChat ? formatChatTitle(organizerChat.title) : ''}
+          folders={folders}
+          existingTags={allChatTags}
+          lang={lang}
+          onClose={() => setOrganizerChatId(null)}
+          onUpdateChatMeta={onUpdateChatMeta}
+          onCreateFolder={handleCreateFolder}
+        />
+      )}
+
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
@@ -7771,6 +8587,8 @@ export function ChatWorkspace({
         theme={theme}
         modKey={modKey}
         chats={chats}
+        folders={folders}
+        savedPrompts={savedPrompts}
         currentChatId={currentChat?.id || null}
         hasActiveMessages={Boolean(currentChat?.messages && currentChat.messages.length > 0)}
         selectedModel={selectedModel}
@@ -7789,6 +8607,13 @@ export function ChatWorkspace({
           onSetMobileMenuOpen(false);
         }}
         onOpenCodeSpace={onOpenCodeSpace}
+        onOpenPromptLibrary={() => openPromptLibrary(null, null)}
+        onUseSavedPrompt={(prompt) => handleUsePromptText(prompt.content, prompt.id, false)}
+        onOpenNewFolder={() => {
+          onOpenSidebar();
+          setCreatingFolderInSidebar(true);
+          setSidebarNewFolderName('');
+        }}
         onSelectModel={(modelId) => {
           const nextId = isGuest ? clampModelForGuest(modelId) : modelId;
           setSelectedModel(nextId);
