@@ -17,9 +17,13 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
           'icon.svg',
           'icon-192.png',
           'icon-512.png',
+          'pwa-maskable-192x192.png',
           'pwa-maskable-512x512.png',
           'apple-touch-icon.png',
         ],
@@ -28,9 +32,9 @@ export default defineConfig(() => {
           name: 'Longclaw',
           short_name: 'Longclaw',
           description:
-            'A calm AI workspace with Clawing 1.3, UltraCode 1.1, automatic live web search, interactive inline tools, live code preview, voice companion, and Google Workspace commands.',
+            'A calm AI workspace with Shina, Clana, UltraCode 1.1, automatic live web search, interactive inline tools, live code preview, voice companion, and Google Workspace commands.',
           theme_color: '#000000',
-          background_color: '#FFFFFF',
+          background_color: '#000000',
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
           orientation: 'portrait-primary',
@@ -52,6 +56,12 @@ export default defineConfig(() => {
               purpose: 'any',
             },
             {
+              src: '/pwa-maskable-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
               src: '/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
@@ -62,7 +72,7 @@ export default defineConfig(() => {
             {
               name: 'New Chat',
               short_name: 'New Chat',
-              description: 'Start a fresh Longclaw 1.3 conversation',
+              description: 'Start a fresh Longclaw conversation',
               url: '/app?action=new',
               icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
             },
@@ -74,9 +84,9 @@ export default defineConfig(() => {
               icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
-              name: 'UltraCode 1.1',
-              short_name: 'UltraCode',
-              description: 'Open LongClaw UltraCode 1.1 for coding',
+              name: 'LongClaw Code',
+              short_name: 'Code',
+              description: 'Open LongClaw Code studio',
               url: '/app?action=ultracode',
               icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
             },

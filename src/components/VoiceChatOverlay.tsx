@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { VoiceCompanionEyes } from './VoiceCompanionEyes';
 import { LongclawLogo } from './Icons';
+import { ScreenEdgeGlow } from './HighCraftMotion';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { apiUrl, isStaticHostErrorResponse } from '../lib/api';
 import { ModelMemoryItem } from '../lib/firebase';
@@ -1075,6 +1076,14 @@ export function VoiceChatOverlay({
           aria-label={vc.title}
           className="fixed inset-0 z-[75] h-[100dvh] w-full flex flex-col bg-[var(--bg)] text-[var(--tx)] overflow-hidden select-none"
         >
+          {/* Audio-reactive edge glow around the viewport perimeter while the AI is speaking */}
+          <ScreenEdgeGlow
+            mode={phase === 'speaking' ? 'voice' : 'idle'}
+            intensity={phase === 'speaking' ? outputLevel : 0}
+            contained
+            zIndexClass="z-40"
+          />
+
           {/* Top Navigation Bar */}
           <header className="w-full pt-[env(safe-area-inset-top)] px-4 sm:px-6 border-b border-[var(--bd)]/70 shrink-0">
             <div className="max-w-5xl mx-auto min-h-16 py-2.5 flex flex-wrap items-center justify-between gap-3">

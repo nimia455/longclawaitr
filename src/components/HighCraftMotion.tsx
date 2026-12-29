@@ -34,27 +34,31 @@ const EDGE_GLOW_PALETTES: Record<Exclude<EdgeGlowMode, 'idle'>, EdgeGlowPalette>
     shadowDark: 'rgba(52, 211, 153, 0.56)',
   },
   voice: {
-    c1: '#6366F1',
-    c2: '#A855F7',
-    c3: '#38BDF8',
-    shadowLight: 'rgba(99, 102, 241, 0.38)',
-    shadowDark: 'rgba(168, 85, 247, 0.58)',
+    c1: '#3B82F6',
+    c2: '#93C5FD',
+    c3: '#6366F1',
+    shadowLight: 'rgba(59, 130, 246, 0.34)',
+    shadowDark: 'rgba(147, 197, 253, 0.52)',
   },
 };
 
 /**
  * 1. Screen Edge Glow — Siri / Apple-Intelligence-style animated luminous perimeter
  * framing the viewport when Longclaw is thinking, streaming, searching, running
- * Agent Mode, or listening in Voice Mode.
+ * Agent Mode, or speaking in Voice Mode.
  */
 export const ScreenEdgeGlow: React.FC<{
   mode: EdgeGlowMode;
   contained?: boolean;
   zIndexClass?: string;
-}> = ({ mode, contained = false, zIndexClass = 'z-[95]' }) => {
+  intensity?: number;
+}> = ({ mode, contained = false, zIndexClass = 'z-[95]', intensity }) => {
   const prefersReducedMotion = useReducedMotion();
   const active = mode !== 'idle';
   const palette = mode !== 'idle' ? EDGE_GLOW_PALETTES[mode] : EDGE_GLOW_PALETTES.chat;
+  const isReactive = typeof intensity === 'number' && !prefersReducedMotion;
+  const clampedIntensity =
+    typeof intensity === 'number' ? Math.max(0, Math.min(1, intensity)) : 0;
 
   const cssVars = {
     '--eg-c1': palette.c1,
@@ -62,6 +66,7 @@ export const ScreenEdgeGlow: React.FC<{
     '--eg-c3': palette.c3,
     '--eg-shadow-light': palette.shadowLight,
     '--eg-shadow-dark': palette.shadowDark,
+    '--eg-intensity': clampedIntensity.toFixed(3),
   } as React.CSSProperties;
 
   return (
@@ -70,10 +75,11 @@ export const ScreenEdgeGlow: React.FC<{
         <motion.div
           key="screen-edge-glow"
           aria-hidden="true"
+          data-reactive={isReactive ? 'true' : undefined}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: prefersReducedMotion ? 0.16 : 0.42, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: prefersReducedMotion ? 0.16 : 0.38, ease: [0.16, 1, 0.3, 1] }}
           style={cssVars}
           className={`${contained ? 'absolute' : 'fixed'} inset-0 ${zIndexClass} pointer-events-none overflow-hidden select-none lc-edge-glow-root`}
         >
@@ -83,6 +89,9 @@ export const ScreenEdgeGlow: React.FC<{
               prefersReducedMotion ? 'lc-edge-glow-static' : ''
             }`}
           />
+
+          {/* Layer 1b: Audio-reactive speech amplitude bloom */}
+          {isReactive && <div className="absolute inset-0 lc-edge-glow-bloom" />}
 
           {/* Layer 2: Flowing animated luminous border ribbon (masked perimeter) */}
           <div

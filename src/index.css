@@ -894,6 +894,45 @@ select {
   animation: none !important;
 }
 
+/* Audio-reactive speaking glow (smooth GPU-composited opacity modulation) */
+.lc-edge-glow-root[data-reactive="true"] .lc-edge-glow-aura {
+  animation: none;
+  opacity: calc(0.58 + var(--eg-intensity, 0) * 0.42);
+  transition: opacity 110ms linear;
+}
+
+.lc-edge-glow-root[data-reactive="true"] .lc-edge-glow-ribbon {
+  animation-duration: 3.4s;
+  opacity: calc(0.64 + var(--eg-intensity, 0) * 0.36);
+  transition: opacity 90ms linear;
+}
+
+[data-theme="dark"] .lc-edge-glow-root[data-reactive="true"] .lc-edge-glow-ribbon {
+  opacity: calc(0.78 + var(--eg-intensity, 0) * 0.22);
+}
+
+.lc-edge-glow-root[data-reactive="true"] .lc-edge-glow-rim {
+  animation-duration: 3.4s;
+  opacity: calc(0.74 + var(--eg-intensity, 0) * 0.26);
+  transition: opacity 90ms linear;
+}
+
+/* Extra soft perimeter luminance swell driven purely by live speech amplitude */
+.lc-edge-glow-bloom {
+  box-shadow:
+    inset 0 0 56px 14px var(--eg-shadow-light),
+    inset 0 0 116px 26px color-mix(in srgb, var(--eg-c2) 26%, transparent);
+  opacity: calc(0.18 + var(--eg-intensity, 0) * 0.82);
+  transition: opacity 85ms linear;
+  will-change: opacity;
+}
+
+[data-theme="dark"] .lc-edge-glow-bloom {
+  box-shadow:
+    inset 0 0 68px 16px var(--eg-shadow-dark),
+    inset 0 0 140px 30px color-mix(in srgb, var(--eg-c1) 42%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
