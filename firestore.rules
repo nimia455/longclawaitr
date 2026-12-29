@@ -180,14 +180,32 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation for ChatFolder
+    function isValidProjectDocItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'name', 'content', 'updatedAt'])
+        && item.keys().hasOnly(['id', 'name', 'content', 'updatedAt'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64 && item.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+        && item.content is string && item.content.size() >= 1 && item.content.size() <= 8000
+        && (item.updatedAt is int || item.updatedAt is float) && item.updatedAt >= 0;
+    }
+
+    function isValidProjectDocsList(docs) {
+      return docs is list
+        && docs.size() <= 8
+        && (docs.size() == 0 || isValidProjectDocItem(docs[0]));
+    }
+
+    // Validation for ChatFolder (Project Workspace)
     function isValidChatFolder(data) {
       return data.keys().hasAll(['id', 'userId', 'name', 'color', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'userId', 'name', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'color', 'instructions', 'docs', 'createdAt', 'updatedAt'])
         && data.id is string && isValidId(data.id)
         && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
         && (data.color in ['stone', 'clay', 'amber', 'emerald', 'sky', 'indigo', 'rose'])
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 2000))
+        && (!('docs' in data) || isValidProjectDocsList(data.docs))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -204,6 +222,35 @@ service cloud.firestore {
         && (!('tags' in data) || isValidTagList(data.tags, 6))
         && data.favorite is bool
         && (data.usageCount is int || data.usageCount is float) && data.usageCount >= 0 && data.usageCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for UserMemory (/users/{userId}/memories/{memoryId})
+    function isValidUserMemory(data) {
+      return data.keys().hasAll(['id', 'userId', 'text', 'category', 'pinned', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'text', 'category', 'pinned', 'enabled', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && (data.category in ['profile', 'preference', 'work', 'style', 'goal'])
+        && data.pinned is bool
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation for CustomPersona (/users/{userId}/personas/{personaId})
+    function isValidCustomPersona(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'instructions', 'tone', 'icon', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'tagline', 'instructions', 'tone', 'icon', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 120))
+        && data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 2000
+        && (data.tone in ['balanced', 'concise', 'warm', 'analytical', 'creative', 'direct'])
+        && (data.icon in ['sparkles', 'code', 'pen', 'compass', 'graduation', 'briefcase', 'flame', 'brain'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -342,50 +389,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation for CommunityArt (/communityArt/{artId})
-    function isValidCommunityArt(data) {
-      return data.keys().hasAll([
-          'id',
-          'title',
-          'artistName',
-          'category',
-          'imageUrl',
-          'aspectRatio',
-          'featured',
-          'createdAt',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id',
-          'title',
-          'artistName',
-          'artistHandle',
-          'artistLink',
-          'category',
-          'caption',
-          'imageUrl',
-          'aspectRatio',
-          'featured',
-          'addedBy',
-          'createdAt',
-          'updatedAt'
-        ])
-        && data.id is string && isValidId(data.id)
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
-        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 80
-        && (!('artistHandle' in data) || (data.artistHandle is string && data.artistHandle.size() <= 80))
-        && (!('artistLink' in data) || (data.artistLink is string && data.artistLink.size() <= 300 && (data.artistLink == '' || data.artistLink.matches('^https://.*'))))
-        && (data.category in ['fanart', 'illustration', 'concept', 'pixel', '3d', 'poster', 'other'])
-        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 600))
-        && data.imageUrl is string && data.imageUrl.size() >= 10 && data.imageUrl.size() <= 600000
-        && data.imageUrl.matches('^(https://|data:image/(jpeg|jpg|png|webp|gif);base64,).*')
-        && (data.aspectRatio in ['portrait', 'landscape', 'square', 'wide'])
-        && data.featured is bool
-        && (!('addedBy' in data) || (data.addedBy is string && (data.addedBy == '' || isValidId(data.addedBy))))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
     // User profile documents
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -467,7 +470,7 @@ service cloud.firestore {
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'instructions', 'docs', 'updatedAt'])
           && isUserNotRestricted(userId);
         allow delete: if isValidId(userId) && isValidId(folderId) && (isOwner(userId) || isAdmin());
       }
@@ -498,6 +501,62 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'tags', 'favorite', 'usageCount', 'updatedAt'])
           && isUserNotRestricted(userId);
         allow delete: if isValidId(userId) && isValidId(promptId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Private personal memory subcollection
+      match /memories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && !isEndOfEraActive()
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && isValidUserMemory(incoming())
+          && incoming().id == memoryId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
+        allow update: if isOwner(userId)
+          && !isEndOfEraActive()
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && isValidUserMemory(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'category', 'pinned', 'enabled', 'updatedAt'])
+          && isUserNotRestricted(userId);
+        allow delete: if isValidId(userId) && isValidId(memoryId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Private custom personas subcollection
+      match /personas/{personaId} {
+        allow get: if isValidId(userId) && isValidId(personaId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && !isEndOfEraActive()
+          && isValidId(userId)
+          && isValidId(personaId)
+          && isValidCustomPersona(incoming())
+          && incoming().id == personaId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUserNotRestricted(userId);
+        allow update: if isOwner(userId)
+          && !isEndOfEraActive()
+          && isValidId(userId)
+          && isValidId(personaId)
+          && isValidCustomPersona(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'instructions', 'tone', 'icon', 'updatedAt'])
+          && isUserNotRestricted(userId);
+        allow delete: if isValidId(userId) && isValidId(personaId) && (isOwner(userId) || isAdmin());
       }
 
       // Custom slash commands subcollection
@@ -598,37 +657,6 @@ service cloud.firestore {
         && incoming().uid == adminId
         && incoming().updatedAt == request.time;
       allow delete: if isPrimaryAdmin() && isValidId(adminId);
-    }
-
-    // Public Community Art gallery (non-PII fan art showcase; public read, verified admin write)
-    match /communityArt/{artId} {
-      allow get: if isValidId(artId);
-      allow list: if true;
-      allow create: if isAdmin()
-        && isValidId(artId)
-        && isValidCommunityArt(incoming())
-        && incoming().id == artId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidId(artId)
-        && isValidCommunityArt(incoming())
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title',
-          'artistName',
-          'artistHandle',
-          'artistLink',
-          'category',
-          'caption',
-          'imageUrl',
-          'aspectRatio',
-          'featured',
-          'updatedAt'
-        ]);
-      allow delete: if isAdmin() && isValidId(artId);
     }
 
     // Connectivity test endpoint

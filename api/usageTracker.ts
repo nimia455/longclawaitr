@@ -116,10 +116,10 @@ interface InternalModelStats {
 const MODEL_REGISTRY: ModelQuotaConfig[] = [
   {
     id: 'gemini-4-hydrogen',
-    displayName: 'Longclaw Clawing 1.3',
+    displayName: 'Longclaw Hydrogen (Clana & UltraCode)',
     provider: 'Longclaw',
-    role: 'Clawing 1.3 Ultra, Pro, Low & UltraCode 1 / 1.1',
-    roleTr: 'Clawing 1.3 Ultra, Pro, Low ve UltraCode 1 / 1.1',
+    role: 'Deep reasoning, Clana, UltraCode 1.1 & Clawing 1.3 Ultra',
+    roleTr: 'Derin düşünme, Clana, UltraCode 1.1 ve Clawing 1.3 Ultra',
     category: 'text',
     unit: 'tokens',
     rpmLimit: 15,
@@ -127,11 +127,23 @@ const MODEL_REGISTRY: ModelQuotaConfig[] = [
     dailyTokenLimit: 1_000_000,
   },
   {
-    id: 'gemini-3.1-flash-lite',
-    displayName: 'Longclaw Clawing 1.3 Low',
+    id: 'gemini-helium',
+    displayName: 'Longclaw Helium (Shina)',
     provider: 'Longclaw',
-    role: 'Instant replies, Auto fast-path & Bot',
-    roleTr: 'Anlık yanıtlar, Otomatik hızlı yol ve Bot',
+    role: 'Fast creative chat, URL context & light multimodal',
+    roleTr: 'Hızlı yaratıcı sohbet, URL okuma ve hafif çoklu ortam',
+    category: 'text',
+    unit: 'tokens',
+    rpmLimit: 20,
+    dailyRequestLimit: 1500,
+    dailyTokenLimit: 1_500_000,
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    displayName: 'Longclaw Instant Lite',
+    provider: 'Longclaw',
+    role: 'Instant replies, semantic routing, memory & Bot',
+    roleTr: 'Anlık yanıtlar, akıllı yönlendirme, hafıza ve Bot',
     category: 'text',
     unit: 'tokens',
     rpmLimit: 30,
@@ -211,8 +223,11 @@ function normalizeTrackedModelId(rawModelId: string): string {
   if (m.includes('transcribe')) {
     return 'gemini-3.5-transcribe';
   }
-  if (m.includes('flash-lite')) {
-    return 'gemini-3.1-flash-lite';
+  if (m.includes('helium')) {
+    return 'gemini-helium';
+  }
+  if (m.includes('flash-lite') || m.includes('decision') || m.includes('embedding')) {
+    return 'gemini-3.5-flash-lite';
   }
   if (m.includes('hydrogen') || m.includes('gemini-4')) {
     return 'gemini-4-hydrogen';

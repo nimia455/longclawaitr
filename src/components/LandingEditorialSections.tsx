@@ -9,12 +9,9 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines } from 'lucide-react';
 import { LongclawLogo, ModelLogo } from './Icons';
 import type { ChatModelId } from '../lib/models';
 import type { Language } from '../lib/i18n';
-import heroAlpineLight from '../assets/images/hero_peak_massive_light_1795892666318.jpg';
-import heroAlpineDark from '../assets/images/hero_peak_massive_dark_1795892667014.jpg';
 import {
   EDITORIAL_EASE,
   EDITORIAL_VIEWPORT,
-  LIQUID_MORPH,
   LIQUID_SPRING,
 } from '../lib/motion';
 
@@ -111,10 +108,10 @@ export function VoiceEyesMiniShowcase({
     >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-[var(--editorial-accent)]">
+          <p className="text-xs font-medium text-[var(--mut)]">
             {isTr ? 'Sesli sohbet · Komut duyarlı gözler' : 'Voice chat · Command-driven eyes'}
           </p>
-          <h3 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-[var(--tx)] text-balance">
+          <h3 className="font-display text-lg sm:text-xl font-normal tracking-[-0.015em] text-[var(--tx)] text-balance">
             {isTr ? 'Söylediklerine göre şekil alan sesli eşlikçi' : 'A voice companion that reacts to every command'}
           </h3>
         </div>
@@ -122,14 +119,14 @@ export function VoiceEyesMiniShowcase({
           type="button"
           onClick={onTryVoice}
           aria-label={isTr ? 'Sesli sohbeti dene' : 'Try voice chat'}
-          className="w-8.5 h-8.5 rounded-lg hover:bg-[var(--ac)] hover:text-[var(--on)] text-[var(--tx)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          className="w-9 h-9 rounded-full border border-[var(--bd)] hover:bg-[var(--tx)] hover:text-[var(--bg)] hover:border-[var(--tx)] text-[var(--tx)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
         >
           <AudioLines className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Sculptural Mini Eye Stage (flat monochrome surface) */}
-      <div className="py-6 flex flex-col items-center justify-center gap-5 border-y border-[var(--bd)]/75">
+      {/* Sculptural Mini Eye Stage */}
+      <div className="rounded-[24px] bg-[var(--surf)] py-7 px-4 flex flex-col items-center justify-center gap-5">
         <button
           type="button"
           onClick={triggerPlayfulSmile}
@@ -163,18 +160,18 @@ export function VoiceEyesMiniShowcase({
                   initial={false}
                   animate={{ y: isSmiling ? '52%' : '106%' }}
                   transition={LIQUID_SPRING}
-                  className="pointer-events-none absolute -left-2 -right-2 bottom-0 h-[82%] rounded-t-[100%] bg-[var(--bg)]"
+                  className="pointer-events-none absolute -left-2 -right-2 bottom-0 h-[82%] rounded-t-[100%] bg-[var(--surf)]"
                 />
               </motion.div>
             ))}
           </motion.div>
         </button>
 
-        {/* Flat Underlined Shape Selector */}
+        {/* Soft Pill Shape Selector */}
         <div
           role="tablist"
           aria-label={isTr ? 'Göz şekli seç' : 'Choose eye shape'}
-          className="inline-flex items-center gap-4"
+          className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--bg)] border border-[var(--bd)]/80"
         >
           {options.map((opt) => {
             const active = shape === opt.id;
@@ -185,19 +182,13 @@ export function VoiceEyesMiniShowcase({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setShape(opt.id)}
-                className={`relative pb-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  active ? 'text-[var(--tx)] font-semibold' : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                className={`relative px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--tx)] text-[var(--bg)]'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
                 }`}
               >
                 <span>{opt.label}</span>
-                {active && (
-                  <motion.span
-                    layoutId="landing-mini-eye-shape"
-                    transition={LIQUID_MORPH}
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--editorial-accent)]"
-                    aria-hidden="true"
-                  />
-                )}
               </button>
             );
           })}
@@ -287,8 +278,8 @@ export function ModelFamilyLedger({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-      {/* Left: Hairline-divided Interactive Ledger */}
-      <div className="lg:col-span-5 flex flex-col divide-y divide-[var(--bd)] border-y border-[var(--bd)]">
+      {/* Left: Clean Unboxed Interactive Model Selector */}
+      <div className="lg:col-span-5 flex flex-col gap-1">
         {models.map((m, idx) => {
           const isSelected = idx === selectedIdx;
           return (
@@ -297,31 +288,16 @@ export function ModelFamilyLedger({
               type="button"
               onClick={() => setSelectedIdx(idx)}
               aria-pressed={isSelected}
-              className={`relative py-4 px-3 text-left flex items-center justify-between gap-4 transition-colors cursor-pointer group ${
+              className={`relative py-3.5 px-4 rounded-2xl text-left flex items-center justify-between gap-4 transition-all cursor-pointer group ${
                 isSelected
-                  ? 'text-[var(--tx)] bg-[var(--surf)]/80'
-                  : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/40'
+                  ? 'bg-[var(--bg)] text-[var(--tx)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] border border-[var(--bd)]/90'
+                  : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--bg)]/55 border border-transparent'
               }`}
             >
-              {isSelected && (
-                <motion.span
-                  layoutId="landing-model-ledger-active"
-                  transition={LIQUID_MORPH}
-                  className="absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--editorial-accent)]"
-                  aria-hidden="true"
-                />
-              )}
               <div className="relative z-10 flex items-center gap-3.5 min-w-0">
-                <span
-                  className={`text-xs font-semibold tabular-nums w-5 shrink-0 transition-colors ${
-                    isSelected ? 'text-[var(--editorial-accent)]' : 'text-[var(--mut)]'
-                  }`}
-                >
-                  0{idx + 1}
-                </span>
-                <ModelLogo modelId={m.id} className="w-4 h-4 shrink-0" />
+                <ModelLogo modelId={m.id} className="w-4.5 h-4.5 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-sm sm:text-[15px] font-semibold tracking-tight text-[var(--tx)] truncate">
+                  <p className="text-sm sm:text-[15px] font-medium tracking-[-0.01em] text-[var(--tx)] truncate">
                     {m.name}
                   </p>
                   <p className="text-xs text-[var(--mut)] truncate">{m.tagline}</p>
@@ -330,7 +306,7 @@ export function ModelFamilyLedger({
               <ArrowRight
                 className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-all duration-200 ${
                   isSelected
-                    ? 'opacity-100 translate-x-0 text-[var(--editorial-accent)]'
+                    ? 'opacity-100 translate-x-0 text-[var(--tx)]'
                     : 'opacity-0 -translate-x-1 group-hover:opacity-60 group-hover:translate-x-0'
                 }`}
               />
@@ -339,8 +315,8 @@ export function ModelFamilyLedger({
         })}
       </div>
 
-      {/* Right: Flat Open Model Specification Dossier */}
-      <div className="lg:col-span-7 relative lg:pl-10 lg:border-l border-[var(--bd)] flex flex-col justify-between gap-8">
+      {/* Right: Calm Model Specification Canvas */}
+      <div className="lg:col-span-7 relative rounded-[24px] bg-[var(--bg)] border border-[var(--bd)]/80 p-6 sm:p-9 flex flex-col justify-between gap-8">
         <AnimatePresence mode="wait">
           {active && (
             <motion.div
@@ -353,7 +329,7 @@ export function ModelFamilyLedger({
             >
               <div className="flex items-center justify-between gap-4">
                 <ModelLogo modelId={active.id} className="w-8 h-8" />
-                <span className="text-xs font-semibold tabular-nums text-[var(--mut)]">
+                <span className="text-xs font-medium tabular-nums text-[var(--mut)]">
                   0{selectedIdx + 1} / 0{models.length}
                 </span>
               </div>
@@ -361,7 +337,7 @@ export function ModelFamilyLedger({
               <div className="space-y-2">
                 <p className="text-xs font-medium text-[var(--mut)]">
                   <span>{active.tagline}</span>
-                  <span className="mx-2 text-[var(--bd)]" aria-hidden="true">
+                  <span className="mx-2 opacity-50" aria-hidden="true">
                     ·
                   </span>
                   <span>
@@ -374,7 +350,7 @@ export function ModelFamilyLedger({
                         : 'Adaptive effort routing'}
                   </span>
                 </p>
-                <h3 className="font-display text-2xl sm:text-[2rem] font-medium tracking-[-0.025em] text-[var(--tx)] text-balance">
+                <h3 className="font-display text-2xl sm:text-[2.1rem] font-normal tracking-[-0.02em] text-[var(--tx)] text-balance">
                   {active.name}
                 </h3>
               </div>
@@ -383,7 +359,7 @@ export function ModelFamilyLedger({
                 {active.description}
               </p>
 
-              {/* Calm Qualitative Profile Bars */}
+              {/* Delicate Qualitative Profile Bars */}
               <div className="pt-2 space-y-3.5 max-w-lg">
                 {profileAxes.map((axis) => (
                   <div key={axis.label} className="space-y-1.5">
@@ -393,12 +369,12 @@ export function ModelFamilyLedger({
                         {axis.value}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--surf)] overflow-hidden">
+                    <div className="h-1 w-full rounded-full bg-[var(--surf)] overflow-hidden">
                       <motion.div
                         initial={false}
                         animate={{ width: `${axis.value}%` }}
                         transition={LIQUID_SPRING}
-                        className="h-full rounded-full bg-[var(--editorial-accent)]"
+                        className="h-full rounded-full bg-[var(--tx)]"
                       />
                     </div>
                   </div>
@@ -412,7 +388,7 @@ export function ModelFamilyLedger({
           <button
             type="button"
             onClick={onStartWorkspace}
-            className="group inline-flex items-center gap-2 text-sm font-semibold text-[var(--tx)] hover:opacity-80 transition-opacity cursor-pointer whitespace-nowrap"
+            className="group inline-flex items-center gap-2 text-sm font-medium text-[var(--tx)] hover:opacity-75 transition-opacity cursor-pointer whitespace-nowrap"
           >
             <span>{isTr ? 'Çalışma alanında dene' : 'Try in workspace'}</span>
             <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
@@ -473,12 +449,12 @@ export function InteractiveDayChapters({
   const stepNext = () => setActiveIdx((prev) => (prev + 1) % items.length);
 
   return (
-    <div className="space-y-8">
-      {/* Hairline-Divided Time-of-Day Chapter Scrubber */}
+    <div className="space-y-6">
+      {/* Soft Time-of-Day Pill Rail */}
       <div
         role="tablist"
         aria-label={isTr ? 'Günlük akış adımları' : 'Daily workflow moments'}
-        className="grid grid-cols-2 lg:grid-cols-4 border-y border-[var(--bd)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--bd)]"
+        className="flex flex-wrap items-center gap-2.5"
       >
         {items.map((item, idx) => {
           const isActive = idx === activeIdx;
@@ -489,35 +465,25 @@ export function InteractiveDayChapters({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveIdx(idx)}
-              className={`relative py-4 px-4 first:pl-0 text-left transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full text-left transition-all cursor-pointer ${
                 isActive
-                  ? 'text-[var(--tx)]'
-                  : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                  ? 'bg-[var(--tx)] text-[var(--bg)]'
+                  : 'bg-[var(--bg)] text-[var(--mut)] border border-[var(--bd)]/90 hover:text-[var(--tx)] hover:border-[var(--tx)]/30'
               }`}
             >
-              <div className="space-y-1">
-                <span className={`block text-xs tabular-nums font-semibold ${isActive ? 'text-[var(--editorial-accent)]' : 'text-[var(--mut)]'}`}>
-                  {item.time}
-                </span>
-                <p className="text-sm font-semibold tracking-tight text-[var(--tx)] leading-snug line-clamp-1">
-                  {item.title}
-                </p>
-              </div>
-              {isActive && (
-                <motion.span
-                  layoutId="landing-day-chapter-active"
-                  transition={LIQUID_MORPH}
-                  className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--editorial-accent)]"
-                  aria-hidden="true"
-                />
-              )}
+              <span className={`text-xs tabular-nums font-medium ${isActive ? 'opacity-75' : 'opacity-70'}`}>
+                {item.time}
+              </span>
+              <span className="text-[13.5px] font-medium tracking-[-0.01em] line-clamp-1">
+                {item.title}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Flat Open Editorial Dialogue Stage */}
-      <div className="pt-2">
+      {/* Serene Rounded Editorial Dialogue Stage */}
+      <div className="rounded-[24px] bg-[var(--bg)] border border-[var(--bd)]/80 p-6 sm:p-9">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeIdx}
@@ -529,20 +495,20 @@ export function InteractiveDayChapters({
           >
             <div className="lg:col-span-4 space-y-2">
               <div className="flex items-center gap-2 text-xs text-[var(--mut)] tabular-nums font-medium">
-                <span className="text-[var(--editorial-accent)] font-semibold">{current.time}</span>
+                <span className="text-[var(--tx)]">{current.time}</span>
                 <span aria-hidden="true">·</span>
                 <span>
                   0{activeIdx + 1} / 0{items.length}
                 </span>
               </div>
-              <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.02em] text-[var(--tx)] text-balance">
+              <h3 className="font-display text-2xl sm:text-[1.7rem] font-normal tracking-[-0.02em] text-[var(--tx)] text-balance leading-snug">
                 {current.title}
               </h3>
             </div>
 
             <div className="lg:col-span-8 space-y-5">
               <div className="pb-4 border-b border-[var(--bd)]/75">
-                <p className="text-[15px] sm:text-base font-medium text-[var(--tx)] leading-relaxed">
+                <p className="text-[15.5px] sm:text-[16.5px] font-medium text-[var(--tx)] leading-relaxed">
                   {renderSlashHighlight(current.prompt)}
                 </p>
               </div>
@@ -558,13 +524,13 @@ export function InteractiveDayChapters({
         </AnimatePresence>
 
         {/* Quiet Step Controls */}
-        <div className="mt-8 pt-5 border-t border-[var(--bd)] flex items-center justify-between gap-4">
+        <div className="mt-8 pt-5 border-t border-[var(--bd)]/75 flex items-center justify-between gap-4">
           <div className="flex items-center gap-1.5" aria-hidden="true">
             {items.map((_, i) => (
               <span
                 key={i}
                 className={`h-1 rounded-full transition-all duration-300 ${
-                  i === activeIdx ? 'w-7 bg-[var(--editorial-accent)]' : 'w-2 bg-[var(--bd)]'
+                  i === activeIdx ? 'w-7 bg-[var(--tx)]' : 'w-2 bg-[var(--bd)]'
                 }`}
               />
             ))}
@@ -575,7 +541,7 @@ export function InteractiveDayChapters({
               type="button"
               onClick={stepPrev}
               aria-label={isTr ? 'Önceki adım' : 'Previous moment'}
-              className="w-8.5 h-8.5 rounded-lg border border-[var(--bd)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full border border-[var(--bd)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -583,7 +549,7 @@ export function InteractiveDayChapters({
               type="button"
               onClick={stepNext}
               aria-label={isTr ? 'Sonraki adım' : 'Next moment'}
-              className="w-8.5 h-8.5 rounded-lg border border-[var(--bd)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full border border-[var(--bd)] hover:bg-[var(--surf)] text-[var(--tx)] flex items-center justify-center transition-colors cursor-pointer"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
@@ -596,23 +562,21 @@ export function InteractiveDayChapters({
 
 /**
  * Editorial Closing Band
- * Calm, authoritative closing statement with crisp 1px architectural framing (zero decorative SVG gimmicks).
+ * Sculptural, softly rounded inverted pure black & white closing statement.
  */
 export function HorizonClosingBand({
   title,
   subtitle,
   ctaLabel,
-  theme,
   onStart,
 }: {
   title: string;
   subtitle: string;
   ctaLabel: string;
-  theme: 'light' | 'dark';
+  theme?: 'light' | 'dark';
   onStart: () => void;
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const isDark = theme === 'dark';
 
   return (
     <motion.div
@@ -620,38 +584,21 @@ export function HorizonClosingBand({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={EDITORIAL_VIEWPORT}
       transition={{ duration: 0.48, ease: EDITORIAL_EASE }}
-      className="relative mt-18 border-y border-[var(--bd)] px-6 sm:px-12 py-16 sm:py-20 overflow-hidden"
+      className="relative mt-22 sm:mt-26 rounded-[28px] bg-[var(--tx)] text-[var(--bg)] px-6 sm:px-16 py-16 sm:py-24 overflow-hidden"
     >
-      <div className="pointer-events-none absolute inset-0 select-none" aria-hidden="true">
-        <img
-          src={isDark ? heroAlpineDark : heroAlpineLight}
-          alt=""
-          className={`w-full h-full object-cover object-center transition-opacity duration-500 ${
-            isDark ? 'opacity-30' : 'opacity-20'
-          }`}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background: isDark
-              ? 'radial-gradient(65% 65% at 50% 50%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.62) 100%)'
-              : 'radial-gradient(65% 65% at 50% 50%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.68) 100%)',
-          }}
-        />
-      </div>
       <div className="relative z-10 max-w-2xl mx-auto text-center">
-        <LongclawLogo className="w-7 h-7 text-[var(--tx)] mx-auto mb-5" />
-        <h3 className="font-display text-2xl sm:text-4xl font-normal tracking-[-0.028em] text-[var(--tx)] text-balance">
+        <LongclawLogo className="w-8 h-8 text-[var(--bg)] mx-auto mb-6" />
+        <h3 className="font-display text-3xl sm:text-[3rem] font-normal tracking-[-0.02em] text-[var(--bg)] leading-[1.09] text-balance">
           {title}
         </h3>
-        <p className="mt-3.5 text-[15px] sm:text-base text-[var(--mut)] leading-relaxed max-w-lg mx-auto">
+        <p className="mt-4 text-[15px] sm:text-base opacity-76 leading-relaxed max-w-lg mx-auto">
           {subtitle}
         </p>
-        <div className="mt-8 flex justify-center">
+        <div className="mt-9 flex justify-center">
           <button
             type="button"
             onClick={onStart}
-            className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl font-medium text-sm cursor-pointer whitespace-nowrap"
+            className="group inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full bg-[var(--bg)] text-[var(--tx)] font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
           >
             <span>{ctaLabel}</span>
             <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />

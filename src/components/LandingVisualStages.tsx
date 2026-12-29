@@ -8,7 +8,12 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { Play } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  Network,
+  Play,
+} from 'lucide-react';
 import type { Language } from '../lib/i18n';
 import heroAlpineLight from '../assets/images/hero_peak_massive_light_1795892666318.jpg';
 import heroAlpineDark from '../assets/images/hero_peak_massive_dark_1795892667014.jpg';
@@ -24,8 +29,8 @@ import {
 
 /**
  * HeroContourAtmosphere
- * Full-bleed monumental monochrome alpine mountain backdrop for the hero ("Daha hızlı düşün")
- * with smooth light/dark crossfade, subtle scroll parallax, and centered legibility scrims.
+ * Full-bleed pure monochrome alpine backdrop with razor-sharp pure white (#FFFFFF)
+ * and pure black (#000000) legibility scrims + architectural subtle grid lines.
  */
 export function HeroContourAtmosphere({
   theme,
@@ -42,7 +47,7 @@ export function HeroContourAtmosphere({
     offset: ['start start', 'end start'],
   });
 
-  const rawBackY = useTransform(scrollYProgress, [0, 1], disableParallax ? [0, 0] : [0, 48]);
+  const rawBackY = useTransform(scrollYProgress, [0, 1], disableParallax ? [0, 0] : [0, 44]);
   const backY = useSpring(rawBackY, LIQUID_SCROLL_SPRING);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -53,19 +58,19 @@ export function HeroContourAtmosphere({
       className="pointer-events-none absolute inset-0 overflow-hidden select-none bg-[var(--bg)]"
       aria-hidden="true"
     >
-      {/* Monumental Full-Frame Monochrome Mountain Layer (Light & Dark Crossfade) */}
+      {/* Monumental Pure Grayscale Mountain Layer */}
       {!imgFailed && (
         <motion.div
           style={{ y: backY }}
-          className="absolute -inset-y-12 inset-x-0 will-change-transform"
+          className="absolute -inset-y-12 inset-x-0 will-change-transform grayscale contrast-[1.08]"
         >
           <img
             src={heroAlpineLight}
             alt=""
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.08] transition-opacity duration-700 ${
-              isDark ? 'opacity-0' : 'opacity-95'
+            className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.04] transition-opacity duration-700 ${
+              isDark ? 'opacity-0' : 'opacity-[0.68]'
             }`}
           />
           <img
@@ -73,37 +78,745 @@ export function HeroContourAtmosphere({
             alt=""
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.08] transition-opacity duration-700 ${
-              isDark ? 'opacity-95' : 'opacity-0'
+            className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.04] transition-opacity duration-700 ${
+              isDark ? 'opacity-[0.48]' : 'opacity-0'
             }`}
           />
         </motion.div>
       )}
 
-      {/* Measured Centered Headline Legibility Scrim (Light: Pure White Veil; Mountains Bold Around Edges) */}
+      {/* Pure White Scrim (Light Mode) — Soft localized halo behind headline, vivid peaks around flanks */}
       <div
         className={`absolute inset-0 transition-opacity duration-700 ${
           isDark ? 'opacity-0' : 'opacity-100'
         }`}
         style={{
           background:
-            'radial-gradient(56% 42% at 50% 24%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.62) 52%, rgba(255, 255, 255, 0.22) 100%), linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.28) 46%, rgba(255, 255, 255, 0.36) 80%, rgba(255, 255, 255, 0.96) 100%)',
+            'radial-gradient(48% 36% at 50% 24%, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.45) 55%, rgba(255, 255, 255, 0) 100%), linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 32%, rgba(255, 255, 255, 0.1) 62%, rgba(255, 255, 255, 0.92) 92%, rgba(255, 255, 255, 1) 100%)',
         }}
       />
 
-      {/* Measured Centered Headline Legibility Scrim (Dark: Deep Pure Black Veil; Summit Dramatic Behind) */}
+      {/* Pure Black Scrim (Dark Mode) */}
       <div
         className={`absolute inset-0 transition-opacity duration-700 ${
           isDark ? 'opacity-100' : 'opacity-0'
         }`}
         style={{
           background:
-            'radial-gradient(56% 42% at 50% 24%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.44) 54%, rgba(0, 0, 0, 0.26) 100%), linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.26) 46%, rgba(0, 0, 0, 0.38) 80%, rgba(0, 0, 0, 0.96) 100%)',
+            'radial-gradient(54% 42% at 50% 24%, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.48) 56%, rgba(0, 0, 0, 0.18) 100%), linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0.34) 44%, rgba(0, 0, 0, 0.84) 86%, rgba(0, 0, 0, 1) 100%)',
         }}
       />
 
-      {/* Seamless Bottom Fade into Pure White / Pure Black Page Canvas */}
-      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/65 to-transparent" />
+      {/* Seamless Bottom Fade into Pure #FFFFFF / #000000 Canvas */}
+      <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/80 to-transparent" />
+    </div>
+  );
+}
+
+type StudioTabId = 'agent' | 'approve' | 'visuals' | 'craft';
+
+/**
+ * MonochromeCapabilitiesShowcase
+ * Human-crafted, calm editorial showcase in pure black & white.
+ * Asymmetric 5/7 split: quiet interactive index on the left, single tactile canvas on the right.
+ */
+export function MonochromeCapabilitiesShowcase({
+  lang,
+  onTryLongclaw,
+}: {
+  lang: Language;
+  onTryLongclaw: () => void;
+}) {
+  const prefersReducedMotion = useReducedMotion();
+  const [activeTab, setActiveTab] = useState<StudioTabId>('agent');
+  const isTr = lang === 'tr';
+
+  // Tab 1: Quiet Agent interactive morning briefing items
+  const [checkedAlerts, setCheckedAlerts] = useState<Record<string, boolean>>({});
+  const toggleAlert = (id: string) =>
+    setCheckedAlerts((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  // Tab 2: One-Tap Approve tactile slip (editable + reversible)
+  const [eventTitle, setEventTitle] = useState(
+    isTr ? 'Tasarım değerlendirmesi' : 'Design walkthrough'
+  );
+  const [eventSlot, setEventSlot] = useState<'10:00' | '14:00' | '16:30'>('14:00');
+  const [eventSaved, setEventSaved] = useState(false);
+
+  // Tab 3: Live Chart + Expandable Mind Map
+  const [visualMode, setVisualMode] = useState<'chart' | 'mindmap'>('chart');
+  const [focusedBarIdx, setFocusedBarIdx] = useState<number>(4);
+  const [expandedBranches, setExpandedBranches] = useState<Record<string, boolean>>({
+    b1: true,
+    b2: true,
+  });
+
+  // Tab 4: Live Code & Tactile Controls
+  const [previewRadius, setPreviewRadius] = useState<'soft' | 'pill'>('soft');
+  const [previewDensity, setPreviewDensity] = useState<'calm' | 'compact'>('calm');
+
+  const chapters: Array<{
+    id: StudioTabId;
+    title: string;
+    lead: string;
+    meta: string;
+  }> = isTr
+    ? [
+        {
+          id: 'agent',
+          title: 'Sakin, proaktif ajan',
+          lead: 'Sabah sen açmadan Gmail, Takvim, Görevler ve GitHub’a göz atar; gerçekten dikkatini gerektiren bir şey olduğunda sana kısaca haber verir.',
+          meta: 'Gmail · Takvim · Görevler · GitHub',
+        },
+        {
+          id: 'approve',
+          title: 'Tek dokunuşla onay',
+          lead: 'Sekmeler arasında kopyala-yapıştır yapmak yerine toplantı, görev veya GitHub issue taslağını hazırlar ve tek bir onayını bekler.',
+          meta: 'Onaylamadan hiçbir değişiklik yapmaz',
+        },
+        {
+          id: 'visuals',
+          title: 'Canlı grafik ve zihin haritaları',
+          lead: 'Dağınık notları veya ham sayıları doğrudan sohbetin içinde dokunabileceğin grafiklere ve açılır zihin haritalarına dönüştürür.',
+          meta: 'SVG grafik · Sıralanabilir tablo · Harita',
+        },
+        {
+          id: 'craft',
+          title: 'Anında önizleme ve mobil his',
+          lead: 'Küçük bir arayüzü sohbetin yanında canlı çalıştırır; telefonda ise tek elle rahat kullanılan yumuşak alt panellerle devam eder.',
+          meta: 'UltraCode 1.1 · Yerel mobil paneller',
+        },
+      ]
+    : [
+        {
+          id: 'agent',
+          title: 'A quiet agent that watches for you',
+          lead: 'Glances through Gmail, Calendar, Tasks, and GitHub before you open them—and only taps your shoulder when something actually matters.',
+          meta: 'Gmail · Calendar · Tasks · GitHub',
+        },
+        {
+          id: 'approve',
+          title: 'Drafted once, approved in one tap',
+          lead: 'Instead of copying details across three tabs, Longclaw writes the invite, task, or GitHub issue and waits quietly for your nod.',
+          meta: 'Nothing changes until you tap approve',
+        },
+        {
+          id: 'visuals',
+          title: 'Charts and mind maps you can touch',
+          lead: 'Turn rough numbers or scattered notes into clean visuals you can inspect, fold open, and export right inside the thread.',
+          meta: 'Interactive charts · Tables · Mind maps',
+        },
+        {
+          id: 'craft',
+          title: 'Live preview beside your words',
+          lead: 'Sketch a small tool with UltraCode and tweak it in place—then pick up seamlessly on mobile with thumb-first sheets.',
+          meta: 'UltraCode 1.1 · Mobile bottom sheets',
+        },
+      ];
+
+  const morningItems = isTr
+    ? [
+        {
+          id: 'mail',
+          source: 'Gmail',
+          time: '08:42',
+          note: 'Selin, lansman metninin son halini onayladı — yanıt beklenmiyor.',
+        },
+        {
+          id: 'cal',
+          source: 'Takvim',
+          time: '14:00',
+          note: 'Ürün toplantısı ile müşteri görüşmesi 15 dk çakışıyor.',
+        },
+        {
+          id: 'gh',
+          source: 'GitHub',
+          time: '09:10',
+          note: 'PR #418’de mobil klavye testi takıldı — log özeti hazır.',
+        },
+      ]
+    : [
+        {
+          id: 'mail',
+          source: 'Gmail',
+          time: '08:42',
+          note: 'Maya signed off on the launch notes — no reply needed.',
+        },
+        {
+          id: 'cal',
+          source: 'Calendar',
+          time: '14:00',
+          note: 'Design walkthrough overlaps 15 min with the partner call.',
+        },
+        {
+          id: 'gh',
+          source: 'GitHub',
+          time: '09:10',
+          note: 'PR #418 failed one mobile viewport test — short trace ready.',
+        },
+      ];
+
+  const chartDays = isTr
+    ? [
+        { day: 'Pzt', hours: 3.4, note: 'Araştırma & plan' },
+        { day: 'Sal', hours: 5.1, note: 'Tasarım taslakları' },
+        { day: 'Çar', hours: 4.2, note: 'Kod incelemesi' },
+        { day: 'Per', hours: 6.4, note: 'Derin odak günü' },
+        { day: 'Cum', hours: 5.8, note: 'Yayın hazırlığı' },
+        { day: 'Cmt', hours: 2.6, note: 'Hafif temizlik' },
+      ]
+    : [
+        { day: 'Mon', hours: 3.4, note: 'Planning & notes' },
+        { day: 'Tue', hours: 5.1, note: 'Interface drafts' },
+        { day: 'Wed', hours: 4.2, note: 'Code review' },
+        { day: 'Thu', hours: 6.4, note: 'Deep focus day' },
+        { day: 'Fri', hours: 5.8, note: 'Release polish' },
+        { day: 'Sat', hours: 2.6, note: 'Light tidy-up' },
+      ];
+
+  const activeBar = chartDays[focusedBarIdx] || chartDays[0];
+
+  const mindBranches = isTr
+    ? [
+        {
+          id: 'b1',
+          label: 'Sabah akışı',
+          leaves: ['Öncelikli e-postalar', 'Takvim çakışmaları', 'Bugünün görevleri'],
+        },
+        {
+          id: 'b2',
+          label: 'Üretim alanı',
+          leaves: ['Canlı kod önizleme', 'Sohbet içi grafikler', 'Sessiz hafıza'],
+        },
+      ]
+    : [
+        {
+          id: 'b1',
+          label: 'Morning rhythm',
+          leaves: ['Priority inbox digest', 'Calendar conflicts', 'Tasks due today'],
+        },
+        {
+          id: 'b2',
+          label: 'Making & writing',
+          leaves: ['Live code preview', 'In-chat visuals', 'Quiet memory + Undo'],
+        },
+      ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+      {/* Left Column: Soft Unboxed Editorial Index */}
+      <div
+        role="tablist"
+        aria-label={isTr ? 'Günlük araçlar' : 'Everyday tools'}
+        className="lg:col-span-5 divide-y divide-[var(--bd)] border-t border-b border-[var(--bd)]"
+      >
+        {chapters.map((chapter, idx) => {
+          const isActive = activeTab === chapter.id;
+          return (
+            <div key={chapter.id} className="py-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(chapter.id)}
+                className="w-full py-4 text-left flex items-baseline gap-4 group cursor-pointer focus-visible:outline-none"
+              >
+                <span
+                  className={`text-xs tabular-nums transition-colors shrink-0 ${
+                    isActive ? 'text-[var(--tx)] font-medium' : 'text-[var(--mut)]/70'
+                  }`}
+                >
+                  0{idx + 1}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <h3
+                    className={`font-display text-lg sm:text-[1.25rem] tracking-[-0.015em] transition-colors leading-snug ${
+                      isActive
+                        ? 'text-[var(--tx)] font-medium'
+                        : 'text-[var(--mut)] group-hover:text-[var(--tx)] font-normal'
+                    }`}
+                  >
+                    {chapter.title}
+                  </h3>
+
+                  <AnimatePresence initial={false}>
+                    {isActive && (
+                      <motion.div
+                        initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
+                        transition={{ duration: 0.28, ease: EDITORIAL_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <p className="mt-2.5 text-[14.5px] text-[var(--mut)] leading-[1.7] pr-2">
+                          {chapter.lead}
+                        </p>
+                        <p className="mt-3 text-xs text-[var(--mut)]/80">
+                          {chapter.meta}
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </button>
+            </div>
+          );
+        })}
+
+        <div className="pt-5 pb-2">
+          <button
+            type="button"
+            onClick={onTryLongclaw}
+            className="inline-flex items-center gap-2 text-sm font-medium text-[var(--tx)] hover:opacity-70 transition-opacity cursor-pointer"
+          >
+            <span>{isTr ? 'Çalışma alanında kendin dene' : 'Try it yourself in workspace'}</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Right Column: Single Spacious Soft Surface (Zero Nested Boxes) */}
+      <div className="lg:col-span-7">
+        <div className="rounded-[24px] bg-[var(--surf)] p-6 sm:p-9 min-h-[380px] flex flex-col justify-between transition-colors">
+          <AnimatePresence mode="wait">
+            {activeTab === 'agent' && (
+              <motion.div
+                key="tactile-agent"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+                className="space-y-6"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs text-[var(--mut)]">
+                    {isTr ? 'Sabah özeti · 09:15' : 'Morning note · 09:15'}
+                  </p>
+                  <p className="font-display text-xl sm:text-2xl font-normal text-[var(--tx)] leading-snug">
+                    {isTr
+                      ? 'Günaydın. Saat 10’dan önce göz atman gereken üç kısa not var.'
+                      : 'Good morning. Three quiet things worth a look before 10:00.'}
+                  </p>
+                </div>
+
+                <div className="divide-y divide-[var(--bd)] border-y border-[var(--bd)]">
+                  {morningItems.map((item) => {
+                    const done = Boolean(checkedAlerts[item.id]);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleAlert(item.id)}
+                        className="w-full py-4 text-left flex items-start gap-3.5 group cursor-pointer"
+                      >
+                        <span
+                          className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                            done
+                              ? 'bg-[var(--tx)] border-[var(--tx)] text-[var(--bg)]'
+                              : 'border-[var(--tx)]/35 group-hover:border-[var(--tx)]'
+                          }`}
+                        >
+                          {done && <Check className="w-3 h-3" />}
+                        </span>
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 text-xs text-[var(--mut)]">
+                            <span className="font-medium text-[var(--tx)]/80">{item.source}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{item.time}</span>
+                          </div>
+                          <p
+                            className={`text-[14.5px] leading-relaxed transition-all ${
+                              done
+                                ? 'line-through text-[var(--mut)]/65'
+                                : 'text-[var(--tx)]'
+                            }`}
+                          >
+                            {item.note}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-xs text-[var(--mut)]">
+                  {isTr
+                    ? 'Bir satıra dokunarak tamamlandı olarak işaretleyebilirsin.'
+                    : 'Tap any note above to check it off.'}
+                </p>
+              </motion.div>
+            )}
+
+            {activeTab === 'approve' && (
+              <motion.div
+                key="tactile-approve"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+                className="space-y-6"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs text-[var(--mut)]">
+                    {isTr ? 'Hazır taslak · Google Takvim' : 'Ready to confirm · Google Calendar'}
+                  </p>
+                  <p className="font-display text-xl sm:text-2xl font-normal text-[var(--tx)] leading-snug">
+                    {isTr
+                      ? 'Detayları istersen düzenle, sonra tek dokunuşla takvimine ekle.'
+                      : 'Tweak the title or time if you like, then add it in one tap.'}
+                  </p>
+                </div>
+
+                <div className="space-y-4 py-4 border-y border-[var(--bd)]">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs text-[var(--mut)]">
+                      {isTr ? 'Etkinlik adı' : 'Event title'}
+                    </span>
+                    <input
+                      type="text"
+                      value={eventTitle}
+                      onChange={(e) => {
+                        setEventTitle(e.target.value);
+                        if (eventSaved) setEventSaved(false);
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg)] border border-[var(--bd)] focus:border-[var(--tx)] focus:outline-none text-sm text-[var(--tx)] transition-colors"
+                    />
+                  </label>
+
+                  <div className="space-y-1.5">
+                    <span className="text-xs text-[var(--mut)]">
+                      {isTr ? 'Yarın için uygun saatler' : 'Open slots tomorrow'}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['10:00', '14:00', '16:30'] as const).map((slot) => {
+                        const selected = eventSlot === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => {
+                              setEventSlot(slot);
+                              if (eventSaved) setEventSaved(false);
+                            }}
+                            className={`px-4 py-1.5 rounded-full text-xs font-medium tabular-nums transition-all cursor-pointer ${
+                              selected
+                                ? 'bg-[var(--tx)] text-[var(--bg)]'
+                                : 'bg-[var(--bg)] text-[var(--mut)] hover:text-[var(--tx)] border border-[var(--bd)]'
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <AnimatePresence mode="wait">
+                    {eventSaved ? (
+                      <motion.div
+                        key="saved-state"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        className="flex flex-wrap items-center gap-3 text-sm text-[var(--tx)]"
+                      >
+                        <span className="inline-flex items-center gap-2 font-medium">
+                          <Check className="w-4 h-4" />
+                          <span>
+                            {isTr
+                              ? `Yarın ${eventSlot} için takvime eklendi`
+                              : `Added for tomorrow at ${eventSlot}`}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEventSaved(false)}
+                          className="text-xs text-[var(--mut)] hover:text-[var(--tx)] underline underline-offset-4 cursor-pointer"
+                        >
+                          {isTr ? 'Geri al' : 'Undo'}
+                        </button>
+                      </motion.div>
+                    ) : (
+                      <motion.button
+                        key="approve-btn"
+                        type="button"
+                        onClick={() => setEventSaved(true)}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--tx)] text-[var(--bg)] text-sm font-medium hover:opacity-88 active:scale-[0.98] transition-all cursor-pointer"
+                      >
+                        <Calendar className="w-4 h-4" />
+                        <span>{isTr ? 'Onayla ve Takvime Ekle' : 'Approve & Add to Calendar'}</span>
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'visuals' && (
+              <motion.div
+                key="tactile-visuals"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+                className="space-y-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-[var(--mut)]">
+                      {visualMode === 'chart'
+                        ? isTr
+                          ? 'Haftalık odak saatleri'
+                          : 'Weekly focus hours'
+                        : isTr
+                          ? 'Açılır zihin haritası'
+                          : 'Expandable mind map'}
+                    </p>
+                    <p className="font-display text-xl font-normal text-[var(--tx)]">
+                      {visualMode === 'chart'
+                        ? `${activeBar.day} · ${activeBar.hours}h — ${activeBar.note}`
+                        : isTr
+                          ? 'Longclaw ile sakin bir gün'
+                          : 'A calm day with Longclaw'}
+                    </p>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg)] border border-[var(--bd)]">
+                    <button
+                      type="button"
+                      onClick={() => setVisualMode('chart')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        visualMode === 'chart'
+                          ? 'bg-[var(--tx)] text-[var(--bg)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                      }`}
+                    >
+                      {isTr ? 'Grafik' : 'Chart'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisualMode('mindmap')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        visualMode === 'mindmap'
+                          ? 'bg-[var(--tx)] text-[var(--bg)]'
+                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                      }`}
+                    >
+                      {isTr ? 'Zihin Haritası' : 'Mind Map'}
+                    </button>
+                  </div>
+                </div>
+
+                {visualMode === 'chart' ? (
+                  <div className="pt-4 pb-2 border-y border-[var(--bd)]">
+                    <div className="h-[192px] flex items-end gap-3 sm:gap-4">
+                      {chartDays.map((item, idx) => {
+                        const pct = Math.round((item.hours / 7) * 100);
+                        const active = idx === focusedBarIdx;
+                        return (
+                          <button
+                            key={item.day}
+                            type="button"
+                            onMouseEnter={() => setFocusedBarIdx(idx)}
+                            onClick={() => setFocusedBarIdx(idx)}
+                            className="flex-1 h-full flex flex-col justify-end items-center gap-2 group cursor-pointer focus-visible:outline-none"
+                          >
+                            <span
+                              className={`text-xs tabular-nums transition-opacity ${
+                                active
+                                  ? 'text-[var(--tx)] font-medium opacity-100'
+                                  : 'text-[var(--mut)] opacity-60 group-hover:opacity-100'
+                              }`}
+                            >
+                              {item.hours}
+                            </span>
+                            <motion.div
+                              initial={false}
+                              animate={{ height: `${pct}%` }}
+                              transition={LIQUID_SPRING}
+                              className={`w-full rounded-t-xl transition-colors ${
+                                active
+                                  ? 'bg-[var(--tx)]'
+                                  : 'bg-[var(--tx)]/16 group-hover:bg-[var(--tx)]/32'
+                              }`}
+                            />
+                            <span
+                              className={`text-xs ${
+                                active ? 'text-[var(--tx)] font-medium' : 'text-[var(--mut)]'
+                              }`}
+                            >
+                              {item.day}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-4 border-y border-[var(--bd)] space-y-4">
+                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--tx)] text-[var(--bg)] text-xs font-medium">
+                      <Network className="w-3.5 h-3.5" />
+                      <span>Longclaw</span>
+                    </div>
+                    <div className="pl-5 border-l border-[var(--bd)] space-y-3.5">
+                      {mindBranches.map((branch) => {
+                        const open = Boolean(expandedBranches[branch.id]);
+                        return (
+                          <div key={branch.id} className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedBranches((prev) => ({
+                                  ...prev,
+                                  [branch.id]: !prev[branch.id],
+                                }))
+                              }
+                              className="inline-flex items-center gap-2 text-sm font-medium text-[var(--tx)] hover:opacity-75 cursor-pointer"
+                            >
+                              <span className="text-xs text-[var(--mut)]">{open ? '−' : '+'}</span>
+                              <span>{branch.label}</span>
+                            </button>
+                            <AnimatePresence initial={false}>
+                              {open && (
+                                <motion.div
+                                  initial={{ opacity: 0, height: 0 }}
+                                  animate={{ opacity: 1, height: 'auto' }}
+                                  exit={{ opacity: 0, height: 0 }}
+                                  transition={{ duration: 0.2, ease: EDITORIAL_EASE }}
+                                  className="pl-5 flex flex-wrap gap-2 overflow-hidden"
+                                >
+                                  {branch.leaves.map((leaf) => (
+                                    <span
+                                      key={leaf}
+                                      className="px-3 py-1 rounded-full bg-[var(--bg)] border border-[var(--bd)] text-xs text-[var(--tx)]/85"
+                                    >
+                                      {leaf}
+                                    </span>
+                                  ))}
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-xs text-[var(--mut)]">
+                  {visualMode === 'chart'
+                    ? isTr
+                      ? 'Herhangi bir güne dokun veya üzerine gel.'
+                      : 'Hover or tap any day to inspect its notes.'
+                    : isTr
+                      ? 'Dallara tıklayarak başlıkları açıp kapatabilirsin.'
+                      : 'Click any branch to fold or expand its notes.'}
+                </p>
+              </motion.div>
+            )}
+
+            {activeTab === 'craft' && (
+              <motion.div
+                key="tactile-craft"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+                className="space-y-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-[var(--mut)]">
+                      {isTr ? 'Canlı önizleme · UltraCode 1.1' : 'Live preview · UltraCode 1.1'}
+                    </p>
+                    <p className="font-display text-xl font-normal text-[var(--tx)]">
+                      {isTr
+                        ? 'Ayarları değiştir, bileşenin anında tepki verdiğini gör.'
+                        : 'Flip a setting and watch the preview respond live.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewRadius((r) => (r === 'soft' ? 'pill' : 'soft'))
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--bd)] text-xs font-medium text-[var(--tx)] hover:bg-[var(--tx)] hover:text-[var(--bg)] transition-colors cursor-pointer"
+                    >
+                      {previewRadius === 'soft'
+                        ? isTr
+                          ? 'Köşe: Yumuşak'
+                          : 'Corners: Soft'
+                        : isTr
+                          ? 'Köşe: Yuvarlak'
+                          : 'Corners: Pill'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewDensity((d) => (d === 'calm' ? 'compact' : 'calm'))
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--bd)] text-xs font-medium text-[var(--tx)] hover:bg-[var(--tx)] hover:text-[var(--bg)] transition-colors cursor-pointer"
+                    >
+                      {previewDensity === 'calm'
+                        ? isTr
+                          ? 'Aralık: Ferah'
+                          : 'Spacing: Calm'
+                        : isTr
+                          ? 'Aralık: Sıkı'
+                          : 'Spacing: Tight'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Interactive Component + Clean Source Line */}
+                <div className="py-5 border-y border-[var(--bd)] space-y-4">
+                  <div
+                    className={`bg-[var(--bg)] border border-[var(--bd)] transition-all duration-300 ${
+                      previewRadius === 'pill' ? 'rounded-[28px]' : 'rounded-2xl'
+                    } ${previewDensity === 'calm' ? 'p-5 space-y-3' : 'p-3.5 space-y-2'}`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium text-[var(--tx)]">
+                        {isTr ? 'Hızlı odak zamanlayıcısı' : 'Quick focus timer'}
+                      </span>
+                      <span className="text-xs tabular-nums text-[var(--mut)]">25:00</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-[var(--mut)]">
+                        {isTr ? 'Dikkat dağıtan bildirimler sessizde' : 'Notifications quietly paused'}
+                      </span>
+                      <span
+                        className={`px-3.5 py-1.5 bg-[var(--tx)] text-[var(--bg)] text-xs font-medium transition-all ${
+                          previewRadius === 'pill' ? 'rounded-full' : 'rounded-lg'
+                        }`}
+                      >
+                        {isTr ? 'Başlat' : 'Start'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="font-mono text-xs text-[var(--mut)] truncate">
+                    {`<FocusCard radius="${previewRadius}" spacing="${previewDensity}" />`}
+                  </p>
+                </div>
+
+                <p className="text-xs text-[var(--mut)]">
+                  {isTr
+                    ? 'Sohbette ürettiğin her HTML, React veya SVG çıktısı yan panelde böyle canlı açılır.'
+                    : 'Every HTML, React, or SVG snippet you ask for opens live right beside your chat.'}
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
     </div>
   );
 }
@@ -112,7 +825,7 @@ type EffortTierId = 'quick' | 'balanced' | 'deep';
 
 /**
  * ReasoningFlowShowcaseCard
- * Interactive Adaptive Effort & Reasoning Flow Diagram in pure Plus Jakarta Sans.
+ * Interactive Adaptive Effort & Reasoning Flow Diagram in pure monochrome.
  */
 export function ReasoningFlowShowcaseCard({
   kicker,
@@ -133,7 +846,6 @@ export function ReasoningFlowShowcaseCard({
 
   const isTr = lang === 'tr';
 
-  // Gently cycle through effort profiles only while visible on screen
   useEffect(() => {
     if (prefersReducedMotion || userSelected || !isInView) return;
     const order: EffortTierId[] = ['quick', 'balanced', 'deep'];
@@ -249,9 +961,7 @@ export function ReasoningFlowShowcaseCard({
       transition={{ duration: 0.48, ease: EDITORIAL_EASE }}
       className="relative flex flex-col justify-between gap-7"
     >
-      {/* Interactive Architectural Reasoning Canvas */}
       <div className="relative pb-6 border-b border-[var(--bd)] flex flex-col gap-5">
-        {/* Top Control Bar: Flat Underlined Effort Switcher + Routed Model */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bd)] pb-2.5">
           <div
             role="tablist"
@@ -295,7 +1005,6 @@ export function ReasoningFlowShowcaseCard({
           </div>
         </div>
 
-        {/* Crisp Vector Routing Graph with Curve-Hugging Signal Pulse */}
         <div className="relative py-2 overflow-hidden">
           <svg
             viewBox="0 0 488 168"
@@ -305,12 +1014,10 @@ export function ReasoningFlowShowcaseCard({
               isTr ? 'Otomatik akıl yürütme yönlendirme şeması' : 'Adaptive effort routing diagram'
             }
           >
-            {/* Subtle Architectural Grid Lines */}
             <line x1="24" y1="84" x2="464" y2="84" stroke="var(--bd)" strokeDasharray="3 6" strokeWidth="1" />
             <line x1="186" y1="18" x2="186" y2="150" stroke="var(--bd)" strokeOpacity="0.55" strokeWidth="0.75" />
             <line x1="308" y1="18" x2="308" y2="150" stroke="var(--bd)" strokeOpacity="0.55" strokeWidth="0.75" />
 
-            {/* Passive Guide Splines */}
             <path
               d="M 64 84 C 118 84, 134 42, 186 42 C 246 42, 250 126, 308 126 C 358 126, 372 84, 424 84"
               fill="none"
@@ -325,7 +1032,6 @@ export function ReasoningFlowShowcaseCard({
               strokeDasharray="4 6"
             />
 
-            {/* Active Effort Signal Paths */}
             <AnimatePresence mode="wait">
               <motion.g
                 key={tier}
@@ -339,7 +1045,7 @@ export function ReasoningFlowShowcaseCard({
                     key={d}
                     d={d}
                     fill="none"
-                    stroke="var(--editorial-accent)"
+                    stroke="var(--tx)"
                     strokeWidth="2.2"
                     strokeLinecap="round"
                     initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
@@ -352,9 +1058,8 @@ export function ReasoningFlowShowcaseCard({
                   />
                 ))}
 
-                {/* Smooth Signal Dot Gliding Along the Active Route */}
                 {!prefersReducedMotion && (
-                  <circle r="3.4" fill="var(--editorial-accent)" opacity="0.95">
+                  <circle r="3.4" fill="var(--tx)" opacity="0.95">
                     <animateMotion
                       dur={tier === 'quick' ? '1.8s' : tier === 'balanced' ? '2.4s' : '3.0s'}
                       repeatCount="indefinite"
@@ -369,22 +1074,21 @@ export function ReasoningFlowShowcaseCard({
               </motion.g>
             </AnimatePresence>
 
-            {/* Architectural Nodes */}
             {nodeMeta.map((node, idx) => {
               const isActive = current.activeNodes.includes(idx);
               return (
                 <g key={node.title} transform={`translate(${node.x}, ${node.y})`}>
                   <motion.circle
                     r={isActive ? 15 : 11}
-                    fill="var(--card)"
-                    stroke={isActive ? 'var(--editorial-accent)' : 'var(--bd)'}
+                    fill="var(--bg)"
+                    stroke={isActive ? 'var(--tx)' : 'var(--bd)'}
                     strokeWidth={isActive ? 1.8 : 1.2}
                     animate={{ scale: isActive ? 1 : 0.92 }}
                     transition={LIQUID_SPRING}
                   />
                   <motion.circle
                     r={isActive ? 4.5 : 2.5}
-                    fill={isActive ? 'var(--editorial-accent)' : 'var(--mut)'}
+                    fill={isActive ? 'var(--tx)' : 'var(--mut)'}
                     fillOpacity={isActive ? 1 : 0.45}
                     animate={{ scale: isActive ? 1 : 0.85 }}
                     transition={LIQUID_SPRING}
@@ -403,7 +1107,6 @@ export function ReasoningFlowShowcaseCard({
           </svg>
         </div>
 
-        {/* Live Structured Reasoning Trace */}
         <div className="min-h-[104px]">
           <AnimatePresence mode="wait">
             <motion.div
@@ -420,7 +1123,7 @@ export function ReasoningFlowShowcaseCard({
                   className="py-2.5 flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-semibold tabular-nums text-[var(--editorial-accent)] shrink-0">
+                    <span className="font-medium tabular-nums text-[var(--tx)] shrink-0">
                       {step.index}
                     </span>
                     <span className="text-[var(--tx)] font-medium truncate">{step.text}</span>
@@ -435,10 +1138,9 @@ export function ReasoningFlowShowcaseCard({
         </div>
       </div>
 
-      {/* Editorial Caption */}
       <div className="relative space-y-2.5">
         <p className="text-xs font-medium text-[var(--mut)]">{kicker}</p>
-        <h3 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-[var(--tx)] text-balance">
+        <h3 className="font-display text-xl sm:text-2xl font-normal tracking-[-0.015em] text-[var(--tx)] text-balance">
           {title}
         </h3>
         <p className="text-[15px] text-[var(--mut)] leading-[1.72]">{desc}</p>
@@ -449,10 +1151,6 @@ export function ReasoningFlowShowcaseCard({
 
 type SandboxPreset = 'metrics' | 'layout';
 
-/**
- * LiveCodeShowcaseCard
- * Interactive Code-to-Live-Preview mini studio with crisp Plus Jakarta Sans styling.
- */
 export function LiveCodeShowcaseCard({
   kicker,
   title,
@@ -474,12 +1172,12 @@ export function LiveCodeShowcaseCard({
     preset === 'metrics'
       ? [
           'const series = [38, 62, 54, 86, 74, 94];',
-          'renderChart(series, { spring: true });',
+          'renderChart(series, { monochrome: true });',
           'export default LivePreview;',
         ]
       : [
-          'const grid = layout("asymmetric");',
-          'mountCanvas({ theme: "calm" });',
+          'const grid = layout("architectural");',
+          'mountCanvas({ theme: "pure-bw" });',
           'export default StudioCard;',
         ];
 
@@ -491,7 +1189,6 @@ export function LiveCodeShowcaseCard({
       transition={{ duration: 0.48, delay: 0.06, ease: EDITORIAL_EASE }}
       className="relative flex flex-col gap-5"
     >
-      {/* Interactive Mini Code & Live Render Stage */}
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--bd)] pb-2.5">
           <div className="inline-flex items-center gap-4">
@@ -535,8 +1232,7 @@ export function LiveCodeShowcaseCard({
           </button>
         </div>
 
-        {/* Clean Code Strip */}
-        <div className="border-l-2 border-[var(--bd)] pl-3.5 py-1 font-mono text-[11.5px] leading-[1.7] overflow-hidden">
+        <div className="rounded-2xl bg-[var(--surf)] px-4 py-3 font-mono text-[11.5px] leading-[1.7] overflow-hidden">
           <AnimatePresence mode="wait">
             <motion.div
               key={preset}
@@ -564,7 +1260,6 @@ export function LiveCodeShowcaseCard({
           </AnimatePresence>
         </div>
 
-        {/* Live Visual Output Frame */}
         <div className="pt-2 h-[84px] flex items-end justify-between gap-2 overflow-hidden">
           {preset === 'metrics' ? (
             bars.map((val, idx) => (
@@ -573,8 +1268,8 @@ export function LiveCodeShowcaseCard({
                   initial={false}
                   animate={{ height: `${val}%` }}
                   transition={LIQUID_SPRING}
-                  className={`w-full rounded-sm ${
-                    idx === bars.length - 1 ? 'bg-[var(--tx)]' : 'bg-[var(--tx)]/18'
+                  className={`w-full rounded-t-lg ${
+                    idx === bars.length - 1 ? 'bg-[var(--tx)]' : 'bg-[var(--tx)]/16'
                   }`}
                 />
               </div>
@@ -587,16 +1282,16 @@ export function LiveCodeShowcaseCard({
               transition={{ duration: 0.25, ease: EDITORIAL_EASE }}
               className="w-full h-full grid grid-cols-12 gap-2"
             >
-              <div className="col-span-5 rounded-md bg-[var(--tx)]/10 border border-[var(--tx)]/25 p-2.5 flex flex-col justify-between">
+              <div className="col-span-5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] p-2.5 flex flex-col justify-between">
                 <span className="w-6 h-1.5 rounded-full bg-[var(--tx)]" />
-                <span className="w-10 h-1.5 rounded-full bg-[var(--tx)]/30" />
+                <span className="w-10 h-1.5 rounded-full bg-[var(--tx)]/28" />
               </div>
               <div className="col-span-7 flex flex-col gap-2">
-                <div className="flex-1 rounded-md border border-[var(--bd)] px-2.5 flex items-center justify-between">
+                <div className="flex-1 rounded-xl border border-[var(--bd)] px-2.5 flex items-center justify-between">
                   <span className="w-12 h-1.5 rounded-full bg-[var(--tx)]/35" />
                   <span className="w-4 h-1.5 rounded-full bg-[var(--tx)]/70" />
                 </div>
-                <div className="flex-1 rounded-md border border-[var(--bd)] px-2.5 flex items-center gap-1.5">
+                <div className="flex-1 rounded-xl border border-[var(--bd)] px-2.5 flex items-center gap-1.5">
                   <span className="w-7 h-1.5 rounded-full bg-[var(--tx)]/22" />
                   <span className="w-11 h-1.5 rounded-full bg-[var(--tx)]/14" />
                 </div>
@@ -606,10 +1301,9 @@ export function LiveCodeShowcaseCard({
         </div>
       </div>
 
-      {/* Editorial Caption */}
       <div className="relative space-y-1.5 pt-2">
         <p className="text-xs font-medium text-[var(--mut)]">{kicker}</p>
-        <h3 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-[var(--tx)] text-balance">
+        <h3 className="font-display text-lg sm:text-xl font-normal tracking-[-0.015em] text-[var(--tx)] text-balance">
           {title}
         </h3>
         <p className="text-sm sm:text-[14.5px] text-[var(--mut)] leading-[1.68]">{desc}</p>

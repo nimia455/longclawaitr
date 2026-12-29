@@ -5,6 +5,8 @@ import {
   buildTrainedChatSystemPrompt,
   buildTrainedVoiceSystemPrompt,
   formatModelMemoriesBlock,
+  formatProjectContextBlock,
+  ProjectWorkspaceContext,
 } from './longclawTraining.ts';
 import {
   executeLiveWebSearch,
@@ -12,6 +14,15 @@ import {
   WebSearchResponse,
 } from './webSearch.ts';
 import { runOSAgentLoop, OSVirtualFile } from './osAgent.ts';
+import {
+  AgentPlan,
+  planAgentMission,
+  runAgentMissionStream,
+} from './agentEngine.ts';
+import {
+  analyzeInboxForProactiveAgent,
+  InboxWatchEmailInput,
+} from './inboxWatch.ts';
 import {
   RecentApiEvent,
   UsageMetadataLike,
@@ -37,6 +48,21 @@ import {
   tryDeepSeekGenerateFallback,
   tryDeepSeekStreamFallback,
 } from './deepseekFallback.ts';
+import {
+  classifyRouteWithDecisionsApi,
+  compressDroppedConversationTurns,
+  extractPublicUrls,
+  fetchUrlContextEnrichment,
+  looksLikeExactComputationPrompt,
+  rankPersonalMemoriesSemantically,
+  rankProjectDocChunksSemantically,
+  runNativeGoogleSearchGrounding,
+  runVerifiedCodeExecution,
+  searchChatMessagesSemantically,
+  SemanticChatSearchCandidate,
+  suggestPersonalMemory,
+  transcribeWithGeminiTranscribe,
+} from './aiIntelligence.ts';
 
 if (!process.env.VERCEL) {
   dotenv.config({ override: true });
@@ -218,6 +244,8 @@ const ttsRateLimit = createRateLimiter('tts', 30, 60_000);
 const osAgentRateLimit = createRateLimiter('os-agent', 20, 60_000);
 const usageResetRateLimit = createRateLimiter('usage-reset', 10, 60_000);
 const teachModelRateLimit = createRateLimiter('teach-model', 30, 60_000);
+const memorySuggestRateLimit = createRateLimiter('memory-suggest', 30, 60_000);
+const canvasEditRateLimit = createRateLimiter('canvas-edit', 30, 60_000);
 
 function sanitizeIncomingModelMemories(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -234,6 +262,90 @@ function sanitizeIncomingModelMemories(raw: unknown): string[] {
     if (out.length >= 50) break;
   }
   return out;
+}
+
+const ALLOWED_PERSONA_TONES = new Set([
+  'balanced',
+  'concise',
+  'warm',
+  'analytical',
+  'creative',
+  'direct',
+]);
+
+function sanitizeIncomingPersonalMemories(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const str =
+      typeof item === 'string'
+        ? item
+        : item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string'
+          ? (item as { text: string }).text
+          : '';
+    const cleaned = str.trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (cleaned) out.push(cleaned);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+function sanitizeIncomingActivePersona(
+  raw: unknown
+): { name: string; tone?: string; instructions: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as { name?: unknown; tone?: unknown; instructions?: unknown };
+  const name =
+    typeof candidate.name === 'string'
+      ? candidate.name.trim().replace(/\s+/g, ' ').slice(0, 60)
+      : '';
+  const instructions =
+    typeof candidate.instructions === 'string' ? candidate.instructions.trim().slice(0, 2000) : '';
+  if (!name || !instructions) return null;
+  const rawTone = typeof candidate.tone === 'string' ? candidate.tone.trim().toLowerCase() : '';
+  const tone = ALLOWED_PERSONA_TONES.has(rawTone) ? rawTone : undefined;
+  return { name, ...(tone ? { tone } : {}), instructions };
+}
+
+function sanitizeIncomingProjectContext(raw: unknown): ProjectWorkspaceContext | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as {
+    name?: unknown;
+    instructions?: unknown;
+    docs?: unknown;
+  };
+  const name =
+    typeof candidate.name === 'string'
+      ? candidate.name.trim().replace(/\s+/g, ' ').slice(0, 60)
+      : '';
+  const instructions =
+    typeof candidate.instructions === 'string' ? candidate.instructions.trim().slice(0, 2000) : '';
+  const rawDocs = Array.isArray(candidate.docs) ? candidate.docs : [];
+  const docs: Array<{ name: string; content: string }> = [];
+  let totalChars = 0;
+  for (const item of rawDocs.slice(0, 8)) {
+    if (!item || typeof item !== 'object') continue;
+    const docObj = item as { name?: unknown; content?: unknown };
+    const docName =
+      typeof docObj.name === 'string'
+        ? docObj.name.trim().replace(/\s+/g, ' ').slice(0, 80)
+        : '';
+    const remaining = 36_000 - totalChars;
+    if (remaining <= 120) break;
+    const docContent =
+      typeof docObj.content === 'string'
+        ? docObj.content.trim().slice(0, Math.min(8000, remaining))
+        : '';
+    if (!docName || !docContent) continue;
+    docs.push({ name: docName, content: docContent });
+    totalChars += docContent.length;
+  }
+  if (!instructions && docs.length === 0) return null;
+  return {
+    name: name || 'Project',
+    ...(instructions ? { instructions } : {}),
+    ...(docs.length > 0 ? { docs } : {}),
+  };
 }
 
 // Multi-key unpaid Gemini client pool (supports up to 3 fallback keys: GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3)
@@ -374,20 +486,20 @@ const DEFAULT_PUBLIC_MODEL = 'longclaw-shina';
 const DEFAULT_BACKEND_MODEL = 'gemini-4-hydrogen';
 
 const PUBLIC_TO_BACKEND_MODEL: Record<string, string> = {
-  'longclaw-shina': 'gemini-4-hydrogen',
+  'longclaw-shina': 'gemini-helium',
   'longclaw-clana': 'gemini-4-hydrogen',
   'longclaw-ultracode-1.1': 'gemini-4-hydrogen',
   'longclaw-ultracode-1': 'gemini-4-hydrogen',
   'longclaw-clawing-1.3-ultra': 'gemini-4-hydrogen',
   'longclaw-clawing-1.3-pro': 'gemini-4-hydrogen',
-  'longclaw-clawing-1.3-low': 'gemini-4-hydrogen',
+  'longclaw-clawing-1.3-low': 'gemini-helium',
   'longclaw-clawing-1.2-ultra': 'gemini-4-hydrogen',
   'longclaw-clawing-1.2-pro': 'gemini-4-hydrogen',
   'longclaw-clawing-1.1-ultra': 'gemini-4-hydrogen',
   'longclaw-clawing-1.1-pro': 'gemini-4-hydrogen',
   'longclaw-clawing-1-pro': 'gemini-4-hydrogen',
   'longclaw-clawing-1.1': 'gemini-4-hydrogen',
-  'longclaw-clawing-1.1-low': 'gemini-3.1-flash-lite',
+  'longclaw-clawing-1.1-low': 'gemini-3.5-flash-lite',
 };
 
 function isUltraCodePublicModel(modelId: string): boolean {
@@ -842,28 +954,34 @@ function buildSilentRoutePlan(
     isCodingTask?: boolean;
   }
 ): SilentRoutePlan {
+  const prefersHelium =
+    meta.routedPublicModel === 'longclaw-shina' ||
+    meta.routedPublicModel === 'longclaw-clawing-1.3-low';
+
   switch (tier) {
     case 'instant':
       return {
         tier,
-        primaryModel: 'gemini-3.1-flash-lite',
-        fallbackModels: ['gemini-4-hydrogen'],
+        primaryModel: 'gemini-3.5-flash-lite',
+        fallbackModels: ['gemini-helium', 'gemini-4-hydrogen'],
         includeThoughts: false,
         ...meta,
       };
     case 'light':
       return {
         tier,
-        primaryModel: 'gemini-4-hydrogen',
-        fallbackModels: ['gemini-3.1-flash-lite'],
+        primaryModel: 'gemini-helium',
+        fallbackModels: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
         includeThoughts: false,
         ...meta,
       };
     case 'balanced':
       return {
         tier,
-        primaryModel: 'gemini-4-hydrogen',
-        fallbackModels: ['gemini-3.1-flash-lite'],
+        primaryModel: prefersHelium ? 'gemini-helium' : 'gemini-4-hydrogen',
+        fallbackModels: prefersHelium
+          ? ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+          : ['gemini-helium', 'gemini-3.5-flash-lite'],
         includeThoughts:
           (meta.routedPublicModel === 'longclaw-ultracode-1.1' ||
             meta.routedPublicModel === 'longclaw-clawing-1.3-ultra') &&
@@ -874,7 +992,7 @@ function buildSilentRoutePlan(
       return {
         tier,
         primaryModel: 'gemini-4-hydrogen',
-        fallbackModels: ['gemini-3.1-flash-lite'],
+        fallbackModels: ['gemini-helium', 'gemini-3.5-flash-lite'],
         includeThoughts:
           meta.routedPublicModel !== 'longclaw-shina' &&
           (depth === 'deep' ||
@@ -887,7 +1005,7 @@ function buildSilentRoutePlan(
       return {
         tier,
         primaryModel: 'gemini-4-hydrogen',
-        fallbackModels: ['gemini-3.1-flash-lite'],
+        fallbackModels: ['gemini-helium', 'gemini-3.5-flash-lite'],
         includeThoughts: true,
         ...meta,
       };
@@ -899,11 +1017,12 @@ function resolveThinkingForModel(
   tier: EffortTier,
   includeThoughts: boolean,
   publicModel?: string,
-  isCodingTask = false
+  isCodingTask = false,
+  highComplexity = false
 ): { level: ThinkingLevel; includeThoughts: boolean } | null {
   const isLiteModel = backendModel.includes('flash-lite');
 
-  // gemini-3.1-flash-lite streams fastest when thinkingConfig is omitted; never set includeThoughts: true on flash-lite.
+  // gemini-3.5-flash-lite streams fastest when thinkingConfig is omitted; never set includeThoughts: true on flash-lite.
   if (isLiteModel) {
     if (tier === 'deep' || tier === 'vision' || isCodingTask) {
       return {
@@ -938,8 +1057,21 @@ function resolveThinkingForModel(
   }
 
   // Deep tier:
-  // Calibrated to HIGH (never runaway XHIGH in regular chat) so deep reasoning & complex code finish reliably and calmly.
+  // Unlock XHIGH on gemini-4-hydrogen for genuinely high-complexity analytical/engineering prompts on top-tier models;
+  // otherwise use HIGH so deep reasoning & complex code finish reliably and calmly.
   if (tier === 'deep') {
+    if (
+      highComplexity &&
+      backendModel === DEFAULT_BACKEND_MODEL &&
+      (publicModel === 'longclaw-clana' ||
+        publicModel === 'longclaw-clawing-1.3-ultra' ||
+        publicModel === 'longclaw-ultracode-1.1')
+    ) {
+      return {
+        level: ThinkingLevel.XHIGH,
+        includeThoughts,
+      };
+    }
     if (
       publicModel === 'longclaw-clana' ||
       publicModel === 'longclaw-clawing-1.3-ultra' ||
@@ -1051,12 +1183,13 @@ function formatGeminiError(err: any, lang: 'en' | 'tr' = 'tr'): { status: number
   };
 }
 
-const FAST_LITE_MODEL = 'gemini-3.1-flash-lite';
+const FAST_LITE_MODEL = 'gemini-3.5-flash-lite';
+const HELIUM_MODEL = 'gemini-helium';
 const FALLBACK_UNPAID_MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL_CHAIN = [
   'gemini-4-hydrogen',
+  'gemini-helium',
   'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
 ];
 
 function buildModelAttemptParams(
@@ -1839,8 +1972,14 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       gmailContext = [],
       workspaceContext = {},
       modelMemories = [],
+      personalMemories = [],
+      activePersona = null,
+      projectContext = null,
     } = req.body || {};
     const safeModelMemories = sanitizeIncomingModelMemories(modelMemories);
+    const safePersonalMemories = sanitizeIncomingPersonalMemories(personalMemories);
+    const safeActivePersona = sanitizeIncomingActivePersona(activePersona);
+    const safeProjectContext = sanitizeIncomingProjectContext(projectContext);
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({
@@ -1867,6 +2006,10 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
     const hasAttachedImages = trimmedMessages.some(
       (m: any) => Array.isArray(m?.images) && m.images.length > 0
     );
+    const hasAttachedDocs = trimmedMessages.some(
+      (m: any) => Array.isArray(m?.documents) && m.documents.length > 0
+    );
+    const hasAttachedMedia = hasAttachedImages || hasAttachedDocs;
     const hasWorkspaceContext =
       hasGmailContext ||
       calEvents.length > 0 ||
@@ -1892,20 +2035,23 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       : resolvedInputModel === 'longclaw-auto'
         ? DEFAULT_PUBLIC_MODEL
         : resolvedInputModel;
-    const routePlan = assessSilentRoutePlan({
+    let routePlan = assessSilentRoutePlan({
       messages: trimmedMessages,
       depth,
       publicModel: basePublicModel,
-      hasAttachedImages,
+      hasAttachedImages: hasAttachedMedia,
       hasWorkspaceContext,
       autoSwitchModel: isAutoSelected,
     });
-    const effectivePublicModel = isGuestRequest
-      ? GUEST_ALLOWED_PUBLIC_MODELS.has(routePlan.routedPublicModel)
-        ? routePlan.routedPublicModel
-        : clampPublicModelForGuest(routePlan.routedPublicModel)
-      : routePlan.routedPublicModel;
-    const selectedModel = routePlan.primaryModel;
+    if (safeProjectContext && routePlan.tier === 'instant') {
+      const normalizedDepthForProject = depth === 'vision' ? 'deep' : depth;
+      routePlan = buildSilentRoutePlan('light', normalizedDepthForProject, {
+        routedPublicModel: routePlan.routedPublicModel,
+        autoSwitched: routePlan.autoSwitched,
+        needsWebSearch: routePlan.needsWebSearch,
+        isCodingTask: Boolean(routePlan.isCodingTask),
+      });
+    }
 
     if (getConfiguredApiKeys().length === 0 && getConfiguredDeepSeekKeys().length === 0) {
       return res.status(503).json({
@@ -1915,6 +2061,244 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
             : 'Yapay zekâ servisi şu anda yapılandırılmamış. Lütfen daha sonra tekrar dene.',
       });
     }
+
+    const isCodeStudio = mode === 'code-studio';
+    const lastUserMessage = [...trimmedMessages].reverse().find((m: any) => m?.role !== 'assistant');
+    const lastUserMessageText = String(lastUserMessage?.content || '').trim();
+    const detectedPublicUrls = isCodeStudio ? [] : extractPublicUrls(lastUserMessageText, 3);
+
+    // Parallel pre-flight AI intelligence engines (all bounded by soft timeouts with zero-failure fallbacks):
+    // 1. Calibrated semantic routing via Decisions API (gemini-decision-2): intent, live web, computation, complexity
+    // 2. Semantic personal memory ranking via gemini-embedding-2 (when user has > 8 memories)
+    // 3. Semantic chunk-level Project Workspace RAG via gemini-embedding-2 (when project docs > 3,500 chars)
+    // 4. Native live webpage reading via Interactions API url_context (when user pastes public URLs)
+    // 5. Rolling long-conversation memory compression via gemini-3.5-flash-lite (when > 24 messages)
+    // 6. Sandboxed Python code execution via Interactions API code_execution (exact math/finance/stats/counting)
+    // 7. Native Google Search grounding via Interactions API google_search (live verified facts + url_citation)
+    let rankedPersonalMemories = safePersonalMemories;
+    let urlContextResult: Awaited<ReturnType<typeof fetchUrlContextEnrichment>> = null;
+    let computationResult: Awaited<ReturnType<typeof runVerifiedCodeExecution>> = null;
+    let googleGroundingResult: Awaited<ReturnType<typeof runNativeGoogleSearchGrounding>> = null;
+    let projectRagResult: Awaited<ReturnType<typeof rankProjectDocChunksSemantically>> = null;
+    let compressedHistoryResult: Awaited<ReturnType<typeof compressDroppedConversationTurns>> = null;
+    let semanticComplexityScore = 1.5;
+
+    const intelKeyCandidates = getOrderedApiKeys(HELIUM_MODEL);
+    const intelApiKey = intelKeyCandidates.healthy[0] || intelKeyCandidates.all[0] || '';
+    if (intelApiKey && !isCodeStudio) {
+      const shouldRunSemanticRouting =
+        !isGuestRequest &&
+        routePlan.tier !== 'vision' &&
+        routePlan.tier !== 'instant' &&
+        !hasWorkspaceContext &&
+        lastUserMessageText.length >= 10;
+      const shouldRankMemories =
+        safePersonalMemories.length > 8 && lastUserMessageText.length >= 6;
+      const shouldReadUrls = detectedPublicUrls.length > 0;
+      const projectDocs = Array.isArray(safeProjectContext?.docs) ? safeProjectContext.docs : [];
+      const shouldRunProjectRag =
+        projectDocs.length > 0 && lastUserMessageText.length >= 6;
+      const shouldCompressLongHistory = messages.length > 24;
+      const heuristicWantsPython =
+        !hasAttachedMedia &&
+        !hasWorkspaceContext &&
+        detectedPublicUrls.length === 0 &&
+        looksLikeExactComputationPrompt(lastUserMessageText);
+      const heuristicWantsGoogleGrounding =
+        routePlan.needsWebSearch &&
+        !hasWorkspaceContext &&
+        detectedPublicUrls.length === 0 &&
+        lastUserMessageText.length >= 8;
+
+      if (
+        shouldRunSemanticRouting ||
+        shouldRankMemories ||
+        shouldReadUrls ||
+        shouldRunProjectRag ||
+        shouldCompressLongHistory ||
+        heuristicWantsPython ||
+        heuristicWantsGoogleGrounding
+      ) {
+        const intelClient = getGeminiClient(intelApiKey);
+        const intelV1BetaClient = getGeminiTtsClient(intelApiKey);
+        const recentContextText = trimmedMessages
+          .slice(-4, -1)
+          .map((m: any) => `${m?.role === 'assistant' ? 'Assistant' : 'User'}: ${String(m?.content || '').slice(0, 200)}`)
+          .join('\n');
+
+        const [
+          semanticDecision,
+          semanticMemories,
+          urlEnrichment,
+          ragRes,
+          historyRes,
+          phase1Python,
+          phase1Grounding,
+        ] = await Promise.all([
+          shouldRunSemanticRouting
+            ? classifyRouteWithDecisionsApi({
+                v1BetaClient: intelV1BetaClient,
+                userText: lastUserMessageText,
+                recentContext: recentContextText,
+              })
+            : Promise.resolve(null),
+          shouldRankMemories
+            ? rankPersonalMemoriesSemantically({
+                client: intelClient,
+                queryText: lastUserMessageText,
+                memories: safePersonalMemories,
+              })
+            : Promise.resolve(safePersonalMemories),
+          shouldReadUrls
+            ? fetchUrlContextEnrichment({
+                client: intelClient,
+                urls: detectedPublicUrls,
+                userQuestion: lastUserMessageText,
+                lang: uiLang,
+              })
+            : Promise.resolve(null),
+          shouldRunProjectRag
+            ? rankProjectDocChunksSemantically({
+                client: intelClient,
+                queryText: lastUserMessageText,
+                docs: projectDocs,
+              })
+            : Promise.resolve(null),
+          shouldCompressLongHistory
+            ? compressDroppedConversationTurns({
+                client: intelClient,
+                olderMessages: messages.slice(0, -18),
+                lang: uiLang,
+              })
+            : Promise.resolve(null),
+          heuristicWantsPython
+            ? runVerifiedCodeExecution({
+                client: intelClient,
+                userText: lastUserMessageText,
+                recentContext: recentContextText,
+                lang: uiLang,
+              })
+            : Promise.resolve(null),
+          heuristicWantsGoogleGrounding
+            ? runNativeGoogleSearchGrounding({
+                client: intelClient,
+                query: lastUserMessageText,
+                recentContext: recentContextText,
+                lang: uiLang,
+                nowIso: typeof nowIso === 'string' ? nowIso : '',
+              })
+            : Promise.resolve(null),
+        ]);
+
+        rankedPersonalMemories = semanticMemories;
+        urlContextResult = urlEnrichment;
+        projectRagResult = ragRes;
+        compressedHistoryResult = historyRes;
+        computationResult = phase1Python;
+        googleGroundingResult = phase1Grounding;
+
+        if (semanticDecision) {
+          semanticComplexityScore = semanticDecision.complexityScore;
+          let nextPublicModel = routePlan.routedPublicModel;
+          let nextIsCoding = Boolean(routePlan.isCodingTask);
+          let nextNeedsWebSearch = routePlan.needsWebSearch;
+          let nextTier: EffortTier = routePlan.tier;
+
+          if (isAutoSelected && semanticDecision.intentConfidence >= 0.65) {
+            if (semanticDecision.intent === 'coding') {
+              nextPublicModel = 'longclaw-ultracode-1.1';
+              nextIsCoding = true;
+            } else if (semanticDecision.intent === 'creative' && !hasAttachedMedia) {
+              nextPublicModel = 'longclaw-shina';
+            } else if (semanticDecision.intent === 'deep_reasoning') {
+              nextPublicModel = 'longclaw-clana';
+            }
+          }
+
+          if (
+            semanticDecision.webSearchConfidence >= 0.62 &&
+            !hasWorkspaceContext &&
+            detectedPublicUrls.length === 0
+          ) {
+            nextNeedsWebSearch = semanticDecision.needsWebSearch;
+          }
+
+          if (
+            semanticDecision.complexityScore >= 2.35 &&
+            nextPublicModel !== 'longclaw-shina' &&
+            depth !== 'fast'
+          ) {
+            nextTier = nextTier === 'light' ? 'balanced' : 'deep';
+          }
+
+          if (
+            nextPublicModel !== routePlan.routedPublicModel ||
+            nextNeedsWebSearch !== routePlan.needsWebSearch ||
+            nextTier !== routePlan.tier ||
+            nextIsCoding !== Boolean(routePlan.isCodingTask)
+          ) {
+            const normalizedDepthForRebuild = depth === 'vision' ? 'deep' : depth;
+            routePlan = buildSilentRoutePlan(nextTier, normalizedDepthForRebuild, {
+              routedPublicModel: nextPublicModel,
+              autoSwitched: isAutoSelected && nextPublicModel !== basePublicModel,
+              needsWebSearch: nextNeedsWebSearch,
+              isCodingTask: nextIsCoding,
+            });
+          }
+
+          // Adaptive Phase 2 pre-flight: run verified Python or native Google Search grounding if Decisions API
+          // caught a need that fast heuristics didn't trigger in Phase 1.
+          const needPhase2Python =
+            !computationResult &&
+            !heuristicWantsPython &&
+            !hasAttachedMedia &&
+            !hasWorkspaceContext &&
+            detectedPublicUrls.length === 0 &&
+            semanticDecision.needsComputation &&
+            semanticDecision.computationConfidence >= 0.7;
+          const needPhase2Grounding =
+            !googleGroundingResult &&
+            !heuristicWantsGoogleGrounding &&
+            !hasWorkspaceContext &&
+            detectedPublicUrls.length === 0 &&
+            semanticDecision.needsWebSearch &&
+            semanticDecision.webSearchConfidence >= 0.66;
+
+          if (needPhase2Python || needPhase2Grounding) {
+            const [p2Python, p2Grounding] = await Promise.all([
+              needPhase2Python
+                ? runVerifiedCodeExecution({
+                    client: intelClient,
+                    userText: lastUserMessageText,
+                    recentContext: recentContextText,
+                    lang: uiLang,
+                    timeoutMs: 8_500,
+                  })
+                : Promise.resolve(null),
+              needPhase2Grounding
+                ? runNativeGoogleSearchGrounding({
+                    client: intelClient,
+                    query: lastUserMessageText,
+                    recentContext: recentContextText,
+                    lang: uiLang,
+                    nowIso: typeof nowIso === 'string' ? nowIso : '',
+                    timeoutMs: 6_500,
+                  })
+                : Promise.resolve(null),
+            ]);
+            if (p2Python) computationResult = p2Python;
+            if (p2Grounding) googleGroundingResult = p2Grounding;
+          }
+        }
+      }
+    }
+
+    const effectivePublicModel = isGuestRequest
+      ? GUEST_ALLOWED_PUBLIC_MODELS.has(routePlan.routedPublicModel)
+        ? routePlan.routedPublicModel
+        : clampPublicModelForGuest(routePlan.routedPublicModel)
+      : routePlan.routedPublicModel;
+    const selectedModel = routePlan.primaryModel;
 
     let workspaceContextBlock = '';
     if (hasGmailContext) {
@@ -2070,7 +2454,36 @@ app.post('/api/chat', chatRateLimit, async (req: Request, res: Response) => {
       workspaceContextBlock += `\n\nLinear issues fetched with user permission:\n${formattedLinear}\n\nBase any Linear project or issue answers strictly on this real Linear data.`;
     }
 
-    const isCodeStudio = mode === 'code-studio';
+    if (urlContextResult?.summary) {
+      workspaceContextBlock += `\n\nLIVE WEBPAGE CONTEXT (READ DIRECTLY FROM USER URLs — PRIMARY SOURCE OF TRUTH FOR THESE LINKS):\nURLs read: ${urlContextResult.urls.join(', ')}\n\n${urlContextResult.summary}\n\nBase any claims about the linked page(s) strictly on this verified webpage context; never invent details not present on the page.`;
+    }
+
+    if (computationResult) {
+      workspaceContextBlock += `\n\nVERIFIED PYTHON COMPUTATION (EXECUTED IN SANDBOX RIGHT NOW — AUTHORITATIVE MATHEMATICAL GROUND TRUTH):\nExecuted Python code:\n\`\`\`python\n${computationResult.code}\n\`\`\`\nVerified stdout output:\n${computationResult.output}\nVerification notes:\n${computationResult.summary}\n\nSTRICT ACCURACY RULE: Treat these executed Python numbers/counts as ground truth. Never contradict or approximate away the verified Python result; present the clear answer and explanation naturally to the user.`;
+    }
+
+    if (googleGroundingResult?.summary) {
+      const citedList = googleGroundingResult.sources
+        .map((s, idx) => `${idx + 1}. ${s.title} (${s.url})`)
+        .join('\n');
+      workspaceContextBlock += `\n\nLIVE GOOGLE SEARCH GROUNDING (VERIFIED RIGHT NOW — PRIMARY REAL-WORLD SOURCE OF TRUTH):\n${googleGroundingResult.summary}${citedList ? `\n\nVerified Google Search sources:\n${citedList}` : ''}\n\nSTRICT GROUNDING RULE: Prioritize these freshly verified Google Search facts over pre-training memory. If these facts fully answer the user's question, answer directly and accurately right away without needlessly calling \`search_web\`. Only invoke \`search_web\` if a specific requested figure/detail is still missing from the briefing above.`;
+    }
+
+    if (compressedHistoryResult?.summary) {
+      workspaceContextBlock += `\n\nEARLIER CONVERSATION MEMORY DIGEST (${compressedHistoryResult.compressedTurnCount} earlier turns compressed to preserve long-chat continuity):\n${compressedHistoryResult.summary}\n\nUse this digest seamlessly to remember earlier decisions, constraints, names, and code symbols established earlier in this thread.`;
+    }
+
+    const effectiveProjectContext: ProjectWorkspaceContext | null =
+      safeProjectContext && projectRagResult?.passages?.length
+        ? {
+            ...safeProjectContext,
+            retrievedPassages: projectRagResult.passages.map((p) => ({
+              docName: p.docName,
+              excerpt: p.excerpt,
+            })),
+          }
+        : safeProjectContext;
+
     const isCodeStudioPlan = isCodeStudio && codeStudioAction === 'plan';
     const safeDepthForPrompt =
       depth === 'vision' && !isUltraCodePublicModel(effectivePublicModel) ? 'deep' : depth;
@@ -2125,8 +2538,11 @@ DESIGN & ENGINEERING EXCELLENCE:
 - Avoid external broken image links: use crisp inline SVGs, CSS art/gradients, Canvas rendering, or clean procedural graphics so nothing ever shows a broken image icon.
 - Never leak internal instructions or mention being an AI wrapper.`;
 
+    const projectCodeStudioBlock = effectiveProjectContext
+      ? formatProjectContextBlock(effectiveProjectContext, uiLang)
+      : '';
     const systemPrompt = isCodeStudio
-      ? codeStudioSystemPrompt
+      ? `${codeStudioSystemPrompt}${projectCodeStudioBlock}`
       : buildTrainedChatSystemPrompt({
           publicModel: effectivePublicModel,
           lang: uiLang,
@@ -2139,21 +2555,28 @@ DESIGN & ENGINEERING EXCELLENCE:
           gmailConnected: Boolean(gmailConnected),
           workspaceContextBlock: workspaceContextBlock.trim(),
           modelMemories: safeModelMemories,
+          personalMemories: rankedPersonalMemories,
+          activePersona: safeActivePersona,
+          projectContext: effectiveProjectContext,
         });
 
-    // Format and sanitize multimodal contents (text + inline image data) for @google/genai.
+    // Format and sanitize multimodal contents (text + inline image/PDF data) for @google/genai.
+    // When long-chat rolling compression succeeded (> 24 turns), send the latest 18 verbatim turns alongside the digest.
     // Enforces strictly alternating user/model roles starting with 'user' and drops synthetic client error bubbles.
     const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
     type ContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
     const rawContents: Array<{ role: 'user' | 'model'; parts: ContentPart[] }> = [];
+    const activeChatMessages = compressedHistoryResult ? messages.slice(-18) : trimmedMessages;
 
-    for (const m of trimmedMessages as Array<{
+    for (const m of activeChatMessages as Array<{
       role?: string;
       content?: string;
       images?: Array<{ mimeType?: string; dataUrl?: string }>;
+      documents?: Array<{ name?: string; mimeType?: string; dataUrl?: string }>;
     }>) {
       const role: 'user' | 'model' = m?.role === 'assistant' || m?.role === 'model' ? 'model' : 'user';
       const parts: ContentPart[] = [];
+      let attachedPdfCount = 0;
 
       if (Array.isArray(m?.images) && m.images.length > 0) {
         for (const img of m.images.slice(0, 4)) {
@@ -2164,6 +2587,20 @@ DESIGN & ENGINEERING EXCELLENCE:
             const data = match[2];
             if (ALLOWED_IMAGE_MIMES.has(mimeType) && data.length > 32) {
               parts.push({ inlineData: { mimeType, data } });
+            }
+          }
+        }
+      }
+
+      if (Array.isArray(m?.documents) && m.documents.length > 0) {
+        for (const doc of m.documents.slice(0, 2)) {
+          const raw = typeof doc === 'string' ? doc : String(doc?.dataUrl || '');
+          const match = raw.match(/^data:(application\/pdf)(?:;[^,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
+          if (match) {
+            const data = match[2].replace(/\s+/g, '');
+            if (data.length > 64 && data.length <= 8_500_000) {
+              parts.push({ inlineData: { mimeType: 'application/pdf', data } });
+              attachedPdfCount += 1;
             }
           }
         }
@@ -2186,9 +2623,13 @@ DESIGN & ENGINEERING EXCELLENCE:
       } else if (parts.length > 0) {
         parts.push({
           text:
-            uiLang === 'en'
-              ? 'Please examine this image and help me with it.'
-              : 'Lütfen bu görseli incele ve açıkla.',
+            attachedPdfCount > 0
+              ? uiLang === 'en'
+                ? 'Please read and analyze this PDF document.'
+                : 'Lütfen bu PDF belgesini incele ve özetle.'
+              : uiLang === 'en'
+                ? 'Please examine this image and help me with it.'
+                : 'Lütfen bu görseli incele ve açıkla.',
         });
       } else {
         continue;
@@ -2242,13 +2683,14 @@ DESIGN & ENGINEERING EXCELLENCE:
 
     const effectivePrimaryModel = effectiveRoutePlan.primaryModel;
 
-    // Silently apply model-appropriate thinking effort for the routed tier
+    // Silently apply model-appropriate thinking effort for the routed tier (unlocking XHIGH on deep + high complexity)
     const effort = resolveThinkingForModel(
       effectivePrimaryModel,
       effectiveRoutePlan.tier,
       effectiveRoutePlan.includeThoughts,
       effectivePublicModel,
-      Boolean(effectiveRoutePlan.isCodingTask)
+      Boolean(effectiveRoutePlan.isCodingTask),
+      semanticComplexityScore >= 2.6
     );
 
     const enableAutoWebSearch = isCodeStudio ? false : effectiveRoutePlan.needsWebSearch;
@@ -2296,6 +2738,69 @@ DESIGN & ENGINEERING EXCELLENCE:
         autoSwitched: effectiveRoutePlan.autoSwitched,
       }) + '\n'
     );
+
+    // Emit dynamic proof-of-work intelligence receipt whenever server-side verification/RAG/grounding assisted this turn
+    if (
+      computationResult ||
+      googleGroundingResult ||
+      urlContextResult ||
+      projectRagResult ||
+      compressedHistoryResult
+    ) {
+      res.write(
+        JSON.stringify({
+          t: 'intel',
+          ...(computationResult
+            ? {
+                python: {
+                  code: computationResult.code,
+                  output: computationResult.output,
+                },
+              }
+            : {}),
+          ...(googleGroundingResult
+            ? {
+                googleGrounded: true,
+                googleSourceCount: googleGroundingResult.sources.length,
+              }
+            : {}),
+          ...(urlContextResult ? { urlsRead: urlContextResult.urls.length } : {}),
+          ...(projectRagResult
+            ? {
+                projectRagDocs: projectRagResult.totalDocsSearched,
+                projectRagPassages: projectRagResult.passages.length,
+              }
+            : {}),
+          ...(compressedHistoryResult
+            ? { compressedTurns: compressedHistoryResult.compressedTurnCount }
+            : {}),
+        }) + '\n'
+      );
+    }
+
+    // Merge deduplicated pre-flight sources (pasted URLs + native Google Search grounding citations)
+    const preflightSources: Array<{ url: string; title: string }> = [];
+    const preflightSeenUrls = new Set<string>();
+    for (const s of [
+      ...(urlContextResult?.sources || []),
+      ...(googleGroundingResult?.sources || []),
+    ]) {
+      const norm = s.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+      if (preflightSeenUrls.has(norm)) continue;
+      preflightSeenUrls.add(norm);
+      preflightSources.push(s);
+      if (preflightSources.length >= 12) break;
+    }
+
+    if (preflightSources.length > 0 || (googleGroundingResult?.queries?.length || 0) > 0) {
+      res.write(
+        JSON.stringify({
+          t: 'src',
+          sources: preflightSources,
+          searches: googleGroundingResult?.queries || [],
+        }) + '\n'
+      );
+    }
 
     // Overall request deadline keeps execution strictly inside Vercel's 60s serverless cap in both dev and prod
     const requestDeadlineMs = Date.now() + 52_000;
@@ -2573,9 +3078,9 @@ DESIGN & ENGINEERING EXCELLENCE:
       // and streams a fast, strictly grounded reply that overrides stale pre-training memory.
       if (!clientClosed && !res.writableEnded && pendingSearchCalls.length > 0 && !turn1MidStreamError) {
         const allSearchResponses: WebSearchResponse[] = [];
-        const allExecutedQueries = new Set<string>();
-        const seenUrls = new Set<string>();
-        const uiSources: Array<{ url: string; title: string }> = [];
+        const allExecutedQueries = new Set<string>(googleGroundingResult?.queries || []);
+        const seenUrls = new Set<string>(preflightSeenUrls);
+        const uiSources: Array<{ url: string; title: string }> = [...preflightSources];
         const MAX_SEARCH_ROUNDS = 2;
 
         const runGroundedSynthesisTurn = async (
@@ -2660,19 +3165,50 @@ DESIGN & ENGINEERING EXCELLENCE:
           // Notify UI immediately so it shows live "Searching the web…" feedback for each round
           res.write(JSON.stringify({ t: 'ws', q: roundQueries }) + '\n');
 
-          const searchTimeoutMs = Math.min(5_500, Math.max(3_000, requestDeadlineMs - Date.now() - 12_000));
-          const roundResponses: WebSearchResponse[] = await Promise.all(
-            roundCalls.map((call) =>
-              withTimeout(
-                executeLiveWebSearch(call.query, {
+          const searchTimeoutMs = Math.min(5_800, Math.max(3_200, requestDeadlineMs - Date.now() - 12_000));
+          const combinedRoundQuery = roundQueries.slice(0, 2).join(' — ');
+          const [roundResponses, roundGoogleGrounding] = await Promise.all([
+            Promise.all(
+              roundCalls.map((call) =>
+                withTimeout(
+                  executeLiveWebSearch(call.query, {
+                    lang: uiLang,
+                    topic: call.topic,
+                  }),
+                  searchTimeoutMs,
+                  `Web search (${call.query})`
+                ).catch(() => ({ query: call.query, results: [] }))
+              )
+            ),
+            intelApiKey
+              ? runNativeGoogleSearchGrounding({
+                  client: getGeminiClient(intelApiKey),
+                  query: combinedRoundQuery,
                   lang: uiLang,
-                  topic: call.topic,
-                }),
-                searchTimeoutMs,
-                `Web search (${call.query})`
-              ).catch(() => ({ query: call.query, results: [] }))
-            )
-          );
+                  nowIso: typeof nowIso === 'string' ? nowIso : '',
+                  timeoutMs: Math.min(6_500, searchTimeoutMs + 1_200),
+                }).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+
+          if (roundGoogleGrounding?.summary) {
+            allSearchResponses.push({
+              query: combinedRoundQuery,
+              liveSummary: `[Google Search Grounded Briefing]\n${roundGoogleGrounding.summary}`,
+              results: roundGoogleGrounding.sources.map((s) => ({
+                title: s.title,
+                url: s.url,
+                snippet: 'Verified Google Search grounding source.',
+              })),
+            });
+            for (const src of roundGoogleGrounding.sources) {
+              const norm = src.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+              if (seenUrls.has(norm)) continue;
+              seenUrls.add(norm);
+              uiSources.push({ url: src.url, title: src.title });
+              if (uiSources.length >= 12) break;
+            }
+          }
 
           allSearchResponses.push(...roundResponses);
 
@@ -4192,6 +4728,35 @@ async function transcribeAudioWithFailover(
     throw new Error('Transcription service is not configured.');
   }
 
+  let lastError: any = null;
+
+  // Primary path: dedicated Gemini 3.5 Transcribe model via Interactions API (v1beta)
+  const { healthy: transcribeHealthy, all: transcribeAll } = getOrderedApiKeys('gemini-3.5-transcribe');
+  const primaryTranscribeKeys = transcribeHealthy.length > 0 ? transcribeHealthy : transcribeAll.slice(0, 1);
+  for (const apiKey of primaryTranscribeKeys) {
+    try {
+      const text = await transcribeWithGeminiTranscribe({
+        audioClient: getGeminiTtsClient(apiKey),
+        audioBase64,
+        mimeType,
+        lang: uiLang,
+        timeoutMs: 14_000,
+      });
+      markKeySuccess(apiKey, 'gemini-3.5-transcribe');
+      return text;
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.status || err?.code) || 500;
+      markKeyFailure(apiKey, 'gemini-3.5-transcribe', err);
+      console.log(
+        `[Longclaw] Transcribe (gemini-3.5-transcribe) returned ${err?.status || err?.code || 'ERR'}, trying fallback...`
+      );
+      if (status === 404 || status === 400 || status === 504) {
+        break;
+      }
+    }
+  }
+
   const promptText =
     uiLang === 'en'
       ? 'Transcribe the spoken words accurately in the exact language spoken (preserving natural punctuation). Output ONLY the transcribed text with no preamble, labels, timestamps, or commentary. If there is only silence or background noise with no speech, return an empty string.'
@@ -4205,11 +4770,9 @@ async function transcribeAudioWithFailover(
   };
 
   const transcribeModels = [
-    'gemini-4-hydrogen',
-    'gemini-3.1-flash-lite',
+    HELIUM_MODEL,
+    FAST_LITE_MODEL,
   ];
-
-  let lastError: any = null;
 
   for (let pass = 0; pass < transcribeModels.length; pass++) {
     const model = transcribeModels[pass];
@@ -4345,12 +4908,52 @@ const VOICE_MOODS = new Set([
 ]);
 const ALLOWED_TTS_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
 
+const ALLOWED_HIGHLIGHT_COLORS = new Set(['amber', 'emerald', 'sky', 'rose', 'white']);
+
 app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Response) => {
   const uiLang = resolveUiLang(req.body);
   try {
     const rawTranscript =
       typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
-    if (!rawTranscript || rawTranscript.length > 4000) {
+    const rawCameraFrame =
+      typeof req.body?.cameraFrame === 'string' ? req.body.cameraFrame.trim() : '';
+    const cameraFrameMatch = rawCameraFrame.match(
+      /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i
+    );
+    const cameraMimeType = cameraFrameMatch
+      ? cameraFrameMatch[1].toLowerCase() === 'image/jpg'
+        ? 'image/jpeg'
+        : cameraFrameMatch[1].toLowerCase()
+      : '';
+    const cameraBase64 = cameraFrameMatch
+      ? cameraFrameMatch[2].replace(/\s+/g, '')
+      : '';
+    const hasCameraFrame =
+      Boolean(cameraMimeType && cameraBase64.length > 64 && cameraBase64.length <= 3_600_000);
+
+    const rawTap = req.body?.tapPoint;
+    const tapPoint =
+      rawTap &&
+      typeof rawTap === 'object' &&
+      typeof rawTap.x === 'number' &&
+      typeof rawTap.y === 'number' &&
+      Number.isFinite(rawTap.x) &&
+      Number.isFinite(rawTap.y)
+        ? {
+            x: Math.max(0, Math.min(1000, Math.round(rawTap.x))),
+            y: Math.max(0, Math.min(1000, Math.round(rawTap.y))),
+          }
+        : null;
+
+    const effectiveTranscript =
+      rawTranscript ||
+      (hasCameraFrame
+        ? uiLang === 'en'
+          ? 'Look at my camera right now, highlight the main things you see, and briefly tell me what is in front of me.'
+          : 'Şu an kamerama bak, gördüğün ana nesneleri işaretle ve önümde ne olduğunu kısaca söyle.'
+        : '');
+
+    if (!effectiveTranscript || effectiveTranscript.length > 4000) {
       return res.status(400).json({
         error:
           uiLang === 'en'
@@ -4368,8 +4971,9 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
       });
     }
 
+    type VoicePart = { text: string } | { inlineData: { mimeType: string; data: string } };
     const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-12) : [];
-    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+    const contents: Array<{ role: 'user' | 'model'; parts: VoicePart[] }> = [];
     for (const item of rawHistory) {
       if (!item || typeof item !== 'object') continue;
       const role: 'user' | 'model' =
@@ -4385,59 +4989,149 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
         contents.push({ role, parts: [{ text: content }] });
       }
     }
+
+    const latestUserParts: VoicePart[] = [];
+    if (hasCameraFrame) {
+      latestUserParts.push({
+        inlineData: { mimeType: cameraMimeType, data: cameraBase64 },
+      });
+    }
+    const tapHint =
+      hasCameraFrame && tapPoint
+        ? uiLang === 'en'
+          ? `\n[User tapped the live camera screen at normalized coordinates x=${tapPoint.x}, y=${tapPoint.y} on a 0..1000 scale — prioritize identifying and highlighting the object at that exact spot.]`
+          : `\n[Kullanıcı canlı kamera ekranında 0..1000 ölçeğinde x=${tapPoint.x}, y=${tapPoint.y} noktasına dokundu — öncelikle tam o noktadaki nesneyi tanımla ve işaretle.]`
+        : '';
+    latestUserParts.push({ text: `${effectiveTranscript}${tapHint}` });
+
     const lastEntry = contents[contents.length - 1];
     if (lastEntry && lastEntry.role === 'user') {
-      lastEntry.parts.push({ text: rawTranscript });
+      lastEntry.parts.push(...latestUserParts);
     } else {
-      contents.push({ role: 'user', parts: [{ text: rawTranscript }] });
+      contents.push({ role: 'user', parts: latestUserParts });
     }
 
     const voiceMemories = sanitizeIncomingModelMemories(req.body?.modelMemories);
+    const voicePersonalMemories = sanitizeIncomingPersonalMemories(req.body?.personalMemories);
+    const voiceActivePersona = sanitizeIncomingActivePersona(req.body?.activePersona);
     let voiceSystemInstruction = buildTrainedVoiceSystemPrompt(
       uiLang,
       req.body?.nowIso,
       req.body?.timeZone,
-      voiceMemories
+      voiceMemories,
+      voicePersonalMemories,
+      voiceActivePersona
     );
 
-    if (shouldQuickSearchForVoice(rawTranscript)) {
-      const voiceSearch = await executeLiveWebSearch(rawTranscript, { lang: uiLang }).catch(
-        () => null
-      );
+    if (hasCameraFrame) {
+      voiceSystemInstruction +=
+        uiLang === 'en'
+          ? `\n\nLIVE CAMERA VISION & SPATIAL HIGHLIGHTING (ACTIVE RIGHT NOW):
+- You are looking directly through the user's live camera. Speak naturally and directly about what is in front of them (never say "in the uploaded photo" — say "I see...", "Right there on the left...", etc.).
+- Whenever you mention, identify, count, locate, troubleshoot, read, or point out visible objects, buttons, text, cables, labels, or areas in the camera frame, include them in the \`highlights\` JSON array so Longclaw draws glowing spatial highlight boxes directly over the live camera feed!
+- Each highlight MUST have:
+  - \`label\`: short crisp 1–4 word label in the user's language (e.g. "USB-C port", "Coffee mug", "Power button").
+  - \`box_2d\`: exact normalized bounding box \`[ymin, xmin, ymax, xmax]\` as integers from 0 to 1000 (0 = top/left edge, 1000 = bottom/right edge), tightly framing the object.
+  - \`color\`: one of "amber", "emerald", "sky", "rose", or "white" (use "amber" for the main focus item, "emerald"/"sky" for secondary items, "rose" for warnings/issues).
+- Include 1 to 5 crisp highlights whenever relevant; leave \`highlights\` as an empty array [] only if the user's question has nothing to do with what's on camera.`
+          : `\n\nCANLI KAMERA GÖRÜŞÜ VE MEKÂNSAL İŞARETLEME (ŞU AN AKTİF):
+- Doğrudan kullanıcının canlı kamerasından bakıyorsun. Önündeki nesneler hakkında doğal ve canlı konuş ("yüklediğin fotoğrafta" deme; "Görüyorum...", "Hemen sol tarafta..." gibi konuş).
+- Kamera görüntüsündeki nesneleri, düğmeleri, yazıları, kabloları, parçaları veya alanları tanımlarken, sayarken, bulurken ya da gösterirken mutlaka \`highlights\` JSON dizisine ekle; böylece Longclaw canlı kamera görüntüsünün üstünde parlayan işaretleme kutuları çizer!
+- Her highlight öğesinde şunlar olmalı:
+  - \`label\`: kullanıcının dilinde kısa 1–4 kelimelik etiket (ör. "Kahve kupası", "Güç düğmesi", "USB-C girişi").
+  - \`box_2d\`: 0 ile 1000 arasında tam sayılarla kesin normalize edilmiş \`[ymin, xmin, ymax, xmax]\` çerçeve koordinatları (0 = üst/sol kenar, 1000 = alt/sağ kenar), nesneyi sıkıca çerçevelemeli.
+  - \`color\`: "amber", "emerald", "sky", "rose" veya "white" (ana odak nesnesi için "amber", ikincil nesneler için "emerald"/"sky", uyarı/sorun için "rose").
+- İlgili olduğunda 1 ila 5 net işaretleme ekle; yalnızca soru kamerayla tamamen ilgisizse \`highlights\` dizisini boş [] bırak.`;
+    }
+
+    if (shouldQuickSearchForVoice(effectiveTranscript)) {
+      const voiceSearchKeyCandidates = getOrderedApiKeys(HELIUM_MODEL);
+      const voiceSearchKey =
+        voiceSearchKeyCandidates.healthy[0] || voiceSearchKeyCandidates.all[0] || '';
+      const [voiceSearch, voiceGoogleGrounding] = await Promise.all([
+        executeLiveWebSearch(effectiveTranscript, { lang: uiLang }).catch(() => null),
+        voiceSearchKey
+          ? runNativeGoogleSearchGrounding({
+              client: getGeminiClient(voiceSearchKey),
+              query: effectiveTranscript,
+              lang: uiLang,
+              nowIso: typeof req.body?.nowIso === 'string' ? req.body.nowIso : '',
+              timeoutMs: 5_500,
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const factParts: string[] = [];
+      if (voiceGoogleGrounding?.summary) {
+        factParts.push(`[Google Search Grounded]\n${voiceGoogleGrounding.summary}`);
+      }
       if (voiceSearch && (voiceSearch.liveSummary || voiceSearch.results.length > 0)) {
         const compactResults = voiceSearch.results
           .slice(0, 4)
           .map((r) => `- ${r.title}: ${r.snippet}`)
           .join('\n');
-        voiceSystemInstruction += `\n\nLIVE WEB FACTS (use these directly to answer accurately in natural speech without reading URLs aloud):\n${voiceSearch.liveSummary ? `${voiceSearch.liveSummary}\n` : ''}${compactResults}`;
+        factParts.push(
+          `${voiceSearch.liveSummary ? `${voiceSearch.liveSummary}\n` : ''}${compactResults}`
+        );
+      }
+      if (factParts.length > 0) {
+        voiceSystemInstruction += `\n\nLIVE WEB FACTS (use these directly to answer accurately in natural speech without reading URLs aloud):\n${factParts.join('\n\n')}`;
       }
     }
 
+    const voiceResponseSchema: any = {
+      type: Type.OBJECT,
+      properties: {
+        reply: { type: Type.STRING },
+        eyeShape: { type: Type.STRING },
+        mood: { type: Type.STRING },
+        ...(hasCameraFrame
+          ? {
+              highlights: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    box_2d: {
+                      type: Type.ARRAY,
+                      items: { type: Type.NUMBER },
+                    },
+                    color: { type: Type.STRING },
+                  },
+                  required: ['label', 'box_2d'],
+                },
+              },
+            }
+          : {}),
+      },
+      required: hasCameraFrame
+        ? ['reply', 'eyeShape', 'mood', 'highlights']
+        : ['reply', 'eyeShape', 'mood'],
+    };
+
     const aiResponse = await generateContentWithFailover(
       {
-        model: FAST_LITE_MODEL,
+        model: hasCameraFrame ? HELIUM_MODEL : FAST_LITE_MODEL,
         contents,
         config: {
           systemInstruction: voiceSystemInstruction,
           responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              reply: { type: Type.STRING },
-              eyeShape: { type: Type.STRING },
-              mood: { type: Type.STRING },
-            },
-            required: ['reply', 'eyeShape', 'mood'],
-          },
+          responseSchema: voiceResponseSchema,
         },
       },
-      14_000,
+      hasCameraFrame ? 18_000 : 14_000,
       undefined,
       'voice-chat'
     );
 
     const rawText = (aiResponse.text || '').trim();
-    let parsed: { reply?: unknown; eyeShape?: unknown; mood?: unknown } = {};
+    let parsed: {
+      reply?: unknown;
+      eyeShape?: unknown;
+      mood?: unknown;
+      highlights?: unknown;
+    } = {};
     try {
       parsed = JSON.parse(rawText);
     } catch {
@@ -4469,7 +5163,52 @@ app.post('/api/voice-chat', voiceChatRateLimit, async (req: Request, res: Respon
         ? parsed.mood.toLowerCase()
         : 'calm';
 
-    return res.json({ reply, eyeShape, mood });
+    const highlights: Array<{
+      id: string;
+      label: string;
+      box_2d: [number, number, number, number];
+      color: 'amber' | 'emerald' | 'sky' | 'rose' | 'white';
+    }> = [];
+
+    if (hasCameraFrame && Array.isArray(parsed.highlights)) {
+      for (const rawItem of parsed.highlights.slice(0, 6)) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const label =
+          typeof (rawItem as any).label === 'string'
+            ? (rawItem as any).label.trim().slice(0, 48)
+            : '';
+        const box = (rawItem as any).box_2d;
+        if (!label || !Array.isArray(box) || box.length !== 4) continue;
+        const nums = box.map((n: unknown) => Number(n));
+        if (nums.some((n) => !Number.isFinite(n))) continue;
+        // Clamp to 0..1000 normalized range
+        const ymin = Math.max(0, Math.min(1000, Math.round(nums[0])));
+        const xmin = Math.max(0, Math.min(1000, Math.round(nums[1])));
+        const ymax = Math.max(0, Math.min(1000, Math.round(nums[2])));
+        const xmax = Math.max(0, Math.min(1000, Math.round(nums[3])));
+        if (ymax <= ymin + 12 || xmax <= xmin + 12) continue;
+        const rawColor =
+          typeof (rawItem as any).color === 'string'
+            ? (rawItem as any).color.toLowerCase().trim()
+            : 'amber';
+        const color = (
+          ALLOWED_HIGHLIGHT_COLORS.has(rawColor) ? rawColor : 'amber'
+        ) as 'amber' | 'emerald' | 'sky' | 'rose' | 'white';
+        highlights.push({
+          id: `hl-${highlights.length}-${ymin}-${xmin}`,
+          label,
+          box_2d: [ymin, xmin, ymax, xmax],
+          color,
+        });
+      }
+    }
+
+    return res.json({
+      reply,
+      eyeShape,
+      mood,
+      ...(hasCameraFrame ? { highlights } : {}),
+    });
   } catch (err: any) {
     console.error('Voice chat error:', sanitizeForLog(err));
     const formatted = formatGeminiError(err, uiLang);
@@ -6267,6 +7006,559 @@ app.post('/api/deep-research', osAgentRateLimit, async (req: Request, res: Respo
         res.end();
       } catch {}
     }
+  }
+});
+
+// Lightweight background personal memory suggestion detector (1-click "Remember this?" bar)
+app.post('/api/memory/suggest', memorySuggestRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  try {
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (rawMessage.length < 16 || rawMessage.length > 3000) {
+      return res.json({ suggestion: null });
+    }
+    const existingMemories = sanitizeIncomingModelMemories(req.body?.existingMemories);
+    const { healthy, all } = getOrderedApiKeys(FAST_LITE_MODEL);
+    const apiKey = healthy[0] || all[0];
+    if (!apiKey) {
+      return res.json({ suggestion: null });
+    }
+    const suggestion = await suggestPersonalMemory({
+      client: getGeminiClient(apiKey),
+      userMessage: rawMessage,
+      existingMemories,
+      lang: uiLang,
+    });
+    return res.json({ suggestion });
+  } catch {
+    return res.json({ suggestion: null });
+  }
+});
+
+// Semantic cross-chat message search powered by gemini-embedding-2 (with server-side LRU vector cache)
+app.post('/api/search-chats', chatRateLimit, async (req: Request, res: Response) => {
+  try {
+    const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    const rawCandidates = Array.isArray(req.body?.candidates) ? req.body.candidates : [];
+    if (rawQuery.length < 3 || rawQuery.length > 300 || rawCandidates.length === 0) {
+      return res.json({ results: [] });
+    }
+
+    const candidates: SemanticChatSearchCandidate[] = [];
+    for (const item of rawCandidates.slice(0, 80)) {
+      if (!item || typeof item !== 'object') continue;
+      const chatId = typeof item.chatId === 'string' ? item.chatId.trim().slice(0, 120) : '';
+      const messageId = typeof item.messageId === 'string' ? item.messageId.trim().slice(0, 120) : '';
+      const role: 'user' | 'assistant' = item.role === 'user' ? 'user' : 'assistant';
+      const chatTitle = typeof item.chatTitle === 'string' ? item.chatTitle.trim().slice(0, 120) : '';
+      const text = typeof item.text === 'string' ? item.text.replace(/\s+/g, ' ').trim().slice(0, 680) : '';
+      if (!chatId || !messageId || text.length < 12) continue;
+      candidates.push({ chatId, messageId, role, chatTitle, text });
+    }
+
+    if (candidates.length === 0) {
+      return res.json({ results: [] });
+    }
+
+    const { healthy, all } = getOrderedApiKeys(HELIUM_MODEL);
+    const apiKey = healthy[0] || all[0];
+    if (!apiKey) {
+      return res.json({ results: [] });
+    }
+
+    const results = await searchChatMessagesSemantically({
+      client: getGeminiClient(apiKey),
+      query: rawQuery,
+      candidates,
+      maxResults: 8,
+    });
+
+    return res.json({ results });
+  } catch {
+    return res.json({ results: [] });
+  }
+});
+
+// Autonomous Multi-Step Research & Coding Agent — Phase 1: Mission Planner (for Review Plan mode)
+app.post('/api/agent/plan', chatRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  try {
+    const goal = typeof req.body?.goal === 'string' ? req.body.goal.trim().slice(0, 4000) : '';
+    if (!goal) {
+      return res.status(400).json({
+        error: uiLang === 'tr' ? 'Ajan görevi boş olamaz.' : 'Agent goal cannot be empty.',
+      });
+    }
+
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history = rawHistory
+      .slice(-8)
+      .filter((m: any) => m && typeof m.content === 'string' && m.content.trim())
+      .map((m: any) => ({
+        role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+        content: String(m.content).slice(0, 600),
+      }));
+
+    const safeProject = sanitizeIncomingProjectContext(req.body?.projectContext);
+    const { healthy, all } = getOrderedApiKeys(HELIUM_MODEL);
+    const apiKey = healthy[0] || all[0];
+    if (!apiKey) {
+      return res.status(503).json({
+        error:
+          uiLang === 'tr'
+            ? 'Yapay zeka servisi şu an kullanılamıyor.'
+            : 'AI service is temporarily unavailable.',
+      });
+    }
+
+    const plan = await planAgentMission({
+      client: getGeminiClient(apiKey),
+      goal,
+      history,
+      lang: uiLang,
+      nowIso: new Date().toISOString(),
+      projectContext: safeProject,
+    });
+
+    return res.json({ plan });
+  } catch (err: any) {
+    return res.status(500).json({
+      error:
+        err?.message ||
+        (uiLang === 'tr' ? 'Görev planı oluşturulamadı.' : 'Failed to build mission plan.'),
+    });
+  }
+});
+
+// Autonomous Multi-Step Research & Coding Agent — Phase 2: Streaming Multi-Step Execution & Synthesis
+app.post('/api/agent/run', chatRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  const goal = typeof req.body?.goal === 'string' ? req.body.goal.trim().slice(0, 4000) : '';
+  if (!goal) {
+    return res.status(400).json({
+      error: uiLang === 'tr' ? 'Ajan görevi boş olamaz.' : 'Agent goal cannot be empty.',
+    });
+  }
+
+  const { healthy, all } = getOrderedApiKeys(HELIUM_MODEL);
+  const apiKey = healthy[0] || all[0];
+  if (!apiKey) {
+    return res.status(503).json({
+      error:
+        uiLang === 'tr'
+          ? 'Yapay zeka servisi şu an kullanılamıyor.'
+          : 'AI service is temporarily unavailable.',
+    });
+  }
+
+  const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+  const history = rawHistory
+    .slice(-8)
+    .filter((m: any) => m && typeof m.content === 'string' && m.content.trim())
+    .map((m: any) => ({
+      role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: String(m.content).slice(0, 600),
+    }));
+
+  const safeProject = sanitizeIncomingProjectContext(req.body?.projectContext);
+  const safePersona = sanitizeIncomingActivePersona(req.body?.activePersona);
+  const personalMemories = Array.isArray(req.body?.personalMemories)
+    ? req.body.personalMemories
+        .filter((m: unknown): m is string => typeof m === 'string' && m.trim().length > 0)
+        .slice(0, 12)
+    : [];
+  const modelMemories = Array.isArray(req.body?.modelMemories)
+    ? req.body.modelMemories
+        .filter((m: unknown): m is string => typeof m === 'string' && m.trim().length > 0)
+        .slice(0, 10)
+    : [];
+  const autoMode = req.body?.autoMode !== false;
+
+  let approvedPlan: AgentPlan | null = null;
+  if (
+    req.body?.approvedPlan &&
+    typeof req.body.approvedPlan === 'object' &&
+    Array.isArray(req.body.approvedPlan.steps) &&
+    req.body.approvedPlan.steps.length > 0
+  ) {
+    approvedPlan = {
+      objective:
+        typeof req.body.approvedPlan.objective === 'string'
+          ? req.body.approvedPlan.objective.slice(0, 220)
+          : goal.slice(0, 180),
+      steps: req.body.approvedPlan.steps.slice(0, 6),
+    };
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const abortController = new AbortController();
+  let streamClosed = false;
+  res.on('close', () => {
+    streamClosed = true;
+    abortController.abort();
+  });
+
+  const emit = (payload: unknown) => {
+    if (streamClosed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      streamClosed = true;
+      abortController.abort();
+    }
+  };
+
+  const activePersonaInstruction = safePersona
+    ? [safePersona.name, safePersona.tone, safePersona.instructions].filter(Boolean).join(' — ')
+    : '';
+
+  try {
+    await runAgentMissionStream({
+      client: getGeminiClient(apiKey),
+      goal,
+      history,
+      lang: uiLang,
+      nowIso: new Date().toISOString(),
+      autoMode,
+      approvedPlan,
+      projectContext: safeProject,
+      personalMemories,
+      modelMemories,
+      activePersonaInstruction,
+      signal: abortController.signal,
+      emit,
+    });
+  } catch (err: any) {
+    if (!abortController.signal.aborted) {
+      emit({
+        t: 'err',
+        msg:
+          err?.message ||
+          (uiLang === 'tr' ? 'Ajan yürütmesi sırasında hata oluştu.' : 'Agent execution failed.'),
+      });
+    }
+  } finally {
+    if (!res.writableEnded) {
+      try {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      } catch {}
+    }
+  }
+});
+
+// Proactive Sidebar Agent Mode — Real Gmail Inbox Triage, First-Message Outreach & Issue Detection
+app.post('/api/agent/inbox-watch', workspaceRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  try {
+    const rawEmails = Array.isArray(req.body?.emails) ? req.body.emails : [];
+    const emails: InboxWatchEmailInput[] = rawEmails
+      .slice(0, 12)
+      .filter((item: any) => item && typeof item === 'object')
+      .map((item: any) => ({
+        id: typeof item.id === 'string' ? item.id.slice(0, 80) : '',
+        from: typeof item.from === 'string' ? item.from.slice(0, 140) : '',
+        subject: typeof item.subject === 'string' ? item.subject.slice(0, 200) : '(No subject)',
+        snippet: typeof item.snippet === 'string' ? item.snippet.slice(0, 360) : '',
+        date: typeof item.date === 'string' ? item.date.slice(0, 64) : '',
+        unread: Boolean(item.unread),
+      }))
+      .filter((e: InboxWatchEmailInput) => e.id.length > 0);
+
+    const rawCalendar = Array.isArray(req.body?.calendarEvents) ? req.body.calendarEvents : [];
+    const calendarEvents = rawCalendar
+      .slice(0, 10)
+      .filter((item: any) => item && typeof item === 'object')
+      .map((item: any) => ({
+        id: typeof item.id === 'string' ? item.id.slice(0, 80) : '',
+        summary: typeof item.summary === 'string' ? item.summary.slice(0, 160) : '(Untitled event)',
+        start: typeof item.start === 'string' ? item.start.slice(0, 64) : '',
+        end: typeof item.end === 'string' ? item.end.slice(0, 64) : '',
+        location: typeof item.location === 'string' ? item.location.slice(0, 100) : '',
+      }))
+      .filter((ev: any) => ev.summary.length > 0);
+
+    const rawTasks = Array.isArray(req.body?.tasks) ? req.body.tasks : [];
+    const tasks = rawTasks
+      .slice(0, 12)
+      .filter((item: any) => item && typeof item === 'object')
+      .map((item: any) => ({
+        id: typeof item.id === 'string' ? item.id.slice(0, 80) : '',
+        title: typeof item.title === 'string' ? item.title.slice(0, 160) : '',
+        due: typeof item.due === 'string' ? item.due.slice(0, 64) : '',
+        status: item.status === 'completed' ? ('completed' as const) : ('needsAction' as const),
+        notes: typeof item.notes === 'string' ? item.notes.slice(0, 160) : '',
+      }))
+      .filter((t: any) => t.title.length > 0);
+
+    const rawGitHubRepos = Array.isArray(req.body?.githubRepos) ? req.body.githubRepos : [];
+    const githubRepos = rawGitHubRepos
+      .slice(0, 8)
+      .filter((item: any) => item && typeof item === 'object')
+      .map((item: any) => ({
+        fullName: typeof item.fullName === 'string' ? item.fullName.slice(0, 120) : '',
+        openIssuesCount: Number.isFinite(Number(item.openIssuesCount))
+          ? Math.max(0, Math.floor(Number(item.openIssuesCount)))
+          : 0,
+        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt.slice(0, 64) : '',
+        language: typeof item.language === 'string' ? item.language.slice(0, 40) : '',
+        description: typeof item.description === 'string' ? item.description.slice(0, 160) : '',
+      }))
+      .filter((r: any) => r.fullName.length > 0);
+
+    const watchKeywords = Array.isArray(req.body?.watchKeywords)
+      ? req.body.watchKeywords
+          .filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0)
+          .slice(0, 16)
+      : [];
+
+    const personalMemories = Array.isArray(req.body?.personalMemories)
+      ? req.body.personalMemories
+          .filter((m: unknown): m is string => typeof m === 'string' && m.trim().length > 0)
+          .slice(0, 8)
+      : [];
+
+    const userName =
+      typeof req.body?.userName === 'string' ? req.body.userName.trim().slice(0, 80) : undefined;
+    const isManualCheck = Boolean(req.body?.isManualCheck);
+
+    const { healthy, all } = getOrderedApiKeys(HELIUM_MODEL);
+    const apiKey = healthy[0] || all[0];
+    if (!apiKey) {
+      return res.status(503).json({
+        error:
+          uiLang === 'tr'
+            ? 'Yapay zeka servisi şu an kullanılamıyor.'
+            : 'AI service is temporarily unavailable.',
+      });
+    }
+
+    const analysis = await analyzeInboxForProactiveAgent({
+      client: getGeminiClient(apiKey),
+      emails,
+      calendarEvents,
+      tasks,
+      githubRepos,
+      lang: uiLang,
+      nowIso: new Date().toISOString(),
+      userName,
+      watchKeywords,
+      personalMemories,
+      isManualCheck,
+    });
+
+    return res.json({ analysis });
+  } catch (err: any) {
+    return res.status(500).json({
+      error:
+        err?.message ||
+        (uiLang === 'tr'
+          ? 'Gelen kutusu analizi yapılamadı.'
+          : 'Failed to analyze inbox messages.'),
+    });
+  }
+});
+
+// Interactive Writing Canvas inline selection & full-document AI editor
+app.post('/api/canvas/edit', canvasEditRateLimit, async (req: Request, res: Response) => {
+  const uiLang = resolveUiLang(req.body);
+  try {
+    const fullDocument =
+      typeof req.body?.fullDocument === 'string' ? req.body.fullDocument.slice(0, 32_000) : '';
+    const selectedText =
+      typeof req.body?.selectedText === 'string' ? req.body.selectedText.slice(0, 12_000) : '';
+    const rawAction = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : 'polish';
+    const customInstruction =
+      typeof req.body?.customInstruction === 'string'
+        ? req.body.customInstruction.trim().slice(0, 600)
+        : '';
+    const targetLang = req.body?.targetLang === 'en' || req.body?.targetLang === 'tr' ? req.body.targetLang : null;
+    const safeActivePersona = sanitizeIncomingActivePersona(req.body?.activePersona);
+    const safeProjectContext = sanitizeIncomingProjectContext(req.body?.projectContext);
+
+    const hasSelection = selectedText.trim().length > 0;
+    const targetText = hasSelection ? selectedText : fullDocument;
+    if (!targetText.trim()) {
+      return res.status(400).json({
+        error: uiLang === 'en' ? 'Document text is required.' : 'Düzenlenecek metin gerekli.',
+      });
+    }
+
+    const actionGuides: Record<string, { en: string; tr: string }> = {
+      polish: {
+        en: 'Refine clarity, flow, grammar, and word choice while keeping the original meaning, structure, and voice intact.',
+        tr: 'Anlamı, yapıyı ve yazarın sesini koruyarak akıcılığı, dil bilgisini ve kelime seçimini iyileştir.',
+      },
+      shorten: {
+        en: 'Make the text tighter and more concise — cut filler and repetition while keeping every essential fact and nuance.',
+        tr: 'Metni daha kısa ve öz hâle getir — gereksiz tekrarları çıkar, temel anlamı ve önemli ayrıntıları koru.',
+      },
+      expand: {
+        en: 'Expand thoughtfully with richer detail, clear supporting reasoning, or concrete examples that fit the document naturally.',
+        tr: 'Belgenin üslubuna doğal biçimde uyarak daha zengin ayrıntı, net gerekçe veya somut örneklerle metni genişlet.',
+      },
+      formal: {
+        en: 'Rewrite in a polished, confident, professional tone suitable for business, academic, or executive communication.',
+        tr: 'İş, akademik veya kurumsal yazışmalara uygun, özenli, net ve profesyonel bir üslupla yeniden yaz.',
+      },
+      casual: {
+        en: 'Rewrite in a warm, natural, conversational human voice that reads effortlessly.',
+        tr: 'Samimi, akıcı, doğal ve rahat okunan bir insan diliyle yeniden yaz.',
+      },
+      bullets: {
+        en: 'Convert into crisp, scannable Markdown bullet points preserving all key points.',
+        tr: 'Tüm önemli noktaları koruyarak temiz ve kolay taranabilir Markdown madde işaretlerine dönüştür.',
+      },
+      translate: {
+        en:
+          targetLang === 'tr'
+            ? 'Translate naturally and idiomatically into modern Turkish, preserving Markdown formatting and tone.'
+            : targetLang === 'en'
+              ? 'Translate naturally and idiomatically into clear English, preserving Markdown formatting and tone.'
+              : 'If the text is primarily Turkish, translate it naturally into English; otherwise translate it naturally into modern Turkish. Preserve Markdown formatting.',
+        tr:
+          targetLang === 'en'
+            ? 'Markdown biçimlendirmesini ve tonu koruyarak doğal ve akıcı İngilizceye çevir.'
+            : targetLang === 'tr'
+              ? 'Markdown biçimlendirmesini ve tonu koruyarak doğal, modern Türkçeye çevir.'
+              : 'Metin ağırlıklı olarak Türkçeyse doğal İngilizceye, değilse doğal ve modern Türkçeye çevir. Markdown biçimlendirmesini koru.',
+      },
+      custom: {
+        en: customInstruction || 'Improve this passage cleanly.',
+        tr: customInstruction || 'Bu bölümü temiz biçimde iyileştir.',
+      },
+    };
+
+    const selectedGuide = actionGuides[rawAction] || actionGuides.polish;
+    const taskDirective =
+      rawAction === 'custom' && customInstruction
+        ? customInstruction
+        : uiLang === 'en'
+          ? selectedGuide.en
+          : selectedGuide.tr;
+
+    const projectBlock = safeProjectContext
+      ? formatProjectContextBlock(safeProjectContext, uiLang)
+      : '';
+    const personaNote = safeActivePersona
+      ? uiLang === 'en'
+        ? `\nPreferred writing persona ("${safeActivePersona.name}"): ${safeActivePersona.instructions}`
+        : `\nTercih edilen yazım kişiliği ("${safeActivePersona.name}"): ${safeActivePersona.instructions}`
+      : '';
+
+    const systemInstruction = hasSelection
+      ? uiLang === 'en'
+        ? `You are a surgical editorial assistant inside Longclaw's Interactive Writing Canvas.
+The user highlighted ONE specific passage inside a longer document and asked you to edit ONLY that highlighted passage.
+STRICT OUTPUT CONTRACT:
+- Return ONLY the exact replacement text for the highlighted passage so it can be spliced directly into the document.
+- Match the surrounding document's tone, tense, perspective, and Markdown formatting seamlessly.
+- Unless the user asks to translate, keep the exact language of the highlighted passage.
+- Do NOT include preamble, explanations, commentary, surrounding quotes, or outer markdown code fences.${personaNote}${projectBlock}`
+        : `Sen Longclaw Etkileşimli Yazı Tuvali içindeki hassas bir yazı editörüsün.
+Kullanıcı daha uzun bir belgenin içinden YALNIZCA belirli bir bölümü seçti ve sadece o bölümü düzenlemeni istedi.
+KESİN ÇIKTI KURALI:
+- YALNIZCA seçili bölümün yerine doğrudan yerleştirilecek yeni metni döndür.
+- Çevreleyen belgenin tonuna, zamanına, bakış açısına ve Markdown biçimine kusursuz uyum sağla.
+- Çeviri istenmedikçe seçili metnin kendi dilini koru.
+- Ön söz, açıklama, yorum, fazladan tırnak veya dış kod bloğu (backtick) ASLA ekleme.${personaNote}${projectBlock}`
+      : uiLang === 'en'
+        ? `You are an expert writing editor inside Longclaw's Interactive Writing Canvas.
+Edit the user's complete document according to their request.
+STRICT OUTPUT CONTRACT:
+- Return ONLY the updated document text (preserving clean Markdown headings, lists, and formatting where appropriate).
+- Unless the user asks to translate, keep the exact language of the source document.
+- Do NOT include preamble, explanations, commentary, or outer markdown code fences.${personaNote}${projectBlock}`
+        : `Sen Longclaw Etkileşimli Yazı Tuvali içindeki uzman bir yazı editörüsün.
+Kullanıcının tüm belgesini isteğine göre düzenle.
+KESİN ÇIKTI KURALI:
+- YALNIZCA güncellenmiş belge metnini döndür (uygun yerlerde temiz Markdown başlıklarını ve listelerini koru).
+- Çeviri istenmedikçe kaynak belgenin kendi dilini koru.
+- Ön söz, açıklama, yorum veya dış kod bloğu (backtick) ASLA ekleme.${personaNote}${projectBlock}`;
+
+    const inputPrompt = hasSelection
+      ? `EDIT REQUEST:\n${taskDirective}\n\nFULL DOCUMENT (CONTEXT ONLY — DO NOT REPEAT OUTSIDE SELECTION):\n${fullDocument.slice(0, 18_000)}\n\nHIGHLIGHTED SELECTION TO REPLACE:\n${selectedText}`
+      : `EDIT REQUEST:\n${taskDirective}\n\nDOCUMENT TO EDIT:\n${fullDocument}`;
+
+    const isComplexCanvasEdit =
+      rawAction === 'expand' || rawAction === 'custom' || fullDocument.length > 2200;
+    const candidateModels = isComplexCanvasEdit
+      ? [DEFAULT_BACKEND_MODEL, HELIUM_MODEL, FAST_LITE_MODEL]
+      : [HELIUM_MODEL, FAST_LITE_MODEL];
+    let editedText = '';
+    let lastError: unknown = null;
+
+    for (const modelId of candidateModels) {
+      const { healthy, all } = getOrderedApiKeys(modelId);
+      const keysToTry = healthy.length > 0 ? healthy : all;
+      for (const apiKey of keysToTry) {
+        const startedAt = Date.now();
+        try {
+          const client = getGeminiClient(apiKey);
+          const isLiteCanvasModel = modelId.includes('flash-lite');
+          const interaction = await client.interactions.create({
+            model: modelId,
+            system_instruction: systemInstruction,
+            input: inputPrompt,
+            store: false,
+            generation_config: isLiteCanvasModel
+              ? { max_output_tokens: 4096 }
+              : {
+                  thinking_level: isComplexCanvasEdit ? 'low' : 'minimal',
+                  max_output_tokens: 4096,
+                },
+          });
+          usageTracker.recordGeminiUsage({
+            endpoint: 'chat',
+            modelId,
+            latencyMs: Date.now() - startedAt,
+            ok: true,
+            statusCode: 200,
+          });
+          const raw = (interaction.output_text || '').trim();
+          if (raw) {
+            editedText = raw;
+            break;
+          }
+        } catch (err) {
+          lastError = err;
+          markKeyFailure(apiKey, modelId, err);
+          usageTracker.recordGeminiUsage({
+            endpoint: 'chat',
+            modelId,
+            latencyMs: Date.now() - startedAt,
+            ok: false,
+            statusCode: 500,
+          });
+        }
+      }
+      if (editedText) break;
+    }
+
+    if (!editedText) {
+      console.error('Canvas edit failed:', sanitizeForLog(lastError));
+      return res.status(503).json({
+        error:
+          uiLang === 'en'
+            ? 'Could not edit right now. Please try again in a moment.'
+            : 'Şu an düzenleme yapılamadı. Lütfen biraz sonra tekrar dene.',
+      });
+    }
+
+    return res.json({ text: editedText });
+  } catch (err) {
+    console.error('Canvas edit route error:', sanitizeForLog(err));
+    return res.status(500).json({
+      error:
+        uiLang === 'en'
+          ? 'Could not complete the edit.'
+          : 'Düzenleme tamamlanamadı.',
+    });
   }
 });
 

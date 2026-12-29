@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  Camera,
+  CameraOff,
   Loader2,
   Mic,
   Repeat,
+  ScanEye,
   Square,
+  SwitchCamera,
   Volume2,
   VolumeX,
   X,
@@ -15,6 +19,7 @@ import { useVoiceInput } from '../hooks/useVoiceInput';
 import { apiUrl, isStaticHostErrorResponse } from '../lib/api';
 import { ModelMemoryItem } from '../lib/firebase';
 import { Language, TRANSLATIONS } from '../lib/i18n';
+import { ActivePersonaPayload } from '../lib/personas';
 import { LIQUID_EASE, LIQUID_MORPH, LIQUID_TAP } from '../lib/motion';
 import {
   detectCommandVisualCue,
@@ -33,12 +38,76 @@ interface VoiceHistoryItem {
   content: string;
 }
 
+type HighlightColor = 'amber' | 'emerald' | 'sky' | 'rose' | 'white';
+
+interface CameraHighlight {
+  id: string;
+  label: string;
+  box_2d: [number, number, number, number];
+  color: HighlightColor;
+}
+
+const HIGHLIGHT_STYLES: Record<
+  HighlightColor,
+  {
+    corner: string;
+    fill: string;
+    border: string;
+    dot: string;
+    badgeBorder: string;
+    glow: string;
+  }
+> = {
+  amber: {
+    corner: 'border-amber-300',
+    fill: 'bg-amber-400/14',
+    border: 'border-amber-300/45',
+    dot: 'bg-amber-300',
+    badgeBorder: 'border-amber-300/60',
+    glow: 'shadow-[0_0_18px_rgba(251,191,36,0.32)]',
+  },
+  emerald: {
+    corner: 'border-emerald-300',
+    fill: 'bg-emerald-400/14',
+    border: 'border-emerald-300/45',
+    dot: 'bg-emerald-300',
+    badgeBorder: 'border-emerald-300/60',
+    glow: 'shadow-[0_0_18px_rgba(52,211,153,0.32)]',
+  },
+  sky: {
+    corner: 'border-sky-300',
+    fill: 'bg-sky-400/14',
+    border: 'border-sky-300/45',
+    dot: 'bg-sky-300',
+    badgeBorder: 'border-sky-300/60',
+    glow: 'shadow-[0_0_18px_rgba(56,189,248,0.34)]',
+  },
+  rose: {
+    corner: 'border-rose-300',
+    fill: 'bg-rose-400/14',
+    border: 'border-rose-300/45',
+    dot: 'bg-rose-300',
+    badgeBorder: 'border-rose-300/60',
+    glow: 'shadow-[0_0_18px_rgba(251,113,133,0.34)]',
+  },
+  white: {
+    corner: 'border-white',
+    fill: 'bg-white/12',
+    border: 'border-white/40',
+    dot: 'bg-white',
+    badgeBorder: 'border-white/55',
+    glow: 'shadow-[0_0_18px_rgba(255,255,255,0.28)]',
+  },
+};
+
 interface VoiceChatOverlayProps {
   isOpen: boolean;
   onClose: () => void;
   lang: Language;
   history: VoiceHistoryItem[];
   modelMemories?: ModelMemoryItem[];
+  personalMemories?: string[];
+  activePersona?: ActivePersonaPayload | null;
   onCommitExchange: (userText: string, assistantText: string) => void;
 }
 
@@ -90,6 +159,8 @@ export function VoiceChatOverlay({
   lang,
   history,
   modelMemories = [],
+  personalMemories = [],
+  activePersona = null,
   onCommitExchange,
 }: VoiceChatOverlayProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -110,6 +181,20 @@ export function VoiceChatOverlay({
   const [outputLevel, setOutputLevel] = useState(0);
   const [gazeOffset, setGazeOffset] = useState({ x: 0, y: 0 });
 
+  // Live Camera & AR Spatial Highlighting state
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+      return 'environment';
+    }
+    return 'user';
+  });
+  const [cameraStreamNonce, setCameraStreamNonce] = useState(0);
+  const [highlights, setHighlights] = useState<CameraHighlight[]>([]);
+  const [tapRipple, setTapRipple] = useState<{ x: number; y: number; key: number } | null>(null);
+
   const localHistoryRef = useRef<VoiceHistoryItem[]>([]);
   const wasOpenRef = useRef(false);
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -120,6 +205,11 @@ export function VoiceChatOverlay({
   const playbackRafRef = useRef<number | null>(null);
   const speechSynthTimerRef = useRef<number | null>(null);
   const handsFreeTimerRef = useRef<number | null>(null);
+  const tapRippleTimerRef = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraEnabledRef = useRef(cameraEnabled);
+  const facingModeRef = useRef(facingMode);
   const isOpenRef = useRef(isOpen);
   const handsFreeRef = useRef(handsFree);
   const isMutedRef = useRef(isMuted);
@@ -127,10 +217,18 @@ export function VoiceChatOverlay({
   const eyePreferenceRef = useRef(eyePreference);
   const langRef = useRef(lang);
   const modelMemoriesRef = useRef<ModelMemoryItem[]>(modelMemories);
+  const personalMemoriesRef = useRef<string[]>(personalMemories);
+  const activePersonaRef = useRef<ActivePersonaPayload | null>(activePersona);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
   }, [isOpen]);
+  useEffect(() => {
+    cameraEnabledRef.current = cameraEnabled;
+  }, [cameraEnabled]);
+  useEffect(() => {
+    facingModeRef.current = facingMode;
+  }, [facingMode]);
   useEffect(() => {
     handsFreeRef.current = handsFree;
   }, [handsFree]);
@@ -149,15 +247,190 @@ export function VoiceChatOverlay({
   useEffect(() => {
     modelMemoriesRef.current = modelMemories;
   }, [modelMemories]);
+  useEffect(() => {
+    personalMemoriesRef.current = personalMemories;
+  }, [personalMemories]);
+  useEffect(() => {
+    activePersonaRef.current = activePersona;
+  }, [activePersona]);
+
+  const stopCamera = useCallback(() => {
+    if (tapRippleTimerRef.current !== null) {
+      window.clearTimeout(tapRippleTimerRef.current);
+      tapRippleTimerRef.current = null;
+    }
+    if (cameraStreamRef.current) {
+      for (const track of cameraStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {}
+      }
+      cameraStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      try {
+        videoRef.current.pause();
+        videoRef.current.srcObject = null;
+      } catch {}
+    }
+    cameraEnabledRef.current = false;
+    setCameraEnabled(false);
+    setCameraReady(false);
+    setCameraError(null);
+    setHighlights([]);
+    setTapRipple(null);
+  }, []);
+
+  const startCamera = useCallback(
+    async (mode: 'environment' | 'user') => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError(
+          langRef.current === 'tr'
+            ? 'Bu tarayıcıda canlı kamera desteklenmiyor.'
+            : 'Live camera is not supported in this browser.'
+        );
+        return;
+      }
+
+      // Stop any existing tracks before opening the new camera
+      if (cameraStreamRef.current) {
+        for (const track of cameraStreamRef.current.getTracks()) {
+          try {
+            track.stop();
+          } catch {}
+        }
+        cameraStreamRef.current = null;
+      }
+
+      setCameraError(null);
+      setCameraReady(false);
+      setHighlights([]);
+      setFacingMode(mode);
+      facingModeRef.current = mode;
+      setCameraEnabled(true);
+      cameraEnabledRef.current = true;
+
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
+
+        if (!isOpenRef.current || !cameraEnabledRef.current) {
+          for (const track of stream.getTracks()) {
+            try {
+              track.stop();
+            } catch {}
+          }
+          return;
+        }
+
+        cameraStreamRef.current = stream;
+        setCameraStreamNonce((n) => n + 1);
+      } catch (err: any) {
+        cameraEnabledRef.current = false;
+        setCameraEnabled(false);
+        setCameraReady(false);
+        const denied =
+          err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+        setCameraError(
+          denied
+            ? langRef.current === 'tr'
+              ? 'Kamera izni reddedildi. Tarayıcı ayarlarından izin ver.'
+              : 'Camera permission was denied. Allow camera access to use live vision.'
+            : langRef.current === 'tr'
+              ? 'Kamera başlatılamadı. Başka bir uygulama kullanıyor olabilir.'
+              : 'Could not start camera. Another app may be using it.'
+        );
+      }
+    },
+    []
+  );
+
+  // Attach MediaStream to <video> whenever the video element mounts or stream changes
+  useEffect(() => {
+    if (!cameraEnabled) return;
+    const videoEl = videoRef.current;
+    const stream = cameraStreamRef.current;
+    if (!videoEl || !stream) return;
+
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
+    }
+
+    const onLoaded = () => {
+      setCameraReady(true);
+    };
+    videoEl.addEventListener('loadeddata', onLoaded);
+    videoEl.addEventListener('playing', onLoaded);
+    void videoEl.play().catch(() => {});
+    if (videoEl.readyState >= 2) {
+      setCameraReady(true);
+    }
+
+    return () => {
+      videoEl.removeEventListener('loadeddata', onLoaded);
+      videoEl.removeEventListener('playing', onLoaded);
+    };
+  }, [cameraEnabled, cameraStreamNonce]);
+
+  // Capture a JPEG frame aligned 1:1 with the user's viewfinder (mirrored if front camera)
+  const captureCameraFrame = useCallback((): string | null => {
+    const video = videoRef.current;
+    if (!cameraEnabledRef.current || !video || video.readyState < 2) {
+      return null;
+    }
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return null;
+
+    const maxWidth = 960;
+    const scale = vw > maxWidth ? maxWidth / vw : 1;
+    const w = Math.max(1, Math.round(vw * scale));
+    const h = Math.max(1, Math.round(vh * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    if (facingModeRef.current === 'user') {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, w, h);
+
+    try {
+      return canvas.toDataURL('image/jpeg', 0.78);
+    } catch {
+      return null;
+    }
+  }, []);
 
   // Seed local conversation history only on closed -> open transition (not on every parent commit)
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       localHistoryRef.current = history.slice(-12);
       setErrorMsg(null);
+      setCameraError(null);
+    } else if (!isOpen && wasOpenRef.current) {
+      stopCamera();
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, history]);
+  }, [isOpen, history, stopCamera]);
 
   const stopPlayback = useCallback(() => {
     if (handsFreeTimerRef.current !== null) {
@@ -414,9 +687,21 @@ export function VoiceChatOverlay({
   );
 
   const handleUserCommand = useCallback(
-    async (rawTranscript: string) => {
+    async (
+      rawTranscript: string,
+      options?: { tapPoint?: { x: number; y: number }; forceCameraScan?: boolean }
+    ) => {
       const transcript = rawTranscript.trim();
-      if (!transcript || !isOpenRef.current) return;
+      const cameraFrame = cameraEnabledRef.current ? captureCameraFrame() : null;
+      if ((!transcript && !(options?.forceCameraScan && cameraFrame)) || !isOpenRef.current) {
+        return;
+      }
+
+      const displayPrompt =
+        transcript ||
+        (langRef.current === 'tr'
+          ? 'Kameramdaki nesneleri tara ve işaretle.'
+          : 'Scan what is in front of my camera and highlight it.');
 
       stopPlayback();
       if (fetchAbortRef.current) {
@@ -424,10 +709,10 @@ export function VoiceChatOverlay({
       }
 
       setErrorMsg(null);
-      setLastUserText(transcript);
+      setLastUserText(displayPrompt);
 
       // Instant client-side eye shape + mood reaction based on user command
-      const cue = detectCommandVisualCue(transcript);
+      const cue = detectCommandVisualCue(displayPrompt);
       if (cue.explicitShape && cue.eyeShape) {
         // Explicit spoken eye-shape command always takes immediate effect
         setEyePreference('auto');
@@ -437,6 +722,8 @@ export function VoiceChatOverlay({
       }
       if (cue.mood) {
         setMood(cue.mood);
+      } else if (cameraFrame) {
+        setMood('curious');
       }
       setPhase('thinking');
 
@@ -455,6 +742,10 @@ export function VoiceChatOverlay({
             nowIso: new Date().toISOString(),
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
             modelMemories: modelMemoriesRef.current.map((m) => m.text),
+            personalMemories: personalMemoriesRef.current,
+            activePersona: activePersonaRef.current,
+            ...(cameraFrame ? { cameraFrame } : {}),
+            ...(cameraFrame && options?.tapPoint ? { tapPoint: options.tapPoint } : {}),
           }),
         });
 
@@ -507,6 +798,33 @@ export function VoiceChatOverlay({
           ? data.mood
           : cue.mood || 'calm';
 
+        // Apply AR spatial highlights returned for the live camera view
+        if (cameraFrame) {
+          const validColors: HighlightColor[] = ['amber', 'emerald', 'sky', 'rose', 'white'];
+          const nextHighlights: CameraHighlight[] = Array.isArray(data?.highlights)
+            ? data.highlights
+                .filter(
+                  (h: any) =>
+                    h &&
+                    typeof h.label === 'string' &&
+                    Array.isArray(h.box_2d) &&
+                    h.box_2d.length === 4
+                )
+                .map((h: any, i: number) => ({
+                  id: typeof h.id === 'string' ? h.id : `hl-${Date.now()}-${i}`,
+                  label: h.label.trim().slice(0, 48),
+                  box_2d: [
+                    Number(h.box_2d[0]),
+                    Number(h.box_2d[1]),
+                    Number(h.box_2d[2]),
+                    Number(h.box_2d[3]),
+                  ] as [number, number, number, number],
+                  color: validColors.includes(h.color) ? h.color : 'amber',
+                }))
+            : [];
+          setHighlights(nextHighlights);
+        }
+
         // Honor explicit user eye-shape voice command first, otherwise apply Gemini's chosen shape
         const finalShape: EyeShape =
           cue.explicitShape && cue.eyeShape ? cue.eyeShape : serverShape;
@@ -518,10 +836,10 @@ export function VoiceChatOverlay({
 
         localHistoryRef.current = [
           ...localHistoryRef.current.slice(-10),
-          { role: 'user', content: transcript },
+          { role: 'user', content: displayPrompt },
           { role: 'assistant', content: reply },
         ];
-        onCommitExchange(transcript, reply);
+        onCommitExchange(displayPrompt, reply);
 
         await speakReply(reply, serverMood, controller.signal);
       } catch (err: any) {
@@ -539,7 +857,57 @@ export function VoiceChatOverlay({
         }
       }
     },
-    [onCommitExchange, speakReply, stopPlayback]
+    [captureCameraFrame, onCommitExchange, speakReply, stopPlayback]
+  );
+
+  const handleToggleCamera = useCallback(() => {
+    setErrorMsg(null);
+    if (cameraEnabledRef.current) {
+      stopCamera();
+    } else {
+      void startCamera(facingModeRef.current);
+    }
+  }, [startCamera, stopCamera]);
+
+  const handleFlipCamera = useCallback(() => {
+    const nextMode = facingModeRef.current === 'environment' ? 'user' : 'environment';
+    void startCamera(nextMode);
+  }, [startCamera]);
+
+  const handleScanCamera = useCallback(() => {
+    if (!cameraEnabledRef.current || !cameraReady || phase === 'thinking') return;
+    void handleUserCommand('', { forceCameraScan: true });
+  }, [cameraReady, handleUserCommand, phase]);
+
+  const handleVideoTap = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!cameraEnabledRef.current || !cameraReady || phase === 'thinking') return;
+      const video = videoRef.current;
+      if (!video) return;
+      const rect = video.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const normX = Math.round(relX * 1000);
+      const normY = Math.round(relY * 1000);
+
+      setTapRipple({ x: relX * 100, y: relY * 100, key: Date.now() });
+      if (tapRippleTimerRef.current !== null) {
+        window.clearTimeout(tapRippleTimerRef.current);
+      }
+      tapRippleTimerRef.current = window.setTimeout(() => {
+        setTapRipple(null);
+        tapRippleTimerRef.current = null;
+      }, 1500);
+
+      const tapPrompt =
+        langRef.current === 'tr'
+          ? 'Kamerada dokunduğum bu şey nedir? İşaretle ve kısaca açıkla.'
+          : 'What is this thing I tapped on my camera? Highlight it and briefly explain.';
+      void handleUserCommand(tapPrompt, { tapPoint: { x: normX, y: normY } });
+    },
+    [cameraReady, handleUserCommand, phase]
   );
 
   const voice = useVoiceInput({
@@ -580,9 +948,10 @@ export function VoiceChatOverlay({
       fetchAbortRef.current = null;
     }
     stopPlayback();
+    stopCamera();
     setPhase('idle');
     onClose();
-  }, [onClose, stopPlayback, voice]);
+  }, [onClose, stopCamera, stopPlayback, voice]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -602,8 +971,9 @@ export function VoiceChatOverlay({
         fetchAbortRef.current.abort();
       }
       stopPlayback();
+      stopCamera();
     };
-  }, [stopPlayback]);
+  }, [stopCamera, stopPlayback]);
 
   // Live microphone input level (0..1)
   const inputLevel = useMemo(() => {
@@ -817,41 +1187,254 @@ export function VoiceChatOverlay({
             </div>
           </header>
 
-          {/* Center Stage: Big Expressive Eyes + Live Captions */}
+          {/* Center Stage: Live Camera with AR Spatial Highlights OR Expressive Eyes */}
           <main className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-6 py-4 overflow-y-auto">
-            <div className="w-full max-w-2xl flex flex-col items-center">
-              {/* Big Round / Oval / Square Eyes */}
-              <VoiceCompanionEyes
-                shape={effectiveShape}
-                mood={mood}
-                phase={phase}
-                inputLevel={inputLevel}
-                outputLevel={outputLevel}
-                gazeOffset={gazeOffset}
-              />
+            <div className="w-full max-w-3xl flex flex-col items-center">
+              {cameraEnabled ? (
+                <div className="w-full flex flex-col items-center">
+                  {/* Live Camera Viewfinder with Exact 1:1 Coordinate-Locked AR Highlight Layer */}
+                  <div
+                    onClick={handleVideoTap}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleScanCamera();
+                      }
+                    }}
+                    aria-label={
+                      lang === 'tr'
+                        ? 'Canlı kamera görüntüsü — bir nesneye dokunarak sor'
+                        : 'Live camera view — tap any object to highlight and ask'
+                    }
+                    className="relative inline-flex items-center justify-center rounded-2xl overflow-hidden bg-black border border-[var(--bd)]/80 shadow-2xl max-w-full cursor-crosshair"
+                  >
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className={`block max-h-[46vh] sm:max-h-[52vh] w-auto max-w-full h-auto ${
+                        facingMode === 'user' ? 'scale-x-[-1]' : ''
+                      }`}
+                    />
 
-              {/* Subtle State + Current Shape & Mood Indicator */}
-              <div className="mt-1 flex items-center gap-2 text-xs text-[var(--mut)]">
-                <span
-                  className={`font-medium ${
-                    phase === 'listening' || phase === 'speaking'
-                      ? 'text-[var(--editorial-accent)]'
-                      : 'text-[var(--tx)]'
-                  }`}
-                >
-                  {statusText}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{shapeLabelMap[effectiveShape]}</span>
-                <span aria-hidden="true">·</span>
-                <span>{getMoodDisplayLabel(mood, lang)}</span>
-              </div>
+                    {/* Loading shimmer before first video frame arrives */}
+                    {!cameraReady && (
+                      <div className="min-w-[280px] sm:min-w-[440px] h-[240px] sm:h-[320px] flex flex-col items-center justify-center gap-2.5 text-white/75 text-xs">
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>
+                          {lang === 'tr' ? 'Kamera açılıyor…' : 'Starting camera…'}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Scanning sweep overlay while analyzing the live frame */}
+                    {cameraReady && phase === 'thinking' && !prefersReducedMotion && (
+                      <motion.div
+                        aria-hidden="true"
+                        initial={{ top: '0%' }}
+                        animate={{ top: ['0%', '96%', '0%'] }}
+                        transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-amber-300/90 to-transparent shadow-[0_0_20px_rgba(251,191,36,0.9)] z-20"
+                      />
+                    )}
+
+                    {/* Gemini-style AR Spatial Highlight Boxes Layer */}
+                    {cameraReady && (
+                      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                        <AnimatePresence>
+                          {highlights.map((hl) => {
+                            const [ymin, xmin, ymax, xmax] = hl.box_2d;
+                            const topPct = Math.max(0, Math.min(99, ymin / 10));
+                            const leftPct = Math.max(0, Math.min(99, xmin / 10));
+                            const widthPct = Math.max(2, Math.min(100 - leftPct, (xmax - xmin) / 10));
+                            const heightPct = Math.max(2, Math.min(100 - topPct, (ymax - ymin) / 10));
+                            const style = HIGHLIGHT_STYLES[hl.color] || HIGHLIGHT_STYLES.amber;
+                            const placeLabelInside = topPct < 10;
+
+                            return (
+                              <motion.div
+                                key={hl.id}
+                                initial={
+                                  prefersReducedMotion
+                                    ? { opacity: 1 }
+                                    : { opacity: 0, scale: 0.92 }
+                                }
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+                                transition={{ duration: 0.24, ease: LIQUID_EASE }}
+                                style={{
+                                  top: `${topPct}%`,
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                  height: `${heightPct}%`,
+                                }}
+                                className={`absolute rounded-lg border ${style.border} ${style.fill} ${style.glow}`}
+                              >
+                                {/* Crisp 4-corner AR brackets */}
+                                <span
+                                  className={`absolute -top-[2px] -left-[2px] w-3.5 h-3.5 sm:w-4 sm:h-4 border-t-[2.5px] border-l-[2.5px] rounded-tl-md ${style.corner}`}
+                                />
+                                <span
+                                  className={`absolute -top-[2px] -right-[2px] w-3.5 h-3.5 sm:w-4 sm:h-4 border-t-[2.5px] border-r-[2.5px] rounded-tr-md ${style.corner}`}
+                                />
+                                <span
+                                  className={`absolute -bottom-[2px] -left-[2px] w-3.5 h-3.5 sm:w-4 sm:h-4 border-b-[2.5px] border-l-[2.5px] rounded-bl-md ${style.corner}`}
+                                />
+                                <span
+                                  className={`absolute -bottom-[2px] -right-[2px] w-3.5 h-3.5 sm:w-4 sm:h-4 border-b-[2.5px] border-r-[2.5px] rounded-br-md ${style.corner}`}
+                                />
+
+                                {/* Center targeting dot */}
+                                <span
+                                  className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full ${style.dot} shadow`}
+                                />
+
+                                {/* High-contrast floating object label */}
+                                <div
+                                  className={`absolute left-0 ${
+                                    placeLabelInside ? 'top-1.5 left-1.5' : '-top-7'
+                                  } max-w-[200px] truncate px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-white text-[11px] sm:text-xs font-medium tracking-tight border ${style.badgeBorder} shadow-md`}
+                                >
+                                  {hl.label}
+                                </div>
+                              </motion.div>
+                            );
+                          })}
+                        </AnimatePresence>
+
+                        {/* Tap-to-ask visual focus ring */}
+                        {tapRipple && (
+                          <motion.div
+                            key={tapRipple.key}
+                            initial={{ scale: 0.45, opacity: 0.95 }}
+                            animate={{ scale: 1.5, opacity: 0 }}
+                            transition={{ duration: 0.9, ease: 'easeOut' }}
+                            style={{
+                              left: `${tapRipple.x}%`,
+                              top: `${tapRipple.y}%`,
+                            }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border-2 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.7)]"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {/* Top-left live camera status indicator */}
+                    <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-medium text-white">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          phase === 'thinking'
+                            ? 'bg-amber-400 animate-pulse'
+                            : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span>
+                        {phase === 'thinking'
+                          ? lang === 'tr'
+                            ? 'Sahne analiz ediliyor…'
+                            : 'Analyzing view…'
+                          : lang === 'tr'
+                            ? 'Canlı Kamera'
+                            : 'Live Camera'}
+                      </span>
+                    </div>
+
+                    {/* Top-right floating camera action controls */}
+                    <div
+                      className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {highlights.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setHighlights([])}
+                          title={lang === 'tr' ? 'İşaretleri temizle' : 'Clear highlights'}
+                          className="h-8 px-2.5 rounded-md bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/15 text-[11px] font-medium text-white/90 transition-colors cursor-pointer"
+                        >
+                          {lang === 'tr'
+                            ? `Temizle (${highlights.length})`
+                            : `Clear (${highlights.length})`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleFlipCamera}
+                        title={lang === 'tr' ? 'Kamerayı çevir' : 'Switch camera'}
+                        aria-label={lang === 'tr' ? 'Kamerayı çevir' : 'Switch camera'}
+                        className="w-8 h-8 rounded-md bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <SwitchCamera className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Camera interaction bar: status + one-tap Scan View */}
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[var(--mut)]">
+                    <span
+                      className={`font-medium ${
+                        phase === 'listening' || phase === 'speaking'
+                          ? 'text-[var(--editorial-accent)]'
+                          : 'text-[var(--tx)]'
+                      }`}
+                    >
+                      {statusText}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {lang === 'tr'
+                        ? 'Bir nesneye dokun ya da konuş'
+                        : 'Tap anything on screen or speak'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleScanCamera}
+                      disabled={!cameraReady || phase === 'thinking'}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--surf)] hover:bg-[var(--card)] border border-[var(--bd)] text-[var(--tx)] font-medium transition-colors cursor-pointer disabled:opacity-45"
+                    >
+                      <ScanEye className="w-3.5 h-3.5" />
+                      <span>{lang === 'tr' ? 'Sahneyi Tara' : 'Scan View'}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Big Round / Oval / Square Eyes */}
+                  <VoiceCompanionEyes
+                    shape={effectiveShape}
+                    mood={mood}
+                    phase={phase}
+                    inputLevel={inputLevel}
+                    outputLevel={outputLevel}
+                    gazeOffset={gazeOffset}
+                  />
+
+                  {/* Subtle State + Current Shape & Mood Indicator */}
+                  <div className="mt-1 flex items-center gap-2 text-xs text-[var(--mut)]">
+                    <span
+                      className={`font-medium ${
+                        phase === 'listening' || phase === 'speaking'
+                          ? 'text-[var(--editorial-accent)]'
+                          : 'text-[var(--tx)]'
+                      }`}
+                    >
+                      {statusText}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{shapeLabelMap[effectiveShape]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{getMoodDisplayLabel(mood, lang)}</span>
+                  </div>
+                </>
+              )}
 
               {/* Live Transcript & Spoken Reply Display */}
-              <div className="w-full max-w-xl mt-5 min-h-[84px] flex flex-col items-center justify-center text-center gap-2 select-text">
-                {errorMsg ? (
+              <div className="w-full max-w-xl mt-4 min-h-[76px] flex flex-col items-center justify-center text-center gap-2 select-text">
+                {errorMsg || cameraError ? (
                   <p className="text-xs sm:text-sm font-medium text-rose-600 dark:text-rose-400 px-3 py-2 border-y border-rose-500/35">
-                    {errorMsg}
+                    {errorMsg || cameraError}
                   </p>
                 ) : (
                   <>
@@ -879,21 +1462,59 @@ export function VoiceChatOverlay({
 
           {/* Bottom Control Dock */}
           <footer className="w-full pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 px-4 sm:px-6 border-t border-[var(--bd)]/70 shrink-0">
-            <div className="max-w-md mx-auto flex items-center justify-between gap-4">
-              {/* Hands-free Auto-Listen Toggle */}
-              <button
-                type="button"
-                onClick={() => setHandsFree((prev) => !prev)}
-                aria-pressed={handsFree}
-                className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  handsFree
-                    ? 'bg-[var(--ac)] text-[var(--on)] border-transparent'
-                    : 'bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] border-[var(--bd)] hover:bg-[var(--surf)]'
-                }`}
-              >
-                <Repeat className="w-3.5 h-3.5" />
-                <span>{vc.handsFree}</span>
-              </button>
+            <div className="max-w-lg mx-auto flex items-center justify-between gap-2.5 sm:gap-4">
+              {/* Left cluster: Hands-free + Live Camera */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHandsFree((prev) => !prev)}
+                  aria-pressed={handsFree}
+                  title={vc.handsFree}
+                  className={`flex items-center gap-1.5 px-3 py-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                    handsFree
+                      ? 'bg-[var(--ac)] text-[var(--on)] border-transparent'
+                      : 'bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] border-[var(--bd)] hover:bg-[var(--surf)]'
+                  }`}
+                >
+                  <Repeat className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{vc.handsFree}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleCamera}
+                  aria-pressed={cameraEnabled}
+                  title={
+                    cameraEnabled
+                      ? lang === 'tr'
+                        ? 'Kamerayı kapat'
+                        : 'Turn off camera'
+                      : lang === 'tr'
+                        ? 'Canlı kamerayı aç'
+                        : 'Open live camera'
+                  }
+                  className={`flex items-center gap-1.5 px-3 py-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                    cameraEnabled
+                      ? 'bg-[var(--ac)] text-[var(--on)] border-transparent'
+                      : 'bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] border-[var(--bd)] hover:bg-[var(--surf)]'
+                  }`}
+                >
+                  {cameraEnabled ? (
+                    <CameraOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {cameraEnabled
+                      ? lang === 'tr'
+                        ? 'Kapat'
+                        : 'Cam On'
+                      : lang === 'tr'
+                        ? 'Kamera'
+                        : 'Camera'}
+                  </span>
+                </button>
+              </div>
 
               {/* Central Talk / Send / Interrupt Trigger */}
               <motion.button
@@ -909,7 +1530,7 @@ export function VoiceChatOverlay({
                       ? vc.interrupt
                       : vc.tapToSpeak
                 }
-                className={`w-16 h-16 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60 ${
+                className={`w-16 h-16 shrink-0 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60 ${
                   phase === 'listening'
                     ? 'bg-[var(--editorial-accent)] text-[var(--on)] hover:opacity-92'
                     : phase === 'speaking' || phase === 'thinking'

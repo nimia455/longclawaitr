@@ -144,7 +144,7 @@
     },
     "ChatFolder": {
       "title": "ChatFolder",
-      "description": "User-created folder for grouping related chat conversations",
+      "description": "User-created folder & project workspace with optional shared rules and persistent reference docs",
       "type": "object",
       "properties": {
         "id": {
@@ -165,6 +165,15 @@
         "color": {
           "type": "string",
           "enum": ["stone", "clay", "amber", "emerald", "sky", "indigo", "rose"]
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional project-wide custom rules and context automatically applied to all chats in this folder"
+        },
+        "docs": {
+          "type": "array",
+          "description": "Up to 8 persistent project notes or uploaded text reference files ({ id, name, content, updatedAt })"
         },
         "createdAt": {
           "type": "string",
@@ -226,6 +235,95 @@
         }
       },
       "required": ["id", "userId", "title", "content", "category", "favorite", "usageCount", "createdAt", "updatedAt"]
+    },
+    "UserMemory": {
+      "title": "UserMemory",
+      "description": "Private personal memory item remembered by Longclaw for a specific user across chats",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "enum": ["profile", "preference", "work", "style", "goal"]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "text", "category", "pinned", "enabled", "createdAt", "updatedAt"]
+    },
+    "CustomPersona": {
+      "title": "CustomPersona",
+      "description": "User-defined AI persona with custom system instructions, tone, and icon",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["balanced", "concise", "warm", "analytical", "creative", "direct"]
+        },
+        "icon": {
+          "type": "string",
+          "enum": ["sparkles", "code", "pen", "compass", "graduation", "briefcase", "flame", "brain"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "name", "instructions", "tone", "icon", "createdAt", "updatedAt"]
     },
     "SlashCommand": {
       "title": "SlashCommand",
@@ -447,69 +545,6 @@
       },
       "required": ["uid", "email", "updatedAt"]
     },
-    "CommunityArt": {
-      "title": "CommunityArt",
-      "description": "Public fan-created artwork exhibited on the Community Art gallery with creator attribution",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "artistName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "artistHandle": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "artistLink": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "category": {
-          "type": "string",
-          "enum": ["fanart", "illustration", "concept", "pixel", "3d", "poster", "other"]
-        },
-        "caption": {
-          "type": "string",
-          "maxLength": 600
-        },
-        "imageUrl": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 600000
-        },
-        "aspectRatio": {
-          "type": "string",
-          "enum": ["portrait", "landscape", "square", "wide"]
-        },
-        "featured": {
-          "type": "boolean"
-        },
-        "addedBy": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["id", "title", "artistName", "category", "imageUrl", "aspectRatio", "featured", "createdAt", "updatedAt"]
-    },
     "TestConnection": {
       "title": "TestConnection",
       "description": "Smoke test connection health verification document",
@@ -538,6 +573,14 @@
       "schema": "SavedPrompt",
       "description": "Stores user-saved reusable prompt templates and favorites"
     },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": "UserMemory",
+      "description": "Stores private per-user personal memories that guide Longclaw responses"
+    },
+    "/users/{userId}/personas/{personaId}": {
+      "schema": "CustomPersona",
+      "description": "Stores user-created custom AI personas and response instructions"
+    },
     "/users/{userId}/commands/{commandId}": {
       "schema": "SlashCommand",
       "description": "Stores custom slash commands created by a specific user"
@@ -553,10 +596,6 @@
     "/admins/{adminId}": {
       "schema": "AdminRecord",
       "description": "Stores delegated administrator UIDs managed strictly by the primary verified administrator"
-    },
-    "/communityArt/{artId}": {
-      "schema": "CommunityArt",
-      "description": "Public showcase of fan-created community artworks with artist attribution (public read, verified admin write)"
     },
     "/test/{docId}": {
       "schema": "TestConnection",

@@ -209,31 +209,31 @@ export function CodePreviewPanel({
       }
     >
       {/* Panel Header */}
-      <header className="h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2.5 @[520px]:px-4 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-1.5 @[520px]:gap-2 shrink-0 overflow-x-clip">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-          <span className="hidden @[620px]:inline text-[14px] font-medium text-[var(--tx)] truncate">
+      <header className="h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-3 @[520px]:px-4 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-2 shrink-0 overflow-x-clip">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <span className="hidden @[620px]:inline font-display font-medium text-[14.5px] tracking-[-0.02em] text-[var(--tx)] truncate">
             {cp.liveResultTitle}
           </span>
           <span className="hidden @[620px]:inline text-[var(--mut)] shrink-0" aria-hidden="true">
             ·
           </span>
-          <span className="text-xs font-medium uppercase tracking-wide text-[var(--mut)] truncate">
+          <span className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--mut)] truncate">
             {normalizedLang}
           </span>
         </div>
 
         <div className="flex items-center gap-1 @[520px]:gap-1.5 shrink-0">
-          {/* Preview / Code Switch */}
-          <div className="h-full flex items-center gap-1 text-xs shrink-0 mr-1">
+          {/* Preview / Code Monochrome Pill Switch */}
+          <div className="inline-flex items-center p-0.5 rounded-full bg-[var(--surf)] border border-[var(--bd)]/75 text-xs shrink-0 mr-1">
             <button
               type="button"
               onClick={() => setActiveTab('preview')}
               title={cp.previewTab}
               aria-label={cp.previewTab}
-              className={`h-8 flex items-center justify-center gap-1.5 px-2 border-b-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`h-7 flex items-center justify-center gap-1.5 px-3 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'preview'
-                  ? 'border-[var(--code-accent)] text-[var(--tx)] font-semibold'
-                  : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
+                  ? 'bg-[var(--tx)] text-[var(--bg)]'
+                  : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
@@ -244,10 +244,10 @@ export function CodePreviewPanel({
               onClick={() => setActiveTab('code')}
               title={cp.codeTab}
               aria-label={cp.codeTab}
-              className={`h-8 flex items-center justify-center gap-1.5 px-2 border-b-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`h-7 flex items-center justify-center gap-1.5 px-3 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'code'
-                  ? 'border-[var(--code-accent)] text-[var(--tx)] font-semibold'
-                  : 'border-transparent text-[var(--mut)] hover:text-[var(--tx)]'
+                  ? 'bg-[var(--tx)] text-[var(--bg)]'
+                  : 'text-[var(--mut)] hover:text-[var(--tx)]'
               }`}
             >
               <Code2 className="w-3.5 h-3.5 shrink-0" />
@@ -257,15 +257,15 @@ export function CodePreviewPanel({
 
           {/* Desktop / Mobile Viewport Toggle */}
           {activeTab === 'preview' && !previewDoc.isConsoleFirst && (
-            <div className="hidden @[540px]:flex h-8 items-center gap-0.5 border-l border-[var(--bd)] pl-1.5 shrink-0">
+            <div className="hidden @[540px]:inline-flex items-center p-0.5 rounded-full bg-[var(--surf)] border border-[var(--bd)]/75 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewportMode('desktop')}
                 title={cp.desktopView}
                 aria-label={cp.desktopView}
-                className={`h-7 w-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                className={`h-7 w-7 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                   viewportMode === 'desktop'
-                    ? 'bg-[var(--surf)] text-[var(--tx)]'
+                    ? 'bg-[var(--tx)] text-[var(--bg)]'
                     : 'text-[var(--mut)] hover:text-[var(--tx)]'
                 }`}
               >
@@ -276,9 +276,9 @@ export function CodePreviewPanel({
                 onClick={() => setViewportMode('mobile')}
                 title={cp.mobileView}
                 aria-label={cp.mobileView}
-                className={`h-7 w-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                className={`h-7 w-7 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                   viewportMode === 'mobile'
-                    ? 'bg-[var(--surf)] text-[var(--tx)]'
+                    ? 'bg-[var(--tx)] text-[var(--bg)]'
                     : 'text-[var(--mut)] hover:text-[var(--tx)]'
                 }`}
               >
@@ -293,9 +293,9 @@ export function CodePreviewPanel({
             onClick={() => setRunCounter((n) => n + 1)}
             title={cp.rerunTitle}
             aria-label={cp.rerunTitle}
-            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
-            <RotateCw className="w-4 h-4" />
+            <RotateCw className="w-3.5 h-3.5" />
           </button>
 
           {/* Copy Code */}
@@ -304,12 +304,12 @@ export function CodePreviewPanel({
             onClick={handleCopy}
             title={cp.copyCode}
             aria-label={cp.copyCode}
-            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-lg hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
             {copied ? (
-              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
             ) : (
-              <Copy className="w-4 h-4" />
+              <Copy className="w-3.5 h-3.5" />
             )}
           </button>
 
@@ -319,9 +319,9 @@ export function CodePreviewPanel({
             onClick={handleDownload}
             title={cp.downloadTitle}
             aria-label={cp.downloadTitle}
-            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden @[460px]:flex w-8 h-8 items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-3.5 h-3.5" />
           </button>
 
           {/* Expand / Restore */}
@@ -330,9 +330,9 @@ export function CodePreviewPanel({
             onClick={onToggleExpand}
             title={isExpanded ? cp.restoreTitle : cp.expandTitle}
             aria-label={isExpanded ? cp.restoreTitle : cp.expandTitle}
-            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
-            {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
 
           {/* Close */}
@@ -341,9 +341,9 @@ export function CodePreviewPanel({
             onClick={onClose}
             title={cp.closeTitle}
             aria-label={cp.closeTitle}
-            className="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
@@ -359,7 +359,7 @@ export function CodePreviewPanel({
             <div
               className={`h-full transition-all duration-200 bg-[var(--card)] overflow-hidden ${
                 viewportMode === 'mobile' && !previewDoc.isConsoleFirst
-                  ? 'w-[390px] max-w-full rounded-xl border border-[var(--bd)]'
+                  ? 'w-[390px] max-w-full rounded-[22px] border border-[var(--bd)] shadow-sm'
                   : 'w-full'
               }`}
             >
@@ -443,7 +443,7 @@ export function CodePreviewPanel({
               {consoleLogs.length > 0 && (
                 <span
                   className={`tabular-nums text-[11px] ${
-                    errorCount > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-[var(--mut)]'
+                    errorCount > 0 ? 'text-[var(--tx)] font-semibold' : 'text-[var(--mut)]'
                   }`}
                 >
                   · {consoleLogs.length}
@@ -458,7 +458,7 @@ export function CodePreviewPanel({
                   type="button"
                   onClick={handleFixWithAI}
                   disabled={isStreaming}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 text-[11px] font-medium transition-opacity cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Wrench className="w-3 h-3 shrink-0" />
                   <span>{lang === 'tr' ? 'Yapay zekâ ile düzelt' : 'Fix with AI'}</span>
@@ -482,10 +482,10 @@ export function CodePreviewPanel({
                   onClick={handleCopy}
                   title={cp.copyCode}
                   aria-label={cp.copyCode}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                 >
                   {copied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -498,7 +498,7 @@ export function CodePreviewPanel({
                   onClick={handleDownload}
                   title={cp.downloadTitle}
                   aria-label={cp.downloadTitle}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                  className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-[var(--surf)] text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
@@ -507,7 +507,7 @@ export function CodePreviewPanel({
           </div>
 
           {consoleOpen && (
-            <div className="max-h-44 overflow-y-auto border-t border-[var(--bd)] bg-[var(--bg)] px-3 py-2 font-mono text-xs space-y-1">
+            <div className="max-h-44 overflow-y-auto border-t border-[var(--bd)] bg-[var(--bg)] px-3.5 py-2 font-mono text-xs space-y-1">
               {consoleLogs.length === 0 ? (
                 <p className="text-[var(--mut)] font-sans text-[11px] py-1">{cp.noConsoleOutput}</p>
               ) : (
@@ -516,13 +516,24 @@ export function CodePreviewPanel({
                     key={entry.id}
                     className={`py-0.5 whitespace-pre-wrap break-words ${
                       entry.level === 'error'
-                        ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                        ? 'text-[var(--tx)] font-semibold'
                         : entry.level === 'warn'
-                        ? 'text-amber-700 dark:text-amber-400 font-medium'
+                        ? 'text-[var(--tx)]/80 font-medium'
                         : 'text-[var(--mut)]'
                     }`}
                   >
-                    {entry.level === 'error' ? `[ERR] ${entry.text}` : entry.text}
+                    {entry.level === 'error' ? (
+                      <>
+                        <span className="inline-block px-1.5 py-0.2 mr-1.5 rounded bg-[var(--tx)] text-[var(--bg)] text-[10px] font-semibold align-middle">
+                          ERR
+                        </span>
+                        {entry.text}
+                      </>
+                    ) : entry.level === 'warn' ? (
+                      `[WARN] ${entry.text}`
+                    ) : (
+                      entry.text
+                    )}
                   </div>
                 ))
               )}

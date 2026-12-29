@@ -9,6 +9,9 @@ export type SlashActionType =
   | 'schedule'
   | 'maps'
   | 'settings'
+  | 'remember'
+  | 'persona'
+  | 'canvas'
   | 'depth_fast'
   | 'depth_mid'
   | 'depth_deep'
@@ -74,6 +77,51 @@ export function getBuiltInCommands(lang: Language): SlashCommandItem[] {
       kind: 'action',
       actionType: 'deep_research',
       expectsArgs: true,
+    },
+    {
+      id: 'builtin-remember',
+      name: isTr ? 'hatırla' : 'remember',
+      aliases: isTr
+        ? ['hatirla', 'remember', 'hafiza', 'hafıza', 'memory']
+        : ['hatırla', 'hatirla', 'memory', 'memo'],
+      description: isTr
+        ? 'Kişisel hafızana yeni bir bilgi veya tercih kaydet'
+        : 'Save a fact or preference to your personal memory',
+      usage: isTr ? '/hatırla <bilgi>' : '/remember <fact>',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'remember',
+      expectsArgs: true,
+    },
+    {
+      id: 'builtin-persona',
+      name: isTr ? 'kişilik' : 'persona',
+      aliases: isTr
+        ? ['kisilik', 'persona', 'rol', 'ton']
+        : ['kişilik', 'kisilik', 'role', 'personas'],
+      description: isTr
+        ? 'Aktif yapay zekâ kişiliğini (persona) değiştir veya özel kişilik oluştur'
+        : 'Switch AI persona or create a custom assistant style',
+      usage: isTr ? '/kişilik' : '/persona',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'persona',
+      expectsArgs: false,
+    },
+    {
+      id: 'builtin-canvas',
+      name: isTr ? 'tuval' : 'canvas',
+      aliases: isTr
+        ? ['canvas', 'yazi', 'yazı', 'taslak', 'belge']
+        : ['tuval', 'draft', 'doc', 'write-canvas'],
+      description: isTr
+        ? 'Metin, rapor ve e-postaları yerinde düzenlemek için Etkileşimli Yazı Tuvalini aç'
+        : 'Open the split-screen Interactive Writing Canvas to draft and edit passages in place',
+      usage: isTr ? '/tuval' : '/canvas',
+      isCustom: false,
+      kind: 'action',
+      actionType: 'canvas',
+      expectsArgs: false,
     },
     {
       id: 'builtin-gmail',

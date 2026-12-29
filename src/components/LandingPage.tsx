@@ -17,7 +17,7 @@ import {
   useReducedMotion,
 } from 'motion/react';
 import type { User } from 'firebase/auth';
-import { LongclawLogo } from './Icons';
+import { LinuxMintLogo, LongclawLogo } from './Icons';
 import { HeroChatShowcase } from './HeroChatShowcase';
 import { DepthsShowcase } from './DepthsShowcase';
 import {
@@ -33,13 +33,13 @@ import {
 import {
   HeroContourAtmosphere,
   LiveCodeShowcaseCard,
+  MonochromeCapabilitiesShowcase,
   ReasoningFlowShowcaseCard,
 } from './LandingVisualStages';
 import { LegalDocType } from './LegalModal';
 import { FAMILY_MODELS } from '../lib/models';
 import { BenchmarkPage } from './BenchmarkPage';
 import { AndroidLaunchPage } from './AndroidLaunchPage';
-import { CommunityArtPage } from './CommunityArtPage';
 import { PWAInstallButton } from './PWAInstallButton';
 import { Language, TRANSLATIONS } from '../lib/i18n';
 import {
@@ -52,26 +52,22 @@ import {
 
 interface LandingPageProps {
   user?: User | null;
-  isAdminUser?: boolean;
-  artComposerSignal?: number;
   onOpenAuth: (tab: 'in' | 'up') => void;
   onOpenLegal: (type: LegalDocType) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   lang: Language;
   onChangeLang: (lang: Language) => void;
-  initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art';
-  onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art') => void;
+  initialPage?: 'home' | 'benchmarks' | 'downloads' | 'android';
+  onPageChange?: (page: 'home' | 'benchmarks' | 'downloads' | 'android') => void;
   onLaunchAndroidAction?: (action?: 'new' | 'voice' | 'ultracode') => void;
   onOpenCodeSpace?: () => void;
 }
 
-type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads' | 'art' | 'code';
+type NavTarget = 'top' | 'gun' | 'modlar' | 'sss' | 'benchmarks' | 'downloads' | 'code';
 
 export function LandingPage({
   user,
-  isAdminUser = false,
-  artComposerSignal = 0,
   onOpenAuth,
   onOpenLegal,
   theme,
@@ -89,7 +85,7 @@ export function LandingPage({
   const depthAnswers = l.depthAnswers;
   const prefersReducedMotion = useReducedMotion();
 
-  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'downloads' | 'android' | 'art'>(
+  const [activePage, setActivePage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
     initialPage
   );
   const [activeSection, setActiveSection] = useState<'top' | 'gun' | 'modlar' | 'sss'>('top');
@@ -167,15 +163,6 @@ export function LandingPage({
     }
   };
 
-  const openCommunityArt = () => {
-    setMobileNavOpen(false);
-    setActivePage('art');
-    onPageChange?.('art');
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
   const navigateToSection = (sectionId: 'top' | 'gun' | 'modlar' | 'sss') => {
     setMobileNavOpen(false);
     setActivePage('home');
@@ -198,9 +185,7 @@ export function LandingPage({
       ? 'benchmarks'
       : activePage === 'downloads' || activePage === 'android'
         ? 'downloads'
-        : activePage === 'art'
-          ? 'art'
-          : activeSection;
+        : activeSection;
 
   const navItems: Array<{
     key: NavTarget;
@@ -222,11 +207,6 @@ export function LandingPage({
     { key: 'modlar', label: t.nav.depths, onClick: () => navigateToSection('modlar') },
     { key: 'gun', label: t.nav.whatItDoes, onClick: () => navigateToSection('gun') },
     { key: 'benchmarks', label: t.nav.benchmarks, onClick: openBenchmarks },
-    {
-      key: 'art',
-      label: lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art',
-      onClick: openCommunityArt,
-    },
     { key: 'downloads', label: t.nav.android, onClick: () => openDownloads('downloads') },
     { key: 'sss', label: t.nav.faq, onClick: () => navigateToSection('sss') },
   ];
@@ -243,50 +223,50 @@ export function LandingPage({
       ? [
           {
             num: '01',
-            title: 'Otomatik efor yönlendirme',
-            desc: 'Basit sorularda hızlanır, zor problemlerde otomatik olarak daha derin modellere geçer.',
+            title: 'Proje çalışma alanları',
+            desc: 'Klasörlere özel kurallar ve kalıcı referans dosyaları ekle; ilgili her sohbette bağlamı tekrar yazma.',
           },
           {
             num: '02',
-            title: 'Komut duyarlı sesli eşlikçi',
-            desc: 'Doğal sesle konuşur, verdiğin komutlara göre şekil ve ifade değiştiren yalın gözlerle yanıt verir.',
+            title: 'Kişisel hafıza ve kişilikler',
+            desc: 'Çalışma tercihlerini özel hafızanda saklar, tek tıkla farklı kişiliklere ve tonlara geçer.',
           },
           {
             num: '03',
-            title: 'Canlı kod önizleme',
-            desc: 'HTML, CSS, SVG ve JavaScript çıktılarını sohbeti terk etmeden anında çalıştırır.',
+            title: 'Uyarlanabilir 1.5 zekâ',
+            desc: 'Shina, Clana ve UltraCode 1.1 arasında akıllı yönlendirme, doğrudan PDF okuma ve canlı URL analizi.',
           },
           {
             num: '04',
-            title: 'Doğrudan Google Workspace',
-            desc: '/gmail, /takvim ve /drive komutlarıyla işlerini tek çalışma alanından yönetir.',
+            title: 'Canlı kod ve 11 bağlayıcı',
+            desc: 'HTML, React ve SVG çıktıları anında çalıştırır; Google Workspace, GitHub, Notion ve Linear ile konuşur.',
           },
         ]
       : [
           {
             num: '01',
-            title: 'Adaptive effort routing',
-            desc: 'Answers quick notes instantly and quietly scales up to deeper models when reasoning demands it.',
+            title: 'Project workspaces',
+            desc: 'Attach persistent reference docs, notes, and custom rules to folders so related chats share context automatically.',
           },
           {
             num: '02',
-            title: 'Expressive voice companion',
-            desc: 'Speaks naturally with minimalist pupil-less eyes that morph to every spoken command.',
+            title: 'Personal memory & personas',
+            desc: 'Remembers your preferences privately across chats and switches working style from the composer.',
           },
           {
             num: '03',
-            title: 'Live sandbox preview',
-            desc: 'Runs HTML, CSS, SVG, and JavaScript right beside your conversation with zero setup.',
+            title: 'Adaptive 1.5 intelligence',
+            desc: 'Routes cleanly across Shina, Clana, and UltraCode 1.1 with native PDF uploads, live web, and URL reading.',
           },
           {
             num: '04',
-            title: 'Direct Google Workspace',
-            desc: 'Act across Gmail, Calendar, Drive, and Docs with clean / commands in one calm window.',
+            title: 'Live code & 11 connectors',
+            desc: 'Runs HTML, React, and SVG beside chat while connecting Google Workspace, GitHub, Notion, and Linear.',
           },
         ];
 
   return (
-    <div className="ambient-canvas relative min-h-screen font-soft text-[var(--tx)] selection:bg-[var(--tx)] selection:text-[var(--bg)]">
+    <div className="ambient-canvas landing-soft-type relative min-h-screen overflow-x-clip text-[var(--tx)] selection:bg-[var(--tx)] selection:text-[var(--bg)]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[90] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[var(--ac)] focus:text-[var(--on)] focus:text-xs focus:font-medium"
@@ -303,14 +283,14 @@ export function LandingPage({
               e.preventDefault();
               navigateToSection('top');
             }}
-            className="group flex items-center gap-2 font-semibold text-base tracking-[-0.02em] text-[var(--tx)] whitespace-nowrap shrink-0"
+            className="group flex items-center gap-2.5 font-display font-medium text-[18px] tracking-[-0.015em] text-[var(--tx)] whitespace-nowrap shrink-0"
           >
-            <LongclawLogo className="w-[23px] h-[23px] text-[var(--tx)]" />
+            <LongclawLogo className="w-[22px] h-[22px] text-[var(--tx)]" />
             <span>Longclaw</span>
           </a>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--mut)]">
+          <nav className="hidden md:flex items-center gap-7 text-[13.5px] font-medium text-[var(--mut)]">
             {navItems.map((item) => {
               const isActive = activeNavKey === item.key;
               return (
@@ -321,9 +301,7 @@ export function LandingPage({
                   className={`relative py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${
                     isActive
                       ? 'text-[var(--tx)] font-semibold'
-                      : item.key === 'code'
-                        ? 'text-[var(--code-accent)] hover:opacity-80 font-semibold'
-                        : 'hover:text-[var(--tx)]'
+                      : 'hover:text-[var(--tx)]'
                   }`}
                 >
                   <span>{item.label}</span>
@@ -331,7 +309,7 @@ export function LandingPage({
                     <motion.span
                       layoutId="landing-nav-underline"
                       transition={LIQUID_MORPH}
-                      className="absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-[var(--editorial-accent)]"
+                      className="absolute inset-x-0 -bottom-0.5 h-[1.5px] rounded-full bg-[var(--tx)]"
                       aria-hidden="true"
                     />
                   )}
@@ -348,7 +326,7 @@ export function LandingPage({
                 onClick={() => setPrefsOpen((prev) => !prev)}
                 aria-expanded={prefsOpen}
                 aria-label={lang === 'tr' ? 'Görünüm ve dil' : 'Appearance & language'}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] active:scale-[0.96] transition-all cursor-pointer shrink-0"
               >
                 <SlidersHorizontal className="w-4 h-4" />
               </button>
@@ -429,7 +407,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={() => onOpenAuth('up')}
-              className="btn-3d-primary group inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-medium cursor-pointer whitespace-nowrap shrink-0"
+              className="group inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--tx)] text-[var(--bg)] text-xs sm:text-[13px] font-medium hover:opacity-86 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>
                 {user
@@ -447,7 +425,7 @@ export function LandingPage({
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-expanded={mobileNavOpen}
               aria-label={mobileNavOpen ? t.common.close : lang === 'tr' ? 'Menüyü aç' : 'Open menu'}
-              className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="md:hidden w-10 h-10 rounded-xl flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] active:scale-[0.96] transition-all cursor-pointer shrink-0"
             >
               {mobileNavOpen ? <X className="w-4.5 h-4.5" /> : <Menu className="w-4.5 h-4.5" />}
             </button>
@@ -473,7 +451,7 @@ export function LandingPage({
                       key={item.key}
                       type="button"
                       onClick={item.onClick}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors cursor-pointer ${
+                      className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2.5 rounded-xl text-sm active:scale-[0.99] transition-all cursor-pointer ${
                         isActive
                           ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
                           : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/60 font-medium'
@@ -489,13 +467,13 @@ export function LandingPage({
                   <div
                     role="group"
                     aria-label={t.nav.chooseLanguage}
-                    className="inline-flex items-center gap-2 text-xs"
+                    className="inline-flex items-center gap-1.5 text-xs"
                   >
                     <button
                       type="button"
                       onClick={() => onChangeLang('en')}
                       aria-pressed={lang === 'en'}
-                      className={`px-2 py-1 rounded-lg transition-colors cursor-pointer ${
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl transition-colors cursor-pointer ${
                         lang === 'en'
                           ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
                           : 'text-[var(--mut)]'
@@ -507,7 +485,7 @@ export function LandingPage({
                       type="button"
                       onClick={() => onChangeLang('tr')}
                       aria-pressed={lang === 'tr'}
-                      className={`px-2 py-1 rounded-lg transition-colors cursor-pointer ${
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl transition-colors cursor-pointer ${
                         lang === 'tr'
                           ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
                           : 'text-[var(--mut)]'
@@ -523,7 +501,7 @@ export function LandingPage({
                       setMobileNavOpen(false);
                       onOpenAuth('in');
                     }}
-                    className="px-3.5 py-1.5 rounded-lg border border-[var(--bd)] bg-[var(--card)] text-xs font-medium text-[var(--tx)] cursor-pointer whitespace-nowrap"
+                    className="min-h-[38px] px-4 py-1.5 rounded-xl border border-[var(--bd)] bg-[var(--card)] text-xs font-medium text-[var(--tx)] active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
                   >
                     {user
                       ? lang === 'tr'
@@ -576,25 +554,6 @@ export function LandingPage({
               }}
             />
           </motion.div>
-        ) : activePage === 'art' ? (
-          <motion.div
-            key="community-art-view"
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
-            transition={{ duration: 0.28, ease: EDITORIAL_EASE }}
-            className="relative z-10"
-          >
-            <CommunityArtPage
-              lang={lang}
-              user={user ?? null}
-              isAdminUser={isAdminUser}
-              openComposerSignal={artComposerSignal}
-              onBack={() => navigateToSection('top')}
-              onOpenAuth={(mode) => onOpenAuth(mode || 'in')}
-              onStartChat={() => onOpenAuth('up')}
-            />
-          </motion.div>
         ) : (
           <motion.main
             id="main-content"
@@ -605,28 +564,28 @@ export function LandingPage({
             transition={{ duration: 0.24, ease: LIQUID_EASE }}
             className="relative z-10"
           >
-            {/* EDITORIAL HERO: Monumental Monochrome Alpine Backdrop + High-Contrast Display Serif + Live Workspace */}
+            {/* CALM HUMAN-CRAFTED EDITORIAL HERO */}
             <section
               ref={heroRef}
               id="top"
-              className="relative z-10 border-b border-[var(--bd)] overflow-hidden"
+              className="relative z-10 border-b border-[var(--bd)]/75 overflow-hidden bg-[var(--bg)]"
             >
               <HeroContourAtmosphere theme={theme} scrollTargetRef={heroRef} />
-              <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-8 pt-16 sm:pt-24 lg:pt-28 pb-18 sm:pb-24">
+              <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-8 pt-16 sm:pt-24 lg:pt-28 pb-20 sm:pb-26">
                 <div className="max-w-3xl mx-auto text-center">
                   <motion.p
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.36, ease: EDITORIAL_EASE }}
-                    className="text-xs font-semibold text-[var(--editorial-accent)] mb-5 tracking-[0.01em]"
+                    className="mb-6 text-[13px] font-medium text-[var(--mut)]"
                   >
                     {l.poweredBy}
                   </motion.p>
 
-                  <h1 className="font-display text-[2.7rem] sm:text-[4rem] lg:text-[4.8rem] font-normal tracking-[-0.035em] leading-[1.03] text-[var(--tx)] text-balance">
+                  <h1 className="font-display text-[2.7rem] sm:text-[4rem] lg:text-[4.85rem] font-normal tracking-[-0.022em] leading-[1.06] text-[var(--tx)] text-balance">
                     <MaskedReveal delay={0.04}>{l.heroTitleLine1}</MaskedReveal>
                     <MaskedReveal delay={0.1}>
-                      <span className="italic text-[var(--tx)]/72">
+                      <span className="font-light italic text-[var(--tx)]/66">
                         {l.heroTitleLine2}
                       </span>
                     </MaskedReveal>
@@ -636,7 +595,7 @@ export function LandingPage({
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.44, delay: 0.14, ease: EDITORIAL_EASE }}
-                    className="mt-6 text-base sm:text-[17.5px] text-[var(--mut)] max-w-xl mx-auto leading-[1.7] text-balance"
+                    className="mt-7 text-base sm:text-[18px] font-normal text-[var(--mut)] max-w-xl mx-auto leading-[1.74] text-balance"
                   >
                     {l.heroSubtitle}
                   </motion.p>
@@ -645,12 +604,12 @@ export function LandingPage({
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.44, delay: 0.2, ease: EDITORIAL_EASE }}
-                    className="mt-9 flex flex-wrap items-center justify-center gap-5"
+                    className="mt-10 flex flex-wrap items-center justify-center gap-x-7 gap-y-3"
                   >
                     <button
                       type="button"
                       onClick={() => onOpenAuth('up')}
-                      className="btn-3d-primary group inline-flex items-center justify-center gap-2 px-6.5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
+                      className="group inline-flex items-center justify-center gap-2.5 min-h-[48px] px-7 py-3 rounded-full bg-[var(--tx)] text-[var(--bg)] text-sm font-medium hover:opacity-86 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
                     >
                       <span>{l.startFree}</span>
                       <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
@@ -659,18 +618,16 @@ export function LandingPage({
                     <button
                       type="button"
                       onClick={openBenchmarks}
-                      className="group inline-flex items-center gap-1.5 py-2 text-sm font-medium text-[var(--tx)]/80 hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
+                      className="group inline-flex items-center justify-center gap-1.5 py-2 text-sm font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <span className="underline underline-offset-4 decoration-[var(--bd)] group-hover:decoration-[var(--tx)] transition-colors">
-                        {l.benchmarksCta}
-                      </span>
-                      <ArrowUpRight className="w-4 h-4 text-[var(--mut)] transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                      <span>{l.benchmarksCta}</span>
+                      <ArrowUpRight className="w-4 h-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </button>
                   </motion.div>
                 </div>
 
-                {/* Full-Presence Interactive Workspace Showcase */}
-                <div className="mt-14 sm:mt-16 max-w-[49rem] mx-auto">
+                {/* Live Workspace Preview — Framed Cleanly Without Chrome Clutter */}
+                <div className="mt-16 sm:mt-20 max-w-[49rem] mx-auto">
                   <HeroChatShowcase
                     conversations={demoConversations}
                     badgeLabel={l.heroThinkingBadge}
@@ -682,30 +639,27 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* ARCHITECTURAL PILLARS STRIP: 4-Column Hairline Capability Overview */}
-            <section className="relative z-10 border-b border-[var(--bd)]/75 bg-[var(--card)]/78">
-              <div className="max-w-6xl mx-auto px-4 sm:px-8">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bd)]/75">
+            {/* QUIET EDITORIAL NOTES STRIP (Airy, Unboxed 4-Column Rhythm) */}
+            <section className="relative z-10 border-b border-[var(--bd)]/75 bg-[var(--surf)]/45">
+              <div className="max-w-6xl mx-auto px-4 sm:px-8 py-14 sm:py-16">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-10 gap-y-9">
                   {capabilityPillars.map((pillar, idx) => (
                     <motion.div
                       key={pillar.num}
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={EDITORIAL_VIEWPORT}
                       transition={{
-                        duration: 0.45,
+                        duration: 0.44,
                         delay: idx * 0.05,
                         ease: EDITORIAL_EASE,
                       }}
-                      className="py-7 sm:py-8 sm:px-6 first:sm:pl-0 last:sm:pr-0 space-y-2"
+                      className="space-y-2"
                     >
-                      <span className="block text-xs font-medium tabular-nums text-[var(--editorial-accent)]">
-                        {pillar.num}
-                      </span>
-                      <h2 className="text-[15px] font-semibold tracking-tight text-[var(--tx)]">
+                      <h2 className="font-display text-[17px] font-medium tracking-[-0.01em] text-[var(--tx)]">
                         {pillar.title}
                       </h2>
-                      <p className="text-[13.5px] text-[var(--mut)] leading-[1.65]">
+                      <p className="text-[14px] text-[var(--mut)] leading-[1.7]">
                         {pillar.desc}
                       </p>
                     </motion.div>
@@ -714,29 +668,40 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* SECTION 01: Asymmetric Interactive Studio Bento */}
-            <section className="mobile-scroll-section py-20 sm:py-26 border-b border-[var(--bd)]/75">
+            {/* SECTION 01: Simple Tools That Work — Human Editorial Showcase */}
+            <section className="mobile-scroll-section py-22 sm:py-28 border-b border-[var(--bd)] bg-[var(--bg)]">
               <div className="max-w-6xl mx-auto px-4 sm:px-8">
-                <div className="max-w-2xl mb-12 sm:mb-14">
-                  <motion.p
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={EDITORIAL_VIEWPORT}
-                    transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
-                    className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
-                  >
-                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">01.</span>
-                    {l.showcaseEyebrow}
-                  </motion.p>
-                  <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
-                    <MaskedReveal inView delay={0.04}>
-                      {l.showcaseTitle}
-                    </MaskedReveal>
-                  </h2>
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-14 sm:mb-16">
+                  <div className="max-w-xl">
+                    <motion.p
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={EDITORIAL_VIEWPORT}
+                      transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
+                      className="text-xs font-medium text-[var(--mut)] mb-3"
+                    >
+                      {lang === 'tr' ? 'Her gün gerçekten kullandıkların' : 'What you actually use every day'}
+                    </motion.p>
+                    <h2 className="font-display text-3xl sm:text-[2.9rem] font-normal tracking-[-0.02em] leading-[1.08] text-balance text-[var(--tx)]">
+                      <MaskedReveal inView delay={0.04}>
+                        {l.showcaseTitle}
+                      </MaskedReveal>
+                    </h2>
+                  </div>
+                  <p className="text-[15px] text-[var(--mut)] max-w-md leading-[1.72]">
+                    {lang === 'tr'
+                      ? 'Sekmeler arasında kaybolmadan sabah özetine bak, tek dokunuşla takvimine ekle, notlarını grafiğe çevir veya kodunu canlı dene.'
+                      : 'Check your morning notes, confirm a calendar invite in one tap, sketch an idea as a chart, or preview code—all in one quiet place.'}
+                  </p>
                 </div>
 
-                {/* Flat Hairline-Divided Interactive Studio Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+                <MonochromeCapabilitiesShowcase
+                  lang={lang}
+                  onTryLongclaw={() => onOpenAuth('up')}
+                />
+
+                {/* Secondary Deep-Dive Pair: Adaptive Effort + Live Code & Voice Eyes */}
+                <div className="mt-18 pt-16 border-t border-[var(--bd)] grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
                   <div className="lg:col-span-7 flex flex-col">
                     <ReasoningFlowShowcaseCard
                       kicker={l.showcaseCards.reasoningKicker}
@@ -762,21 +727,20 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* SECTION 02: Interactive Clawing Model Family Ledger */}
-            <section className="mobile-scroll-section relative z-10 py-20 sm:py-26 bg-[var(--surf)]/65 border-b border-[var(--bd)]/75">
+            {/* MODELS: Quiet Interactive Ledger */}
+            <section className="mobile-scroll-section relative z-10 py-24 sm:py-30 bg-[var(--surf)]/45 border-b border-[var(--bd)]/75">
               <div className="max-w-6xl mx-auto px-4 sm:px-8">
-                <div className="max-w-2xl mb-12 sm:mb-14">
+                <div className="max-w-2xl mb-14 sm:mb-16">
                   <motion.p
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={EDITORIAL_VIEWPORT}
                     transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
-                    className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
+                    className="text-xs font-medium text-[var(--mut)] mb-3"
                   >
-                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">02.</span>
                     {l.familyEyebrow}
                   </motion.p>
-                  <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
+                  <h2 className="font-display text-3xl sm:text-[2.8rem] font-normal tracking-[-0.02em] leading-[1.09] text-balance text-[var(--tx)]">
                     <MaskedReveal inView delay={0.04}>
                       {l.familyTitle}
                     </MaskedReveal>
@@ -786,7 +750,7 @@ export function LandingPage({
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={EDITORIAL_VIEWPORT}
                     transition={{ duration: 0.46, delay: 0.1, ease: EDITORIAL_EASE }}
-                    className="mt-3.5 text-[15.5px] text-[var(--mut)] leading-relaxed"
+                    className="mt-4 text-[15.5px] text-[var(--mut)] leading-[1.74]"
                   >
                     {l.familySubtitle}
                   </motion.p>
@@ -802,22 +766,21 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* SECTION 03: Three Reasoning Depths (Full-Presence Editorial Stage) */}
-            <section id="modlar" className="mobile-scroll-section py-20 sm:py-26 border-b border-[var(--bd)]/75">
+            {/* REASONING DEPTHS: Unhurried Interactive Stage */}
+            <section id="modlar" className="mobile-scroll-section py-24 sm:py-30 border-b border-[var(--bd)]/75 bg-[var(--bg)]">
               <div className="max-w-6xl mx-auto px-4 sm:px-8">
-                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10 sm:mb-12">
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12 sm:mb-14">
                   <div className="max-w-xl">
                     <motion.p
                       initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={EDITORIAL_VIEWPORT}
                       transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
-                      className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
+                      className="text-xs font-medium text-[var(--mut)] mb-3"
                     >
-                      <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">03.</span>
                       {t.nav.depths}
                     </motion.p>
-                    <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
+                    <h2 className="font-display text-3xl sm:text-[2.8rem] font-normal tracking-[-0.02em] leading-[1.09] text-balance text-[var(--tx)]">
                       <MaskedReveal inView>{l.depthsTitle}</MaskedReveal>
                     </h2>
                   </div>
@@ -827,17 +790,17 @@ export function LandingPage({
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={EDITORIAL_VIEWPORT}
                     transition={{ duration: 0.46, delay: 0.08, ease: EDITORIAL_EASE }}
-                    className="text-[var(--mut)] text-[15px] leading-[1.72] max-w-md"
+                    className="text-[var(--mut)] text-[15px] leading-[1.74] max-w-md"
                   >
                     {l.depthsSubtitle}
                   </motion.p>
                 </div>
 
                 <motion.div
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.985 }}
-                  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+                  whileInView={{ opacity: 1, y: 0 }}
                   viewport={EDITORIAL_VIEWPORT}
-                  transition={{ duration: 0.56, ease: EDITORIAL_EASE }}
+                  transition={{ duration: 0.52, ease: EDITORIAL_EASE }}
                 >
                   <DepthsShowcase
                     prompt={l.depthPrompt}
@@ -848,24 +811,23 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* SECTION 04: Interactive Daily Workflow Chapters */}
+            {/* A DAY WITH LONGCLAW: Soft Story Chapters */}
             <section
               id="gun"
-              className="mobile-scroll-section relative z-10 py-20 sm:py-26 bg-[var(--surf)]/65 border-b border-[var(--bd)]/75"
+              className="mobile-scroll-section relative z-10 py-24 sm:py-30 bg-[var(--surf)]/45 border-b border-[var(--bd)]/75"
             >
               <div className="max-w-6xl mx-auto px-4 sm:px-8">
-                <div className="max-w-2xl mb-10 sm:mb-12">
+                <div className="max-w-2xl mb-12 sm:mb-14">
                   <motion.p
                     initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={EDITORIAL_VIEWPORT}
                     transition={{ duration: 0.42, ease: EDITORIAL_EASE }}
-                    className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5"
+                    className="text-xs font-medium text-[var(--mut)] mb-3"
                   >
-                    <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">04.</span>
                     {t.nav.whatItDoes}
                   </motion.p>
-                  <h2 className="font-display text-3xl sm:text-[2.7rem] font-medium tracking-[-0.025em] leading-[1.1] text-balance">
+                  <h2 className="font-display text-3xl sm:text-[2.8rem] font-normal tracking-[-0.02em] leading-[1.09] text-balance text-[var(--tx)]">
                     <MaskedReveal inView>{l.timelineTitle}</MaskedReveal>
                   </h2>
                 </div>
@@ -874,22 +836,21 @@ export function LandingPage({
               </div>
             </section>
 
-            {/* SECTION 05: Quiet Details + Asymmetric FAQ + Architectural Horizon Closing Band */}
-            <section id="sss" className="mobile-scroll-section py-20 sm:py-26">
+            {/* QUIET DETAILS, QUESTIONS, DOWNLOADS & CLOSING STATEMENT */}
+            <section id="sss" className="mobile-scroll-section py-24 sm:py-30 bg-[var(--bg)]">
               <div className="max-w-6xl mx-auto px-4 sm:px-8">
                 {/* Quiet Details Hairline Band */}
-                <div className="pb-16 sm:pb-20 mb-16 sm:mb-20 border-b border-[var(--bd)]/75 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+                <div className="pb-18 sm:pb-22 mb-18 sm:mb-22 border-b border-[var(--bd)]/75 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
                   <div className="lg:col-span-4">
-                    <p className="text-xs font-medium tabular-nums text-[var(--mut)] mb-2.5">
-                      <span className="tabular-nums font-semibold text-[var(--editorial-accent)] mr-1.5">05.</span>
-                      {lang === 'tr' ? 'Ayrıntılar' : 'Craft & Details'}
+                    <p className="text-xs font-medium text-[var(--mut)] mb-3">
+                      {lang === 'tr' ? 'Ayrıntılar' : 'Thoughtful details'}
                     </p>
-                    <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.025em] leading-[1.12] text-balance">
+                    <h2 className="font-display text-3xl sm:text-[2.35rem] font-normal tracking-[-0.02em] leading-[1.12] text-balance text-[var(--tx)]">
                       <MaskedReveal inView>{l.checklistTitle}</MaskedReveal>
                     </h2>
                   </div>
 
-                  <ul className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3.5">
+                  <ul className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
                     {l.checklistItems.map((feat, i) => (
                       <AnimatedCheckItem key={i} label={feat} index={i} />
                     ))}
@@ -899,10 +860,10 @@ export function LandingPage({
                 {/* Asymmetric FAQ Split */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
                   <div className="lg:col-span-4 lg:sticky lg:top-24">
-                    <p className="text-xs font-semibold text-[var(--editorial-accent)] mb-2.5">
+                    <p className="text-xs font-medium text-[var(--mut)] mb-3">
                       {t.nav.faq}
                     </p>
-                    <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.025em] leading-[1.12] text-balance">
+                    <h2 className="font-display text-3xl sm:text-[2.35rem] font-normal tracking-[-0.02em] leading-[1.12] text-balance text-[var(--tx)]">
                       <MaskedReveal inView>{l.faqTitle}</MaskedReveal>
                     </h2>
                   </div>
@@ -980,33 +941,31 @@ export function LandingPage({
                   </div>
                 </div>
 
-                {/* Flat Hairline PC & Android Downloads Spotlight Band */}
-                <div className="mt-18 sm:mt-22 pt-14 sm:pt-16 border-t border-[var(--bd)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                {/* Calm PC & Android Downloads Spotlight Band */}
+                <div className="mt-20 sm:mt-24 pt-16 sm:pt-18 border-t border-[var(--bd)]/75 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                   <div className="lg:col-span-8 space-y-3">
                     <p className="text-xs font-medium text-[var(--mut)]">
-                      <span className="font-semibold text-[var(--editorial-accent)]">
-                        {lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}
-                      </span>
-                      <span className="mx-2" aria-hidden="true">·</span>
+                      <span>{lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}</span>
+                      <span className="mx-2 opacity-50" aria-hidden="true">·</span>
                       <span>Windows · macOS · Linux · Android</span>
                     </p>
-                    <h3 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.025em] leading-[1.12] text-[var(--tx)] text-balance">
+                    <h3 className="font-display text-2xl sm:text-[2rem] font-normal tracking-[-0.02em] leading-[1.14] text-[var(--tx)] text-balance">
                       {lang === 'tr'
                         ? 'Longclaw’ı bilgisayarına ve Android telefonuna yerel uygulama olarak kur.'
                         : 'Get Longclaw as a dedicated app on your PC and Android phone.'}
                     </h3>
-                    <p className="text-sm text-[var(--mut)] leading-[1.68] max-w-2xl">
+                    <p className="text-[14.5px] text-[var(--mut)] leading-[1.72] max-w-2xl">
                       {lang === 'tr'
                         ? 'Tek tık Windows PC kurulumu, Electron .exe/.dmg/.AppImage paketi ve yerel Kotlin Android uygulamasıyla her cihazda anında açılır.'
                         : 'Includes one-click Windows PC Setup, native Electron .exe/.dmg/.AppImage desktop builds, and our Kotlin Android app with home-screen shortcuts.'}
                     </p>
                   </div>
 
-                  <div className="lg:col-span-4 flex flex-wrap lg:flex-col lg:items-end gap-3">
+                  <div className="lg:col-span-4 flex flex-wrap lg:flex-col lg:items-end gap-3.5">
                     <button
                       type="button"
                       onClick={() => openDownloads('downloads')}
-                      className="btn-3d-primary inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[var(--tx)] text-[var(--bg)] text-sm font-medium hover:opacity-86 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
                     >
                       <Monitor className="w-4 h-4 shrink-0" />
                       <span>{lang === 'tr' ? 'PC & Android İndir' : 'PC & Android Downloads'}</span>
@@ -1033,7 +992,7 @@ export function LandingPage({
                   </div>
                 </div>
 
-                {/* Photo-Free Architectural Horizon Closing Band */}
+                {/* Sculptural Closing Band */}
                 <HorizonClosingBand
                   title={
                     lang === 'tr'
@@ -1057,15 +1016,15 @@ export function LandingPage({
         whileInView={{ opacity: 1, y: 0 }}
         viewport={EDITORIAL_VIEWPORT}
         transition={{ duration: 0.48, ease: EDITORIAL_EASE }}
-        className="mobile-scroll-section relative z-10 border-t border-[var(--bd)]/75 py-14 sm:py-16 bg-[var(--surf)]/65 text-[var(--mut)] text-xs"
+        className="mobile-scroll-section relative z-10 border-t border-[var(--bd)]/75 py-16 sm:py-20 bg-[var(--bg)] text-[var(--mut)] text-xs"
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 sm:grid-cols-3 gap-10 mb-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 sm:grid-cols-3 gap-10 mb-14">
           <div>
-            <div className="flex items-center gap-2 font-semibold text-base tracking-[-0.02em] text-[var(--tx)] mb-2.5">
+            <div className="flex items-center gap-2.5 font-display font-medium text-[18px] tracking-[-0.015em] text-[var(--tx)] mb-3">
               <LongclawLogo className="w-[22px] h-[22px] text-[var(--tx)]" />
               <span>Longclaw</span>
             </div>
-            <p className="leading-relaxed mb-5 max-w-xs">{l.footerTagline}</p>
+            <p className="leading-relaxed mb-5 max-w-xs text-[13px]">{l.footerTagline}</p>
 
             <div
               role="group"
@@ -1137,13 +1096,6 @@ export function LandingPage({
               </button>
               <button
                 type="button"
-                onClick={openCommunityArt}
-                className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
-              >
-                {lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art'}
-              </button>
-              <button
-                type="button"
                 onClick={() => openDownloads('downloads')}
                 className="block py-0.5 hover:text-[var(--tx)] transition-colors text-left cursor-pointer"
               >
@@ -1194,6 +1146,17 @@ export function LandingPage({
           <span className="inline-flex items-center gap-1.5 font-medium">
             <LongclawLogo className="w-[17px] h-[17px] text-[var(--tx)] shrink-0" />
             <span>{l.poweredBy}</span>
+          </span>
+        </div>
+
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 mt-10 pt-10 border-t border-[var(--bd)]/60 flex items-center justify-center">
+          <span className="font-ubuntu inline-flex flex-wrap items-center justify-center gap-3.5 sm:gap-4 text-2xl sm:text-4xl tracking-[-0.015em] leading-none">
+            <LinuxMintLogo className="w-12 h-12 sm:w-16 sm:h-16 shrink-0" />
+            <span className="inline-flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+              <span className="font-normal text-[var(--mut)]">Powered by</span>
+              <span className="font-bold text-black dark:text-[#F5F5F4]">Linux</span>
+              <span className="font-bold text-[#69B53F] dark:text-[#87CF3E]">Mint</span>
+            </span>
           </span>
         </div>
       </motion.footer>

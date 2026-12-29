@@ -55,11 +55,17 @@ import {
   MoreHorizontal,
   Plus,
   BookMarked,
+  BookOpen,
   BookmarkPlus,
+  Brain,
+  Cpu,
   Folder,
   FolderPlus,
-  Palette,
   Tag,
+  Bell,
+  ShieldAlert,
+  BarChart3,
+  ListTree,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -73,40 +79,59 @@ import {
   TOOL_CARD_SPRING,
 } from '../lib/motion';
 import {
+  AgentRunSummary,
+  AgentStepRecord,
   AttachedImage,
   BotActionReceipt,
   BotDiscussionTurn,
   ChatFolder,
+  ChatIntelligenceReceipt,
   ChatSession,
   ChatMessage,
+  CustomPersona,
   CustomSlashCommand,
   DEFAULT_PLATFORM_CONFIG,
   DeepResearchSummary,
   FolderColor,
   GeneratedImageData,
   ModelMemoryItem,
+  PersonaIcon,
+  PersonaTone,
   PlatformConfig,
+  ProjectDoc,
   PromptCategory,
   SavedPrompt,
   ScheduledTask,
+  UserMemory,
+  UserMemoryCategory,
   computeNextScheduledRunMs,
   deleteChatFolder,
   deleteScheduledTask,
   deleteUserCommand,
+  deleteUserMemory,
+  deleteUserPersona,
   deleteUserPrompt,
   loadGuestFolders,
+  loadGuestMemories,
+  loadGuestPersonas,
   loadGuestPrompts,
   loadGuestScheduledTasks,
   saveChatFolder,
   saveGuestFolders,
+  saveGuestMemories,
+  saveGuestPersonas,
   saveGuestPrompts,
   saveGuestScheduledTasks,
   saveScheduledTask,
   saveUserCommand,
+  saveUserMemory,
+  saveUserPersona,
   saveUserPrompt,
   sendEmailVerification,
   subscribeToUserCommands,
   subscribeToUserFolders,
+  subscribeToUserMemories,
+  subscribeToUserPersonas,
   subscribeToUserPrompts,
   subscribeToUserScheduledTasks,
   syncUserProfile,
@@ -137,6 +162,12 @@ import {
   VisionDepthIcon,
 } from './Icons';
 import { CodePreviewPanel } from './CodePreviewPanel';
+import { ChatOutlinePanel, PinnedChatQuote } from './ChatOutlinePanel';
+import {
+  WritingCanvasPanel,
+  WritingCanvasState,
+  deriveCanvasTitle,
+} from './WritingCanvasPanel';
 import {
   GeneratedImageCard,
   cacheGeneratedImageDataUrl,
@@ -149,6 +180,28 @@ import {
 } from './ConnectorsModal';
 import { ScheduledChatsModal } from './ScheduledChatsModal';
 import { DeepResearchCard, LiveDeepResearchState } from './DeepResearchCard';
+import { AgentMissionCard, LiveAgentMissionState } from './AgentMissionCard';
+import { AgentInspectorPanel } from './AgentInspectorPanel';
+import { ProactiveAgentModal } from './ProactiveAgentModal';
+import {
+  EdgeGlowMode,
+  IconSwap,
+  OdometerNumber,
+  ScreenEdgeGlow,
+  TextMorph,
+} from './HighCraftMotion';
+import {
+  BrowserNotificationPermissionState,
+  ProactiveAgentConfig,
+  ProactiveAgentLogEntry,
+  ProactiveFlaggedEmail,
+  getBrowserNotificationPermission,
+  loadProactiveAgentConfig,
+  requestBrowserNotificationPermission,
+  saveProactiveAgentConfig,
+  sendProactiveBrowserNotification,
+} from '../lib/proactiveAgent';
+import { IntelligenceReceiptBar } from './IntelligenceReceiptBar';
 import {
   GitHubUserProfile,
   getCachedGitHubUser,
@@ -180,11 +233,25 @@ import { VoiceChatOverlay } from './VoiceChatOverlay';
 import { BotDiscussionCard } from './BotDiscussionCard';
 import { CommandPalette } from './CommandPalette';
 import { PromptLibraryModal } from './PromptLibraryModal';
+import { PersonaIconGlyph, PersonalizationModal } from './PersonalizationModal';
+import {
+  ActivePersonaPayload,
+  BUILTIN_PERSONAS,
+  DEFAULT_PERSONA_ID,
+  buildActivePersonaPayload,
+  getActiveMemoryTexts,
+  loadActivePersonaId,
+  loadPersonalMemoryEnabled,
+  resolveActivePersona,
+  saveActivePersonaId,
+  savePersonalMemoryEnabled,
+} from '../lib/personas';
 import {
   ChatOrganizerModal,
   FOLDER_COLORS,
   FOLDER_COLOR_SWATCH,
 } from './ChatOrganizerModal';
+import { ProjectWorkspaceModal } from './ProjectWorkspaceModal';
 import type { AndroidLaunchIntent } from '../hooks/usePWAInstall';
 import { readAloudController, ReadAloudState } from '../lib/readAloud';
 import { copyTextReliable } from '../lib/clipboard';
@@ -197,6 +264,20 @@ import {
   saveChatDraft,
 } from '../lib/chatExport';
 import { InlineWidgetsSection, QuickAddWidgetPill } from './InlineWidgetsSection';
+import {
+  ChatVisualsSection,
+  StreamingVisualPlaceholder,
+  extractChatVisualBlocks,
+  hasIncompleteVisualBlock,
+  stripChatVisualBlocks,
+} from './ChatVisualCard';
+import {
+  StreamingActionPlaceholder,
+  WorkspaceActionsSection,
+  extractWorkspaceActionBlocks,
+  hasIncompleteWorkspaceActionBlock,
+  stripWorkspaceActionBlocks,
+} from './WorkspaceActionCard';
 import {
   extractWidgetBlocks,
   InlineWidgetSpec,
@@ -343,7 +424,6 @@ interface ChatWorkspaceProps {
   fontPref: FontPreference;
   onChangeFontPref: (pref: FontPreference) => void;
   onBackToLanding: () => void;
-  onOpenCommunityArt?: () => void;
   onOpenCodeSpace?: () => void;
   sidebarOpen: boolean;
   onOpenSidebar: () => void;
@@ -386,7 +466,6 @@ export function ChatWorkspace({
   fontPref,
   onChangeFontPref,
   onBackToLanding,
-  onOpenCommunityArt,
   onOpenCodeSpace,
   sidebarOpen,
   onOpenSidebar,
@@ -531,6 +610,26 @@ export function ChatWorkspace({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandPaletteInitialQuery, setCommandPaletteInitialQuery] = useState('');
+  const [pendingJumpTarget, setPendingJumpTarget] = useState<{
+    chatId: string;
+    messageId: string;
+  } | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const highlightClearTimerRef = useRef<number | null>(null);
+  const [chatOutlineOpen, setChatOutlineOpen] = useState(false);
+  const [pinnedQuotesByChat, setPinnedQuotesByChat] = useState<Record<string, PinnedChatQuote[]>>(
+    () => {
+      try {
+        const raw = localStorage.getItem('lc_pinned_quotes_v1');
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+  );
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [composerToolsOpen, setComposerToolsOpen] = useState(false);
   const [emptyStarterTab, setEmptyStarterTab] = useState<'everyday' | 'write' | 'code' | 'gmail'>('everyday');
@@ -550,7 +649,42 @@ export function ChatWorkspace({
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [promptDraftContent, setPromptDraftContent] = useState<string | null>(null);
   const [promptDraftTitle, setPromptDraftTitle] = useState<string | null>(null);
+
+  // Longclaw 1.5 — Personal Memory & Custom Personas state
+  const personalizationScopeId = user?.uid || 'guest';
+  const [userMemories, setUserMemories] = useState<UserMemory[]>([]);
+  const [customPersonas, setCustomPersonas] = useState<CustomPersona[]>([]);
+  const [activePersonaId, setActivePersonaId] = useState<string>(() =>
+    loadActivePersonaId(user?.uid || 'guest')
+  );
+  const [personalMemoryEnabled, setPersonalMemoryEnabled] = useState<boolean>(() =>
+    loadPersonalMemoryEnabled(user?.uid || 'guest')
+  );
+  const [personalizationOpen, setPersonalizationOpen] = useState(false);
+  const [personalizationTab, setPersonalizationTab] = useState<'memory' | 'personas'>('memory');
+  const [personalizationMemoryDraft, setPersonalizationMemoryDraft] = useState<string | null>(null);
+  const [personaSwitcherOpen, setPersonaSwitcherOpen] = useState(false);
+  const [quickMemoryInput, setQuickMemoryInput] = useState('');
+  const [savingQuickMemory, setSavingQuickMemory] = useState(false);
+  const personaSwitcherRef = useRef<HTMLDivElement | null>(null);
+
+  const activePersona = resolveActivePersona(activePersonaId, customPersonas, lang);
+  const activePersonaLabel =
+    activePersona?.name || (lang === 'tr' ? 'Longclaw Klasik' : 'Longclaw Classic');
+  const activeMemoryTexts = getActiveMemoryTexts(userMemories, personalMemoryEnabled);
+  const activePersonaPayload = buildActivePersonaPayload(activePersona);
+  const activeMemoryTextsRef = useRef<string[]>(activeMemoryTexts);
+  activeMemoryTextsRef.current = activeMemoryTexts;
+  const activePersonaPayloadRef = useRef<ActivePersonaPayload | null>(activePersonaPayload);
+  activePersonaPayloadRef.current = activePersonaPayload;
+  const activeProjectPayloadRef = useRef<{
+    name: string;
+    instructions?: string;
+    docs?: Array<{ name: string; content: string }>;
+  } | null>(null);
+
   const [organizerChatId, setOrganizerChatId] = useState<string | null>(null);
+  const [editingProjectFolderId, setEditingProjectFolderId] = useState<string | null>(null);
   const [creatingFolderInSidebar, setCreatingFolderInSidebar] = useState(false);
   const [sidebarNewFolderName, setSidebarNewFolderName] = useState('');
   const [sidebarNewFolderColor, setSidebarNewFolderColor] = useState<FolderColor>('clay');
@@ -570,6 +704,8 @@ export function ChatWorkspace({
     siblingJs?: string;
   } | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [writingCanvas, setWritingCanvas] = useState<WritingCanvasState | null>(null);
+  const [canvasExpanded, setCanvasExpanded] = useState(false);
 
   // Connectors (Google Workspace 8 apps + GitHub + Notion + Linear); session tokens live strictly in memory
   const [connectorsOpen, setConnectorsOpen] = useState(false);
@@ -619,13 +755,552 @@ export function ChatWorkspace({
   const [runningScheduledIds, setRunningScheduledIds] = useState<string[]>([]);
   const runningScheduledIdsRef = useRef<Set<string>>(new Set());
 
-  // Image Generation & Image Attachment state
+  // Sidebar Proactive Agent Mode (checks Gmail, texts user first, notifies on issues)
+  const [proactiveAgentOpen, setProactiveAgentOpen] = useState(false);
+  const [proactiveAgentConfig, setProactiveAgentConfig] = useState<ProactiveAgentConfig>(() =>
+    loadProactiveAgentConfig(user?.uid || 'guest')
+  );
+  const proactiveAgentConfigRef = useRef<ProactiveAgentConfig>(proactiveAgentConfig);
+  proactiveAgentConfigRef.current = proactiveAgentConfig;
+  const [proactiveCheckingNow, setProactiveCheckingNow] = useState(false);
+  const proactiveCheckingRef = useRef(false);
+  const [proactiveConnectingGmail, setProactiveConnectingGmail] = useState(false);
+  const [proactiveNotificationPerm, setProactiveNotificationPerm] =
+    useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
+  const [proactiveAlertBanner, setProactiveAlertBanner] = useState<{
+    severity: 'warning' | 'critical' | 'error' | 'info';
+    title: string;
+    body: string;
+    chatId?: string | null;
+    needsReconnect?: boolean;
+  } | null>(null);
+  const proactiveChatsRef = useRef<ChatSession[]>(chats);
+  proactiveChatsRef.current = chats;
+
+  // Progressive sidebar disclosure for secondary workspace tools
+  const [sidebarMoreToolsOpen, setSidebarMoreToolsOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('lc_sidebar_more_tools_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarMoreTools = () => {
+    setSidebarMoreToolsOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('lc_sidebar_more_tools_v1', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
+
+  // Native mobile edge-swipe gesture (swipe right from left edge opens 3-lines drawer; swipe left closes)
+  const mobileSwipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const handleRootTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    mobileSwipeStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+  };
+  const handleRootTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = mobileSwipeStartRef.current;
+    mobileSwipeStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = Math.abs(touch.clientY - start.y);
+    const dt = Date.now() - start.time;
+    if (dt > 550 || dy > 56) return;
+    if (!mobileMenuOpen && start.x <= 32 && dx >= 58) {
+      onSetMobileMenuOpen(true);
+    } else if (mobileMenuOpen && dx <= -58) {
+      onSetMobileMenuOpen(false);
+    }
+  };
+
+  // Reload proactive agent config when user scope changes
+  useEffect(() => {
+    const loaded = loadProactiveAgentConfig(personalizationScopeId);
+    setProactiveAgentConfig(loaded);
+  }, [personalizationScopeId]);
+
+  const updateProactiveAgentConfig = (
+    patch:
+      | Partial<ProactiveAgentConfig>
+      | ((prev: ProactiveAgentConfig) => ProactiveAgentConfig)
+  ) => {
+    setProactiveAgentConfig((prev) => {
+      const next = typeof patch === 'function' ? patch(prev) : { ...prev, ...patch };
+      saveProactiveAgentConfig(personalizationScopeId, next);
+      return next;
+    });
+  };
+
+  const getOrCreateProactiveAgentChat = (): ChatSession => {
+    const savedId = proactiveAgentConfigRef.current.agentChatId;
+    const existingById = savedId ? proactiveChatsRef.current.find((c) => c.id === savedId) : null;
+    if (existingById) return existingById;
+
+    const agentTitle = lang === 'tr' ? 'Ajan Gelen Kutusu' : 'Agent Inbox Watch';
+    const existingByTitle = proactiveChatsRef.current.find(
+      (c) => c.title === 'Agent Inbox Watch' || c.title === 'Ajan Gelen Kutusu'
+    );
+    if (existingByTitle) {
+      updateProactiveAgentConfig({ agentChatId: existingByTitle.id });
+      return existingByTitle;
+    }
+
+    const created = onCreateChat(depth);
+    updateProactiveAgentConfig({ agentChatId: created.id });
+    return { ...created, title: agentTitle };
+  };
+
+  const postProactiveAgentMessage = async (content: string): Promise<string> => {
+    const targetChat = getOrCreateProactiveAgentChat();
+    const agentTitle = lang === 'tr' ? 'Ajan Gelen Kutusu' : 'Agent Inbox Watch';
+    const assistantMsg: ChatMessage = {
+      id: `agent-proactive-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role: 'assistant',
+      content,
+      createdAt: Date.now(),
+    };
+    const currentExisting = proactiveChatsRef.current.find((c) => c.id === targetChat.id);
+    const nextMessages = [...(currentExisting?.messages || targetChat.messages || []), assistantMsg];
+    await onUpdateChatMessages(targetChat.id, nextMessages, agentTitle);
+    return targetChat.id;
+  };
+
+  const fireProactiveAlertNotification = async (params: {
+    severity: 'warning' | 'critical' | 'error' | 'info';
+    title: string;
+    body: string;
+    chatId?: string | null;
+    needsReconnect?: boolean;
+  }) => {
+    setProactiveAlertBanner(params);
+
+    if (
+      proactiveAgentConfigRef.current.notifyOnIssues &&
+      proactiveAgentConfigRef.current.browserNotifications
+    ) {
+      await sendProactiveBrowserNotification({
+        title: params.title,
+        body: params.body,
+        onClick: () => {
+          if (params.chatId) {
+            onSelectChat(params.chatId);
+          } else {
+            setProactiveAgentOpen(true);
+          }
+        },
+      });
+    }
+  };
+
+  const runProactiveInboxCheck = async (options?: { manual?: boolean }) => {
+    const isManual = Boolean(options?.manual);
+    if (proactiveCheckingRef.current) return;
+
+    const currentConfig = proactiveAgentConfigRef.current;
+    const hasWorkspace = Boolean(getWorkspaceAccessToken());
+    const hasGitHub = isGitHubConnected();
+
+    if (!hasWorkspace) setWorkspaceConnected(false);
+
+    const watchGmail = currentConfig.sources.gmail && hasWorkspace;
+    const watchCalendar = currentConfig.sources.calendar && hasWorkspace;
+    const watchTasks = currentConfig.sources.tasks && hasWorkspace;
+    const watchGitHub = currentConfig.sources.github && hasGitHub;
+
+    if (!watchGmail && !watchCalendar && !watchTasks && !watchGitHub) {
+      if (isManual || currentConfig.enabled) {
+        const title =
+          lang === 'tr'
+            ? 'Ajan Modu: Bağlı kaynak gerekli'
+            : 'Agent Mode: Connect a source';
+        const body =
+          lang === 'tr'
+            ? 'Gmail, Takvim, Görevler veya GitHub kaynaklarından en az birini bağlayıp etkinleştir.'
+            : 'Connect and enable at least one source (Gmail, Calendar, Tasks, or GitHub) so Agent Mode can monitor it.';
+        const errLog: ProactiveAgentLogEntry = {
+          id: `log-${Date.now()}`,
+          createdAt: Date.now(),
+          status: 'error',
+          title,
+          summary: body,
+          scannedCount: 0,
+          newCount: 0,
+          flaggedEmails: [],
+        };
+        updateProactiveAgentConfig((prev) => ({
+          ...prev,
+          lastCheckedAt: Date.now(),
+          lastStatus: 'error',
+          unreadAlertCount: prev.unreadAlertCount + 1,
+          logs: [errLog, ...prev.logs].slice(0, 20),
+        }));
+        if (currentConfig.notifyOnIssues || isManual) {
+          await fireProactiveAlertNotification({
+            severity: 'error',
+            title,
+            body,
+            needsReconnect: true,
+          });
+        }
+      }
+      return;
+    }
+
+    proactiveCheckingRef.current = true;
+    setProactiveCheckingNow(true);
+
+    try {
+      const [gmailRes, calRes, tasksRes, ghRes] = await Promise.allSettled([
+        watchGmail ? listGmailMessages({ query: 'in:inbox', maxResults: 12 }) : Promise.resolve([]),
+        watchCalendar ? listCalendarEvents(10) : Promise.resolve([]),
+        watchTasks ? listGoogleTasks(15) : Promise.resolve([]),
+        watchGitHub ? listGitHubRepos({ perPage: 10 }) : Promise.resolve([]),
+      ]);
+
+      // Check if Google Workspace auth expired across any workspace call
+      for (const r of [gmailRes, calRes, tasksRes]) {
+        if (
+          r.status === 'rejected' &&
+          ((r.reason as any)?.code === 'GMAIL_TOKEN_EXPIRED' ||
+            (r.reason as any)?.code === 'GMAIL_AUTH_REQUIRED')
+        ) {
+          throw r.reason;
+        }
+      }
+
+      const messages = gmailRes.status === 'fulfilled' ? gmailRes.value : [];
+      const calendarEvents = calRes.status === 'fulfilled' ? calRes.value : [];
+      const tasks = tasksRes.status === 'fulfilled' ? tasksRes.value : [];
+      const githubRepos = ghRes.status === 'fulfilled' ? ghRes.value : [];
+
+      const seenSet = new Set(proactiveAgentConfigRef.current.seenEmailIds);
+      const unseenMessages = messages.filter((m) => !seenSet.has(m.id));
+      const emailsToAnalyze = isManual
+        ? unseenMessages.length > 0
+          ? unseenMessages.slice(0, 10)
+          : messages.filter((m) => m.unread).slice(0, 8).length > 0
+            ? messages.filter((m) => m.unread).slice(0, 8)
+            : messages.slice(0, 6)
+        : unseenMessages.slice(0, 10);
+
+      // Compute fingerprint for non-email items so background polling only alerts on fresh issues or manual check
+      const calKeys = calendarEvents.map((ev) => `cal:${ev.id}:${ev.start}`);
+      const taskKeys = tasks
+        .filter((t) => t.status !== 'completed')
+        .map((t) => `task:${t.id}:${t.due}`);
+      const ghKeys = githubRepos
+        .filter((r) => r.openIssuesCount > 0)
+        .map((r) => `gh:${r.fullName}:${r.openIssuesCount}`);
+
+      const unseenOtherCount =
+        calKeys.filter((k) => !seenSet.has(k)).length +
+        taskKeys.filter((k) => !seenSet.has(k)).length +
+        ghKeys.filter((k) => !seenSet.has(k)).length;
+
+      // Nothing new across any source during background poll — mark healthy quietly
+      if (!isManual && emailsToAnalyze.length === 0 && unseenOtherCount === 0) {
+        updateProactiveAgentConfig((prev) => ({
+          ...prev,
+          lastCheckedAt: Date.now(),
+          lastStatus: prev.lastStatus === 'error' ? 'ok' : prev.lastStatus || 'ok',
+        }));
+        return;
+      }
+
+      const watchKeywords = proactiveAgentConfigRef.current.watchKeywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean);
+
+      const authToken = user ? await user.getIdToken().catch(() => '') : '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+      const res = await fetch(apiUrl('/api/agent/inbox-watch'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          lang,
+          isManualCheck: isManual,
+          userName: user?.displayName || undefined,
+          watchKeywords,
+          personalMemories: activeMemoryTextsRef.current.slice(0, 6),
+          emails: emailsToAnalyze.map((m) => ({
+            id: m.id,
+            from: m.from,
+            subject: m.subject,
+            snippet: m.snippet || m.body.slice(0, 320),
+            date: m.date,
+            unread: m.unread,
+          })),
+          calendarEvents: calendarEvents.slice(0, 10).map((ev) => ({
+            id: ev.id,
+            summary: ev.summary,
+            start: ev.start,
+            end: ev.end,
+            location: ev.location,
+          })),
+          tasks: tasks
+            .filter((t) => t.status !== 'completed')
+            .slice(0, 12)
+            .map((t) => ({
+              id: t.id,
+              title: t.title,
+              due: t.due,
+              status: t.status,
+              notes: t.notes,
+            })),
+          githubRepos: githubRepos.slice(0, 8).map((r) => ({
+            fullName: r.fullName,
+            openIssuesCount: r.openIssuesCount,
+            updatedAt: r.updatedAt,
+            language: r.language,
+            description: r.description,
+          })),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.analysis) {
+        throw new Error(
+          data?.error ||
+            (lang === 'tr' ? 'Çalışma alanı analizi başarısız oldu.' : 'Workspace scan failed.')
+        );
+      }
+
+      const analysis = data.analysis as {
+        hasProblem: boolean;
+        severity: 'ok' | 'info' | 'warning' | 'critical';
+        shouldTextFirst: boolean;
+        proactiveMessage: string;
+        notificationTitle: string;
+        notificationBody: string;
+        flaggedEmails: ProactiveFlaggedEmail[];
+      };
+
+      const mergedSeenIds = Array.from(
+        new Set([
+          ...proactiveAgentConfigRef.current.seenEmailIds,
+          ...messages.map((m) => m.id),
+          ...calKeys,
+          ...taskKeys,
+          ...ghKeys,
+        ])
+      ).slice(-180);
+
+      let targetChatId: string | null = proactiveAgentConfigRef.current.agentChatId;
+
+      if (
+        analysis.proactiveMessage &&
+        (isManual ||
+          (proactiveAgentConfigRef.current.textFirstEnabled && analysis.shouldTextFirst))
+      ) {
+        targetChatId = await postProactiveAgentMessage(analysis.proactiveMessage);
+      }
+
+      const totalScanned =
+        messages.length + calendarEvents.length + tasks.length + githubRepos.length;
+
+      const scannedLabels: string[] = [];
+      if (watchGmail) scannedLabels.push('Gmail');
+      if (watchCalendar) scannedLabels.push(lang === 'tr' ? 'Takvim' : 'Calendar');
+      if (watchTasks) scannedLabels.push(lang === 'tr' ? 'Görevler' : 'Tasks');
+      if (watchGitHub) scannedLabels.push('GitHub');
+
+      const logTitle = analysis.hasProblem
+        ? analysis.notificationTitle ||
+          (lang === 'tr' ? 'Çalışma alanında sorun tespit edildi' : 'Issue spotted by Agent')
+        : totalScanned > 0
+          ? lang === 'tr'
+            ? `${scannedLabels.join(' · ')} tarandı`
+            : `Scanned ${scannedLabels.join(' · ')}`
+          : lang === 'tr'
+            ? 'Her şey yolunda'
+            : 'Workspace all clear';
+
+      const logSummary = analysis.hasProblem
+        ? analysis.notificationBody ||
+          analysis.flaggedEmails[0]?.reason ||
+          (lang === 'tr' ? 'Dikkat gerektiren madde bulundu.' : 'Action needed on flagged item.')
+        : analysis.flaggedEmails.length > 0
+          ? lang === 'tr'
+            ? `${analysis.flaggedEmails.length} öne çıkan gelişme sohbetine özetlendi.`
+            : `Summarized ${analysis.flaggedEmails.length} notable item(s) in Agent chat.`
+          : lang === 'tr'
+            ? 'Acil bir sorun tespit edilmedi.'
+            : 'No urgent problems detected.';
+
+      const newLog: ProactiveAgentLogEntry = {
+        id: `log-${Date.now()}`,
+        createdAt: Date.now(),
+        status: analysis.severity,
+        title: logTitle,
+        summary: logSummary,
+        scannedCount: totalScanned,
+        newCount: unseenMessages.length + unseenOtherCount,
+        flaggedEmails: analysis.flaggedEmails || [],
+        chatId: targetChatId,
+      };
+
+      const shouldBumpBadge = analysis.hasProblem || (!isManual && analysis.shouldTextFirst);
+
+      updateProactiveAgentConfig((prev) => ({
+        ...prev,
+        agentChatId: targetChatId || prev.agentChatId,
+        seenEmailIds: mergedSeenIds,
+        lastCheckedAt: Date.now(),
+        lastStatus: analysis.severity,
+        unreadAlertCount: shouldBumpBadge ? prev.unreadAlertCount + 1 : prev.unreadAlertCount,
+        logs: [newLog, ...prev.logs].slice(0, 20),
+      }));
+
+      if (analysis.hasProblem && proactiveAgentConfigRef.current.notifyOnIssues) {
+        await fireProactiveAlertNotification({
+          severity: analysis.severity === 'critical' ? 'critical' : 'warning',
+          title:
+            analysis.notificationTitle ||
+            (lang === 'tr' ? 'Longclaw Ajan Uyarısı' : 'Longclaw Agent Alert'),
+          body: analysis.notificationBody || logSummary,
+          chatId: targetChatId,
+        });
+      } else if (!isManual && analysis.shouldTextFirst && proactiveAgentConfigRef.current.textFirstEnabled) {
+        setProactiveAlertBanner({
+          severity: 'info',
+          title:
+            lang === 'tr'
+              ? 'Longclaw sana ilk mesajı attı'
+              : 'Longclaw messaged you first',
+          body: logSummary,
+          chatId: targetChatId,
+        });
+      }
+    } catch (err: any) {
+      const isAuthErr =
+        err?.code === 'GMAIL_TOKEN_EXPIRED' || err?.code === 'GMAIL_AUTH_REQUIRED';
+      if (isAuthErr) {
+        setWorkspaceConnected(false);
+      }
+      const errTitle = isAuthErr
+        ? lang === 'tr'
+          ? 'Ajan Modu: Workspace oturumu sona erdi'
+          : 'Agent Mode: Workspace session expired'
+        : lang === 'tr'
+          ? 'Ajan Modu taramasında hata oluştu'
+          : 'Agent Mode scan failed';
+      const errBody = isAuthErr
+        ? lang === 'tr'
+          ? 'Gmail, Takvim ve Görevler izlemesi için Google Workspace bağlantısını yenile.'
+          : 'Reconnect Google Workspace to keep background monitoring running.'
+        : String(err?.message || (lang === 'tr' ? 'Bağlantı hatası.' : 'Connection error.')).slice(0, 180);
+
+      const errLog: ProactiveAgentLogEntry = {
+        id: `log-${Date.now()}`,
+        createdAt: Date.now(),
+        status: 'error',
+        title: errTitle,
+        summary: errBody,
+        scannedCount: 0,
+        newCount: 0,
+        flaggedEmails: [],
+      };
+
+      updateProactiveAgentConfig((prev) => ({
+        ...prev,
+        lastCheckedAt: Date.now(),
+        lastStatus: 'error',
+        unreadAlertCount: prev.unreadAlertCount + 1,
+        logs: [errLog, ...prev.logs].slice(0, 20),
+      }));
+
+      if (proactiveAgentConfigRef.current.notifyOnIssues || isManual) {
+        await fireProactiveAlertNotification({
+          severity: 'error',
+          title: errTitle,
+          body: errBody,
+          needsReconnect: isAuthErr,
+        });
+      }
+    } finally {
+      proactiveCheckingRef.current = false;
+      setProactiveCheckingNow(false);
+    }
+  };
+
+  const handleConnectGmailForProactiveAgent = async () => {
+    if (proactiveConnectingGmail) return;
+    setProactiveConnectingGmail(true);
+    try {
+      const result = await connectWorkspace();
+      setWorkspaceConnected(true);
+      setWorkspaceEmail(result.emailAddress);
+      setProactiveAlertBanner(null);
+      setWorkspaceToast(
+        lang === 'tr'
+          ? `Google Workspace bağlandı (${result.emailAddress})`
+          : `Google Workspace connected (${result.emailAddress})`
+      );
+      setTimeout(() => setWorkspaceToast(null), 3200);
+      void runProactiveInboxCheck({ manual: true });
+    } catch {
+      openConnectors('gmail');
+    } finally {
+      setProactiveConnectingGmail(false);
+    }
+  };
+
+  // Background watcher timer for Proactive Agent Mode (Gmail, Calendar, Tasks, GitHub)
+  useEffect(() => {
+    if (!proactiveAgentConfig.enabled || (!workspaceConnected && !githubConnected)) return;
+    const intervalMs = Math.max(2, proactiveAgentConfig.intervalMinutes) * 60_000;
+    const initialTimer = window.setTimeout(() => {
+      void runProactiveInboxCheck({ manual: false });
+    }, 2500);
+    const intervalId = window.setInterval(() => {
+      void runProactiveInboxCheck({ manual: false });
+    }, intervalMs);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [proactiveAgentConfig.enabled, proactiveAgentConfig.intervalMinutes, workspaceConnected, githubConnected]);
+
+  // Image Generation, Image & PDF Document Attachment state
   const [imageMode, setImageMode] = useState(false);
   const [imageAspectRatio, setImageAspectRatio] = useState<GeneratedImageData['aspectRatio']>('1:1');
   const [generatingImage, setGeneratingImage] = useState(false);
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [attachedDocs, setAttachedDocs] = useState<
+    Array<{ id: string; name: string; mimeType: 'application/pdf'; dataUrl: string; sizeBytes: number }>
+  >([]);
+  const sessionDocsByMsgIdRef = useRef<
+    Map<string, Array<{ name: string; mimeType: 'application/pdf'; dataUrl: string }>>
+  >(new Map());
+  const [memorySuggestion, setMemorySuggestion] = useState<{
+    id: string;
+    text: string;
+    category: UserMemoryCategory;
+  } | null>(null);
+  const [undoingAutoMemory, setUndoingAutoMemory] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [lightboxImageSrc, setLightboxImageSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMemorySuggestion(null);
+  }, [currentChatId]);
+
+  useEffect(() => {
+    if (!memorySuggestion) return;
+    const timer = window.setTimeout(() => {
+      setMemorySuggestion(null);
+    }, 7500);
+    return () => window.clearTimeout(timer);
+  }, [memorySuggestion]);
 
   // Settings & Slash Commands state
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -667,6 +1342,7 @@ export function ChatWorkspace({
   const [streamingText, setStreamingText] = useState('');
   const [streamingSearches, setStreamingSearches] = useState<string[]>([]);
   const [streamingSources, setStreamingSources] = useState<{ url: string; title: string }[]>([]);
+  const [streamingIntel, setStreamingIntel] = useState<ChatIntelligenceReceipt | null>(null);
   const [isVoiceChatOpen, setIsVoiceChatOpen] = useState(false);
   const [botMode, setBotMode] = useState(false);
   const [botStatusLabel, setBotStatusLabel] = useState<string | null>(null);
@@ -674,6 +1350,24 @@ export function ChatWorkspace({
   const [streamingBotActions, setStreamingBotActions] = useState<BotActionReceipt[]>([]);
   const [deepResearchMode, setDeepResearchMode] = useState(false);
   const [streamingDeepResearch, setStreamingDeepResearch] = useState<LiveDeepResearchState | null>(null);
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentAutoRun, setAgentAutoRun] = useState(true);
+  const [streamingAgent, setStreamingAgent] = useState<LiveAgentMissionState | null>(null);
+  const streamingAgentRef = useRef<LiveAgentMissionState | null>(null);
+  useEffect(() => {
+    streamingAgentRef.current = streamingAgent;
+  }, [streamingAgent]);
+  const [pendingAgentExecution, setPendingAgentExecution] = useState<{
+    chatId: string;
+    chatTitle: string;
+    goal: string;
+    updatedWithUser: ChatMessage[];
+    history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  } | null>(null);
+  const [inspectedAgent, setInspectedAgent] = useState<{
+    run: AgentRunSummary;
+    content?: string;
+  } | null>(null);
   const hiddenOsFilesRef = useRef<
     Array<{ path: string; content: string; updatedAt: number; kind: 'note' | 'code' | 'data' }>
   >([]);
@@ -883,6 +1577,240 @@ export function ChatWorkspace({
     return () => unsub();
   }, [user?.uid]);
 
+  // Sync Personal Memory & Custom Personas (Firestore when signed in, localStorage for guests)
+  useEffect(() => {
+    setActivePersonaId(loadActivePersonaId(personalizationScopeId));
+    setPersonalMemoryEnabled(loadPersonalMemoryEnabled(personalizationScopeId));
+    if (!user?.uid) {
+      setUserMemories(loadGuestMemories());
+      setCustomPersonas(loadGuestPersonas());
+      return;
+    }
+    const unsubMemories = subscribeToUserMemories(
+      user.uid,
+      (list) => setUserMemories(list),
+      () => {}
+    );
+    const unsubPersonas = subscribeToUserPersonas(
+      user.uid,
+      (list) => setCustomPersonas(list),
+      () => {}
+    );
+    return () => {
+      unsubMemories();
+      unsubPersonas();
+    };
+  }, [user?.uid, personalizationScopeId]);
+
+  // Fall back cleanly to Longclaw Classic if a previously active custom persona was deleted
+  useEffect(() => {
+    if (
+      activePersonaId !== DEFAULT_PERSONA_ID &&
+      !BUILTIN_PERSONAS.some((p) => p.id === activePersonaId) &&
+      customPersonas.length > 0 &&
+      !customPersonas.some((p) => p.id === activePersonaId)
+    ) {
+      setActivePersonaId(DEFAULT_PERSONA_ID);
+      saveActivePersonaId(personalizationScopeId, DEFAULT_PERSONA_ID);
+    }
+  }, [activePersonaId, customPersonas, personalizationScopeId]);
+
+  const openPersonalization = (
+    tab: 'memory' | 'personas' = 'memory',
+    memoryDraft: string | null = null
+  ) => {
+    setPersonaSwitcherOpen(false);
+    setPersonalizationTab(tab);
+    setPersonalizationMemoryDraft(memoryDraft);
+    setPersonalizationOpen(true);
+  };
+
+  const handleSelectPersona = (personaId: string) => {
+    setActivePersonaId(personaId);
+    saveActivePersonaId(personalizationScopeId, personaId);
+    const nextResolved = resolveActivePersona(personaId, customPersonas, lang);
+    const nextLabel =
+      nextResolved?.name || (lang === 'tr' ? 'Longclaw Klasik' : 'Longclaw Classic');
+    showWorkspaceToast(
+      lang === 'tr' ? `Aktif kişilik: ${nextLabel}` : `Active persona: ${nextLabel}`
+    );
+  };
+
+  const handleTogglePersonalMemoryEnabled = (enabled: boolean) => {
+    setPersonalMemoryEnabled(enabled);
+    savePersonalMemoryEnabled(personalizationScopeId, enabled);
+  };
+
+  const handleSaveUserMemory = async (
+    memory: {
+      id: string;
+      text: string;
+      category: UserMemoryCategory;
+      pinned: boolean;
+      enabled: boolean;
+    },
+    isNew: boolean
+  ) => {
+    if (user?.uid) {
+      await saveUserMemory(user.uid, memory, isNew);
+    } else {
+      const now = Date.now();
+      const fullMemory: UserMemory = {
+        ...memory,
+        userId: 'guest',
+        createdAt: now,
+        updatedAt: now,
+      };
+      setUserMemories((prev) => {
+        const next = isNew
+          ? [fullMemory, ...prev]
+          : prev.map((m) => (m.id === fullMemory.id ? { ...m, ...fullMemory } : m));
+        next.sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return 0;
+        });
+        saveGuestMemories(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      isNew
+        ? lang === 'tr'
+          ? 'Kişisel hafızaya kaydedildi.'
+          : 'Saved to personal memory.'
+        : lang === 'tr'
+          ? 'Hafıza güncellendi.'
+          : 'Memory updated.'
+    );
+  };
+
+  const handleDeleteUserMemory = async (memoryId: string) => {
+    if (user?.uid) {
+      await deleteUserMemory(user.uid, memoryId);
+    } else {
+      setUserMemories((prev) => {
+        const next = prev.filter((m) => m.id !== memoryId);
+        saveGuestMemories(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(lang === 'tr' ? 'Hafıza silindi.' : 'Memory removed.');
+  };
+
+  const handleSaveUserPersona = async (
+    persona: {
+      id: string;
+      name: string;
+      tagline: string;
+      instructions: string;
+      tone: PersonaTone;
+      icon: PersonaIcon;
+    },
+    isNew: boolean
+  ) => {
+    if (user?.uid) {
+      await saveUserPersona(user.uid, persona, isNew);
+    } else {
+      const now = Date.now();
+      const fullPersona: CustomPersona = {
+        ...persona,
+        userId: 'guest',
+        createdAt: now,
+        updatedAt: now,
+      };
+      setCustomPersonas((prev) => {
+        const next = isNew
+          ? [fullPersona, ...prev]
+          : prev.map((p) => (p.id === fullPersona.id ? { ...p, ...fullPersona } : p));
+        next.sort((a, b) => a.name.localeCompare(b.name));
+        saveGuestPersonas(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      isNew
+        ? lang === 'tr'
+          ? `“${persona.name}” kişiliği oluşturuldu.`
+          : `Persona “${persona.name}” created.`
+        : lang === 'tr'
+          ? 'Kişilik güncellendi.'
+          : 'Persona updated.'
+    );
+  };
+
+  const handleDeleteUserPersona = async (personaId: string) => {
+    if (user?.uid) {
+      await deleteUserPersona(user.uid, personaId);
+    } else {
+      setCustomPersonas((prev) => {
+        const next = prev.filter((p) => p.id !== personaId);
+        saveGuestPersonas(next);
+        return next;
+      });
+    }
+    if (activePersonaId === personaId) {
+      setActivePersonaId(DEFAULT_PERSONA_ID);
+      saveActivePersonaId(personalizationScopeId, DEFAULT_PERSONA_ID);
+    }
+    showWorkspaceToast(lang === 'tr' ? 'Kişilik silindi.' : 'Persona deleted.');
+  };
+
+  const handleQuickRememberFact = async (rawFact: string) => {
+    const cleanText = rawFact.trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (!cleanText || savingQuickMemory) return;
+    setSavingQuickMemory(true);
+    try {
+      const id = `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      await handleSaveUserMemory(
+        {
+          id,
+          text: cleanText,
+          category: 'preference',
+          pinned: false,
+          enabled: true,
+        },
+        true
+      );
+      if (!personalMemoryEnabled) {
+        handleTogglePersonalMemoryEnabled(true);
+      }
+      setQuickMemoryInput('');
+    } catch {
+      showWorkspaceToast(
+        lang === 'tr' ? 'Hafıza kaydedilemedi.' : 'Could not save memory.'
+      );
+    } finally {
+      setSavingQuickMemory(false);
+    }
+  };
+
+  const handleUndoAutoLearnedMemory = async () => {
+    if (!memorySuggestion || undoingAutoMemory) return;
+    const targetId = memorySuggestion.id;
+    setUndoingAutoMemory(true);
+    try {
+      if (user?.uid) {
+        await deleteUserMemory(user.uid, targetId);
+      } else {
+        setUserMemories((prev) => {
+          const next = prev.filter((m) => m.id !== targetId);
+          saveGuestMemories(next);
+          return next;
+        });
+      }
+      setMemorySuggestion(null);
+      showWorkspaceToast(
+        lang === 'tr' ? 'Geri alındı — hafızadan kaldırıldı.' : 'Undone — removed from memory.'
+      );
+    } catch {
+      showWorkspaceToast(
+        lang === 'tr' ? 'Hafıza geri alınamadı.' : 'Could not undo memory.'
+      );
+    } finally {
+      setUndoingAutoMemory(false);
+    }
+  };
+
   // Keep activeFolderFilter valid if a folder is removed
   useEffect(() => {
     if (
@@ -926,7 +1854,13 @@ export function ChatWorkspace({
     if (user?.uid) {
       await saveChatFolder(
         user.uid,
-        { id: folder.id, name: cleanName, color: folder.color },
+        {
+          id: folder.id,
+          name: cleanName,
+          color: folder.color,
+          instructions: folder.instructions,
+          docs: folder.docs,
+        },
         false
       );
     } else {
@@ -938,6 +1872,57 @@ export function ChatWorkspace({
         return next;
       });
     }
+  };
+
+  const handleSaveProjectWorkspace = async (
+    folderId: string,
+    patch: {
+      name: string;
+      color: FolderColor;
+      instructions: string;
+      docs: ProjectDoc[];
+    }
+  ) => {
+    const cleanName = patch.name.trim().slice(0, 48);
+    if (!cleanName) return;
+    const cleanInstructions = patch.instructions.trim().slice(0, 2000);
+    const cleanDocs = Array.isArray(patch.docs) ? patch.docs.slice(0, 8) : [];
+    if (user?.uid) {
+      await saveChatFolder(
+        user.uid,
+        {
+          id: folderId,
+          name: cleanName,
+          color: patch.color,
+          instructions: cleanInstructions,
+          docs: cleanDocs,
+        },
+        false
+      );
+    } else {
+      setFolders((prev) => {
+        const next = prev
+          .map((f) =>
+            f.id === folderId
+              ? {
+                  ...f,
+                  name: cleanName,
+                  color: patch.color,
+                  instructions: cleanInstructions || undefined,
+                  docs: cleanDocs.length > 0 ? cleanDocs : undefined,
+                }
+              : f
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+        saveGuestFolders(next);
+        return next;
+      });
+    }
+    showWorkspaceToast(
+      lang === 'tr'
+        ? `“${cleanName}” proje çalışma alanı güncellendi.`
+        : `Project workspace “${cleanName}” updated.`
+    );
   };
 
   const handleDeleteFolder = async (folderId: string) => {
@@ -1211,6 +2196,8 @@ export function ChatWorkspace({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
           workspaceContext: githubContext.length > 0 ? { github: githubContext } : {},
           modelMemories: modelMemoriesRef.current.map((m) => m.text),
+          personalMemories: activeMemoryTextsRef.current,
+          activePersona: activePersonaPayloadRef.current,
         }),
       });
 
@@ -1791,7 +2778,7 @@ export function ChatWorkspace({
   }, [profileMenuOpen]);
 
   useEffect(() => {
-    if (!exportMenuOpen && !composerToolsOpen) return;
+    if (!exportMenuOpen && !composerToolsOpen && !personaSwitcherOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
@@ -1800,10 +2787,17 @@ export function ChatWorkspace({
       if (composerToolsOpen && composerToolsRef.current && !composerToolsRef.current.contains(target)) {
         setComposerToolsOpen(false);
       }
+      if (
+        personaSwitcherOpen &&
+        personaSwitcherRef.current &&
+        !personaSwitcherRef.current.contains(target)
+      ) {
+        setPersonaSwitcherOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen, composerToolsOpen]);
+  }, [exportMenuOpen, composerToolsOpen, personaSwitcherOpen]);
 
   // Sync depth, restore per-chat draft, and reset active code preview when chat changes
   useEffect(() => {
@@ -2032,12 +3026,70 @@ export function ChatWorkspace({
       normalized === 'html'
         ? getSiblingWebAssets(messageContent, blockIndex)
         : { siblingCss: undefined, siblingJs: undefined };
+    setWritingCanvas(null);
+    setCanvasExpanded(false);
     setCodePreview({
       code,
       language: normalized,
       siblingCss: assets.siblingCss || undefined,
       siblingJs: assets.siblingJs || undefined,
     });
+  };
+
+  const openWritingCanvas = (opts?: {
+    messageId?: string | null;
+    title?: string;
+    content?: string;
+  }) => {
+    setCodePreview(null);
+    setPreviewExpanded(false);
+    const fallbackTitle =
+      opts?.title ||
+      (currentChat?.title ? formatChatTitle(currentChat.title) : '') ||
+      (lang === 'tr' ? 'Adsız Taslak' : 'Untitled Draft');
+    const initialContent = opts?.content ?? '';
+    setWritingCanvas({
+      sessionId: `canvas-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      messageId: opts?.messageId ?? null,
+      title: deriveCanvasTitle(initialContent, fallbackTitle),
+      content: initialContent,
+      originalContent: initialContent,
+    });
+  };
+
+  // Clear message-bound Writing Canvas when switching chats so edits never target a stale conversation
+  const prevCanvasChatIdRef = useRef<string | undefined>(currentChat?.id);
+  useEffect(() => {
+    if (prevCanvasChatIdRef.current !== currentChat?.id) {
+      prevCanvasChatIdRef.current = currentChat?.id;
+      setWritingCanvas((prev) => (prev?.messageId ? null : prev));
+    }
+  }, [currentChat?.id]);
+
+  const handleSaveCanvasToMessage = (messageId: string, nextContent: string) => {
+    if (!currentChat) return;
+    const updatedMessages = (currentChat.messages || []).map((m) =>
+      m.id === messageId ? { ...m, content: nextContent } : m
+    );
+    void onUpdateChatMessages(currentChat.id, updatedMessages);
+    setWritingCanvas((prev) =>
+      prev && prev.messageId === messageId
+        ? { ...prev, content: nextContent, originalContent: nextContent }
+        : prev
+    );
+  };
+
+  const handleSendCanvasToChat = (title: string, content: string) => {
+    const clean = content.trim();
+    if (!clean) return;
+    const formatted = title.trim() ? `# ${title.trim()}\n\n${clean}` : clean;
+    setInputMessage(formatted);
+    showWorkspaceToast(
+      lang === 'tr'
+        ? 'Taslak yazma alanına aktarıldı.'
+        : 'Draft placed in the composer.'
+    );
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   // Focus composer when a new chat is triggered via shortcut or button
@@ -2102,6 +3154,92 @@ export function ChatWorkspace({
     );
   };
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('lc_pinned_quotes_v1', JSON.stringify(pinnedQuotesByChat));
+    } catch {}
+  }, [pinnedQuotesByChat]);
+
+  const currentChatPinnedQuotes = currentChat?.id
+    ? pinnedQuotesByChat[currentChat.id] || []
+    : [];
+
+  const handlePinMessageQuote = (msg: ChatMessage) => {
+    if (!currentChat?.id) return;
+    const chatId = currentChat.id;
+    const selectedText =
+      typeof window !== 'undefined' ? (window.getSelection()?.toString() || '').trim() : '';
+    const hasCustomSelection =
+      selectedText.length >= 4 && selectedText.length <= 420 && msg.content.includes(selectedText);
+
+    const existingList = pinnedQuotesByChat[chatId] || [];
+
+    if (!hasCustomSelection) {
+      const alreadyPinnedFull = existingList.find((q) => q.messageId === msg.id);
+      if (alreadyPinnedFull) {
+        setPinnedQuotesByChat((prev) => ({
+          ...prev,
+          [chatId]: (prev[chatId] || []).filter((q) => q.messageId !== msg.id),
+        }));
+        showWorkspaceToast(lang === 'tr' ? 'Alıntı sabitlemesi kaldırıldı.' : 'Quote unpinned.');
+        return;
+      }
+    }
+
+    const cleanExcerpt = hasCustomSelection
+      ? selectedText.replace(/\s+/g, ' ').trim()
+      : msg.content
+          .replace(/```[\s\S]*?```/g, '[code]')
+          .replace(/[#>*_`~]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 220);
+
+    if (!cleanExcerpt) return;
+
+    const newQuote: PinnedChatQuote = {
+      id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      messageId: msg.id,
+      role: msg.role,
+      excerpt: cleanExcerpt,
+      createdAt: Date.now(),
+    };
+
+    setPinnedQuotesByChat((prev) => ({
+      ...prev,
+      [chatId]: [newQuote, ...(prev[chatId] || [])].slice(0, 40),
+    }));
+    showWorkspaceToast(
+      hasCustomSelection
+        ? lang === 'tr'
+          ? 'Seçili alıntı sabitlendi.'
+          : 'Selected quote pinned.'
+        : lang === 'tr'
+          ? 'Mesaj alıntılara sabitlendi.'
+          : 'Message pinned to quotes.'
+    );
+  };
+
+  const handleRemovePinnedQuote = (quoteId: string) => {
+    if (!currentChat?.id) return;
+    const chatId = currentChat.id;
+    setPinnedQuotesByChat((prev) => ({
+      ...prev,
+      [chatId]: (prev[chatId] || []).filter((q) => q.id !== quoteId),
+    }));
+  };
+
+  const handleClearAllPins = () => {
+    if (!currentChat?.id) return;
+    const chatId = currentChat.id;
+    setPinnedQuotesByChat((prev) => {
+      const next = { ...prev };
+      delete next[chatId];
+      return next;
+    });
+    showWorkspaceToast(lang === 'tr' ? 'Tüm sabitli alıntılar temizlendi.' : 'Cleared pinned quotes.');
+  };
+
   useKeyboardShortcuts([
     {
       key: 'j',
@@ -2110,7 +3248,10 @@ export function ChatWorkspace({
       alt: false,
       allowInInput: true,
       enabled: !modalsOpen,
-      handler: () => setCommandPaletteOpen((prev) => !prev),
+      handler: () => {
+        setCommandPaletteInitialQuery('');
+        setCommandPaletteOpen((prev) => !prev);
+      },
     },
     {
       key: 'f',
@@ -2133,6 +3274,7 @@ export function ChatWorkspace({
         !connectorsOpen &&
         !commandPaletteOpen &&
         !promptLibraryOpen &&
+        !personalizationOpen &&
         !organizerChatId,
       handler: () => {
         setSlashMenuDismissed(false);
@@ -2153,10 +3295,13 @@ export function ChatWorkspace({
         !modalsOpen &&
         Boolean(
           commandPaletteOpen ||
+            chatOutlineOpen ||
             exportMenuOpen ||
             slashMenuOpen ||
             settingsOpen ||
             promptLibraryOpen ||
+            personalizationOpen ||
+            personaSwitcherOpen ||
             organizerChatId ||
             creatingFolderInSidebar ||
             editingFolderId ||
@@ -2168,6 +3313,7 @@ export function ChatWorkspace({
             profileMenuOpen ||
             mobileMenuOpen ||
             codePreview ||
+            writingCanvas ||
             connectorsOpen ||
             scheduledModalOpen ||
             pendingChatGmailAction ||
@@ -2180,6 +3326,13 @@ export function ChatWorkspace({
       handler: () => {
         if (commandPaletteOpen) {
           setCommandPaletteOpen(false);
+          setCommandPaletteInitialQuery('');
+        } else if (chatOutlineOpen) {
+          setChatOutlineOpen(false);
+        } else if (personaSwitcherOpen) {
+          setPersonaSwitcherOpen(false);
+        } else if (personalizationOpen) {
+          setPersonalizationOpen(false);
         } else if (organizerChatId) {
           setOrganizerChatId(null);
         } else if (promptLibraryOpen) {
@@ -2222,6 +3375,9 @@ export function ChatWorkspace({
           setProfileMenuOpen(false);
         } else if (mobileMenuOpen) {
           onSetMobileMenuOpen(false);
+        } else if (writingCanvas) {
+          setWritingCanvas(null);
+          setCanvasExpanded(false);
         } else if (codePreview) {
           setCodePreview(null);
           setPreviewExpanded(false);
@@ -2537,6 +3693,27 @@ export function ChatWorkspace({
         openSettings('commands');
         return;
       }
+      if (cmd.actionType === 'remember') {
+        openPersonalization('memory', null);
+        return;
+      }
+      if (cmd.actionType === 'persona') {
+        openPersonalization('personas', null);
+        return;
+      }
+      if (cmd.actionType === 'canvas') {
+        const lastAssistant = [...(currentChat?.messages || [])]
+          .reverse()
+          .find((m) => m.role === 'assistant' && m.content.trim().length > 0);
+        const seedContent = lastAssistant
+          ? stripBotProtocolArtifacts(stripWidgetBlocks(lastAssistant.content)).trim()
+          : '';
+        openWritingCanvas({
+          messageId: lastAssistant?.id ?? null,
+          content: seedContent,
+        });
+        return;
+      }
       if (cmd.actionType === 'depth_fast') {
         setDepth('fast');
         showWorkspaceToast(lang === 'tr' ? 'Derinlik: Hızlı' : 'Depth: Fast');
@@ -2613,7 +3790,70 @@ export function ChatWorkspace({
     setStreamingThoughts('');
     setStreamingSearches([]);
     setStreamingSources([]);
+    setStreamingIntel(null);
   };
+
+  const handleJumpToMessage = (chatId: string, messageId: string) => {
+    if (currentChat?.id !== chatId) {
+      onSelectChat(chatId);
+    }
+    onSetMobileMenuOpen(false);
+    setPendingJumpTarget({ chatId, messageId });
+  };
+
+  useEffect(() => {
+    if (!pendingJumpTarget || currentChat?.id !== pendingJumpTarget.chatId) return;
+    const targetMsgId = pendingJumpTarget.messageId;
+    let attempts = 0;
+    let retryTimer: number | null = null;
+    let rafId: number | null = null;
+
+    const tryScroll = () => {
+      const container = messagesScrollRef.current || document;
+      const escapedId =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(targetMsgId)
+          : targetMsgId.replace(/"/g, '\\"');
+      const el = container.querySelector<HTMLElement>(`[data-message-id="${escapedId}"]`);
+      if (el) {
+        el.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+        setHighlightedMessageId(targetMsgId);
+        if (highlightClearTimerRef.current) {
+          window.clearTimeout(highlightClearTimerRef.current);
+        }
+        highlightClearTimerRef.current = window.setTimeout(() => {
+          setHighlightedMessageId((prev) => (prev === targetMsgId ? null : prev));
+        }, 2400);
+        setPendingJumpTarget(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 8) {
+        retryTimer = window.setTimeout(() => {
+          rafId = window.requestAnimationFrame(tryScroll);
+        }, 65);
+      } else {
+        setPendingJumpTarget(null);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tryScroll);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+    };
+  }, [currentChat?.id, currentChat?.messages?.length, pendingJumpTarget, prefersReducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightClearTimerRef.current) {
+        window.clearTimeout(highlightClearTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleDeleteChatSafe = (id: string) => {
     if (streamingChatRef.current?.id === id) {
@@ -2640,13 +3880,36 @@ export function ChatWorkspace({
     setStreamingBotActions([]);
     setStreamingDeepResearch(null);
 
+    const activeAgentState = streamingAgentRef.current;
+    setStreamingAgent(null);
+    setPendingAgentExecution(null);
+
     const activeStreamTarget = streamingChatRef.current;
     streamingChatRef.current = null;
 
     const visiblePartialText = streamDisplayedTextRef.current || streamingText;
-    if (visiblePartialText && (activeStreamTarget || currentChat)) {
+    const hasCompletedAgentSteps = Boolean(
+      activeAgentState &&
+        activeAgentState.steps.some((s) => s.status === 'done' || s.status === 'failed')
+    );
+
+    if ((visiblePartialText || hasCompletedAgentSteps) && (activeStreamTarget || currentChat)) {
       const targetId = activeStreamTarget?.id || currentChat!.id;
       const baseMessages = activeStreamTarget?.messages || currentChat?.messages || [];
+      const stoppedAgentRun: AgentRunSummary | undefined =
+        activeAgentState && hasCompletedAgentSteps
+          ? {
+              objective: activeAgentState.objective || activeAgentState.goal.slice(0, 180),
+              status: 'stopped',
+              autoMode: activeAgentState.autoMode,
+              totalDurationMs: Math.max(500, Date.now() - activeAgentState.startedAt),
+              steps: activeAgentState.steps.map((s) =>
+                s.status === 'running' || s.status === 'retrying' || s.status === 'pending'
+                  ? { ...s, status: 'skipped' }
+                  : s
+              ),
+            }
+          : undefined;
       const updatedMessages = [
         ...baseMessages,
         {
@@ -2656,6 +3919,8 @@ export function ChatWorkspace({
           thoughts: streamingThoughts,
           ...(streamingSearches.length > 0 ? { searches: streamingSearches } : {}),
           ...(streamingSources.length > 0 ? { sources: streamingSources } : {}),
+          ...(streamingIntel ? { intel: streamingIntel } : {}),
+          ...(stoppedAgentRun ? { agentRun: stoppedAgentRun } : {}),
           stopped: true,
           modelId: selectedModel,
           createdAt: Date.now(),
@@ -2671,6 +3936,274 @@ export function ChatWorkspace({
     setStreamingThoughts('');
     setStreamingSearches([]);
     setStreamingSources([]);
+    setStreamingIntel(null);
+  };
+
+  const executeAgentMissionStream = async (params: {
+    chatId: string;
+    chatTitle: string;
+    goal: string;
+    updatedWithUser: ChatMessage[];
+    history: Array<{ role: 'user' | 'assistant'; content: string }>;
+    autoMode: boolean;
+    approvedPlan?: { objective: string; steps: AgentStepRecord[] } | null;
+  }) => {
+    const { chatId, chatTitle, goal, updatedWithUser, history, autoMode, approvedPlan } = params;
+    const myStreamId = ++activeStreamIdRef.current;
+    streamCancelledRef.current = false;
+    const isMyStreamCancelled = () =>
+      streamCancelledRef.current || activeStreamIdRef.current !== myStreamId;
+
+    const startTime = Date.now();
+    streamingChatRef.current = { id: chatId, messages: updatedWithUser };
+    setIsStreaming(true);
+    setStreamingChatId(chatId);
+    setStreamingText('');
+    setStreamingThoughts('');
+    setStreamingSearches([]);
+    setStreamingSources([]);
+    setStreamingIntel(null);
+    setPendingAgentExecution(null);
+
+    let agentState: LiveAgentMissionState = {
+      phase: approvedPlan ? 'running' : 'planning',
+      goal,
+      objective: approvedPlan?.objective || goal.slice(0, 180),
+      autoMode,
+      steps: approvedPlan ? approvedPlan.steps : [],
+      startedAt: startTime,
+      sources: [],
+      errorMsg: null,
+    };
+    setStreamingAgent(agentState);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let reportText = '';
+    let collectedSources: Array<{ url: string; title: string }> = [];
+    let finalRunFromServer: AgentRunSummary | null = null;
+
+    try {
+      const response = await fetch(apiUrl('/api/agent/run'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          goal,
+          history,
+          lang,
+          autoMode,
+          ...(approvedPlan ? { approvedPlan } : {}),
+          projectContext: activeProjectPayloadRef.current,
+          personalMemories: activeMemoryTextsRef.current,
+          modelMemories: modelMemories.map((m) => m.text),
+          activePersona: activePersonaPayload,
+        }),
+      });
+
+      if (isStaticHostErrorResponse(response)) {
+        throw new Error(
+          lang === 'tr'
+            ? 'Otonom Ajan için canlı sunucu bağlantısı gerekli.'
+            : 'Autonomous Agent requires the live backend server.'
+        );
+      }
+
+      if (!response.ok || !response.body) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(
+          errData?.error ||
+            (lang === 'tr'
+              ? 'Otonom Ajan başlatılamadı.'
+              : 'Could not start the Autonomous Agent.')
+        );
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const processLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') return;
+        let ev: any;
+        try {
+          ev = JSON.parse(payload);
+        } catch {
+          return;
+        }
+        if (isMyStreamCancelled()) return;
+
+        if (ev.t === 'agent_plan') {
+          agentState = {
+            ...agentState,
+            phase: 'running',
+            objective: typeof ev.objective === 'string' ? ev.objective : agentState.objective,
+            steps: Array.isArray(ev.steps) ? ev.steps : agentState.steps,
+          };
+          setStreamingAgent({ ...agentState });
+        } else if (ev.t === 'agent_step_start') {
+          const nextSteps = agentState.steps.map((s) =>
+            s.id === ev.stepId
+              ? { ...s, status: 'running' as const, attempt: ev.attempt || 1 }
+              : s
+          );
+          agentState = {
+            ...agentState,
+            phase: ev.tool === 'synthesize' ? 'synthesizing' : 'running',
+            steps: nextSteps,
+          };
+          setStreamingAgent({ ...agentState });
+        } else if (ev.t === 'agent_step_retry') {
+          const nextSteps = agentState.steps.map((s) =>
+            s.id === ev.stepId
+              ? {
+                  ...s,
+                  status: 'retrying' as const,
+                  attempt: ev.attempt || s.attempt + 1,
+                  errorNote: typeof ev.reason === 'string' ? ev.reason : s.errorNote,
+                }
+              : s
+          );
+          agentState = { ...agentState, steps: nextSteps };
+          setStreamingAgent({ ...agentState });
+        } else if (ev.t === 'agent_step_done' && ev.step) {
+          const completedStep = ev.step as AgentStepRecord;
+          const exists = agentState.steps.some((s) => s.id === completedStep.id);
+          const nextSteps = exists
+            ? agentState.steps.map((s) => (s.id === completedStep.id ? completedStep : s))
+            : [...agentState.steps, completedStep];
+          agentState = { ...agentState, steps: nextSteps };
+          setStreamingAgent({ ...agentState });
+          if (Array.isArray(completedStep.queries) && completedStep.queries.length > 0) {
+            setStreamingSearches((prev) =>
+              Array.from(new Set([...prev, ...completedStep.queries!])).slice(0, 8)
+            );
+          }
+        } else if (ev.t === 'agent_sources' && Array.isArray(ev.sources)) {
+          collectedSources = ev.sources.filter(
+            (s: any) => s && typeof s.url === 'string' && typeof s.title === 'string'
+          );
+          setStreamingSources(collectedSources);
+          agentState = { ...agentState, sources: collectedSources };
+          setStreamingAgent({ ...agentState });
+        } else if (ev.t === 'tx' && typeof ev.x === 'string') {
+          reportText += ev.x;
+          streamDisplayedTextRef.current = reportText;
+          setStreamingText(reportText);
+        } else if (ev.t === 'agent_complete' && ev.run) {
+          finalRunFromServer = ev.run as AgentRunSummary;
+        } else if (ev.t === 'err') {
+          throw new Error(
+            typeof ev.msg === 'string'
+              ? ev.msg
+              : lang === 'tr'
+                ? 'Ajan yürütmesi sırasında bir hata oluştu.'
+                : 'An error occurred during Autonomous Agent execution.'
+          );
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+
+      if (isMyStreamCancelled()) return;
+
+      const finalDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+      const finalRun: AgentRunSummary = finalRunFromServer || {
+        objective: agentState.objective || goal.slice(0, 180),
+        status: 'completed',
+        autoMode,
+        totalDurationMs: Math.max(500, Date.now() - startTime),
+        steps: agentState.steps,
+      };
+      const allQueries = Array.from(
+        new Set(finalRun.steps.flatMap((s) => s.queries || []))
+      ).slice(0, 8);
+
+      const newAssistantMsg: ChatMessage = {
+        id: createMessageId(),
+        role: 'assistant',
+        content:
+          reportText.trim() ||
+          (lang === 'tr'
+            ? 'Görev tamamlandı ancak nihai rapor oluşturulamadı.'
+            : 'Mission completed but no final summary was returned.'),
+        agentRun: finalRun,
+        ...(allQueries.length > 0 ? { searches: allQueries } : {}),
+        ...(collectedSources.length > 0 ? { sources: collectedSources } : {}),
+        dur: finalDuration,
+        modelId: selectedModel,
+        createdAt: Date.now(),
+      };
+
+      const finalMessages = [...updatedWithUser, newAssistantMsg];
+      const quickTitle =
+        isDefaultChatTitle(chatTitle) && updatedWithUser.length === 1
+          ? goal.slice(0, 48) + (goal.length > 48 ? '…' : '')
+          : undefined;
+
+      setIsStreaming(false);
+      setStreamingChatId(null);
+      setStreamingAgent(null);
+      setStreamingText('');
+      setStreamingSearches([]);
+      setStreamingSources([]);
+      streamingChatRef.current = null;
+      abortControllerRef.current = null;
+      void onUpdateChatMessages(chatId, finalMessages, quickTitle);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || isMyStreamCancelled()) return;
+      const errorMsg: ChatMessage = {
+        id: createMessageId(),
+        role: 'assistant',
+        content: cText.chatErrorMessage(err?.message || cText.connectionError),
+        createdAt: Date.now(),
+      };
+      setIsStreaming(false);
+      setStreamingChatId(null);
+      setStreamingAgent(null);
+      setStreamingText('');
+      setStreamingSearches([]);
+      setStreamingSources([]);
+      streamingChatRef.current = null;
+      abortControllerRef.current = null;
+      void onUpdateChatMessages(chatId, [...updatedWithUser, errorMsg]);
+    }
+  };
+
+  const handleApproveAgentPlan = (editedObjective: string, editedSteps: AgentStepRecord[]) => {
+    if (!pendingAgentExecution) return;
+    const pending = pendingAgentExecution;
+    void executeAgentMissionStream({
+      ...pending,
+      autoMode: false,
+      approvedPlan: {
+        objective: editedObjective,
+        steps: editedSteps,
+      },
+    });
+  };
+
+  const handleCancelAgentPlan = () => {
+    setStreamingAgent(null);
+    setPendingAgentExecution(null);
+    setStreamingChatId(null);
+    streamingChatRef.current = null;
   };
 
   const handleSendMessage = async (
@@ -2685,11 +4218,17 @@ export function ChatWorkspace({
     const rawText = (textToSend !== undefined ? textToSend : inputMessage).trim();
     const imagesToSend =
       overrideImages !== undefined ? overrideImages : textToSend !== undefined ? [] : attachedImages;
+    const docsToSend = textToSend !== undefined ? [] : attachedDocs;
 
-    if (!rawText && imagesToSend.length === 0) return;
+    if (!rawText && imagesToSend.length === 0 && docsToSend.length === 0) return;
 
     // Silent trigger check — never logs to chat history or sends to AI
-    if (rawText && imagesToSend.length === 0 && (await verifyPanelTrigger(rawText))) {
+    if (
+      rawText &&
+      imagesToSend.length === 0 &&
+      docsToSend.length === 0 &&
+      (await verifyPanelTrigger(rawText))
+    ) {
       setInputMessage('');
       setSlashMenuDismissed(false);
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -2813,6 +4352,42 @@ export function ChatWorkspace({
         if (parsedCmd.command.actionType === 'settings') {
           clearComposer();
           openSettings('commands');
+          return;
+        }
+        if (parsedCmd.command.actionType === 'remember') {
+          clearComposer();
+          if (parsedCmd.args) {
+            void handleQuickRememberFact(parsedCmd.args);
+          } else {
+            openPersonalization('memory', null);
+          }
+          return;
+        }
+        if (parsedCmd.command.actionType === 'persona') {
+          clearComposer();
+          openPersonalization('personas', null);
+          return;
+        }
+        if (parsedCmd.command.actionType === 'canvas') {
+          clearComposer();
+          if (parsedCmd.args) {
+            openWritingCanvas({
+              messageId: null,
+              title: parsedCmd.args.slice(0, 64),
+              content: parsedCmd.args,
+            });
+          } else {
+            const lastAssistant = [...(currentChat?.messages || [])]
+              .reverse()
+              .find((m) => m.role === 'assistant' && m.content.trim().length > 0);
+            const seedContent = lastAssistant
+              ? stripBotProtocolArtifacts(stripWidgetBlocks(lastAssistant.content)).trim()
+              : '';
+            openWritingCanvas({
+              messageId: lastAssistant?.id ?? null,
+              content: seedContent,
+            });
+          }
           return;
         }
         if (parsedCmd.overrideDepth) {
@@ -3007,10 +4582,11 @@ export function ChatWorkspace({
       isImageEditPrompt(promptForApi, false, true) &&
       !isImageGenerationPrompt(promptForApi);
 
-    // Route to image generation / editing when requested, while never hijacking connector commands or image-analysis questions
+    // Route to image generation / editing when requested, while never hijacking connector commands, PDFs, or image-analysis questions
     const wantsImage =
       !connectorCommand &&
       !isBotSlashCmd &&
+      docsToSend.length === 0 &&
       (wantsAttachedImageEdit ||
         wantsFollowUpImageEdit ||
         (imagesToSend.length === 0 &&
@@ -3022,6 +4598,7 @@ export function ChatWorkspace({
       !wantsImage &&
       !deepResearchTopicOverride &&
       imagesToSend.length === 0 &&
+      docsToSend.length === 0 &&
       (botMode || isBotSlashCmd);
 
     // Route to Longclaw Deep Research when Deep Research mode or /research is active
@@ -3029,12 +4606,26 @@ export function ChatWorkspace({
       !connectorCommand &&
       !wantsImage &&
       !wantsBot &&
+      docsToSend.length === 0 &&
       (deepResearchTopicOverride !== null || deepResearchMode);
+
+    // Route to Autonomous Multi-Step Research & Coding Agent when Agent Mode is active
+    const wantsAgent =
+      !connectorCommand &&
+      !wantsImage &&
+      !wantsBot &&
+      !wantsDeepResearch &&
+      docsToSend.length === 0 &&
+      agentMode;
 
     setInputMessage('');
     setSlashMenuDismissed(false);
+    setMemorySuggestion(null);
     if (overrideImages === undefined && textToSend === undefined) {
       setAttachedImages([]);
+    }
+    if (textToSend === undefined && docsToSend.length > 0) {
+      setAttachedDocs([]);
     }
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -3054,18 +4645,111 @@ export function ChatWorkspace({
       updatedWithUser = options.reuseExistingHistory;
       activeUserMsgId = updatedWithUser[updatedWithUser.length - 1].id;
     } else {
+      const pdfLabels = docsToSend.map((d) => `[PDF: ${d.name}]`).join(' ');
+      const persistedUserContent =
+        pdfLabels && displayText
+          ? `${pdfLabels}\n\n${displayText}`
+          : pdfLabels || displayText;
       const newUserMsg: ChatMessage = {
         id: createMessageId(),
         role: 'user',
-        content: displayText,
+        content: persistedUserContent,
         ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
         createdAt: Date.now(),
       };
+      if (docsToSend.length > 0) {
+        sessionDocsByMsgIdRef.current.set(
+          newUserMsg.id,
+          docsToSend.map((d) => ({ name: d.name, mimeType: d.mimeType, dataUrl: d.dataUrl }))
+        );
+        // Keep session PDF cache bounded to the most recent 6 messages
+        if (sessionDocsByMsgIdRef.current.size > 6) {
+          const oldestKey = sessionDocsByMsgIdRef.current.keys().next().value;
+          if (oldestKey) sessionDocsByMsgIdRef.current.delete(oldestKey);
+        }
+      }
       const currentList = targetChat.messages || [];
       updatedWithUser = [...currentList, newUserMsg];
       activeUserMsgId = newUserMsg.id;
       // Optimistically update without blocking the network request
       void onUpdateChatMessages(targetChat.id, updatedWithUser);
+
+      // Quietly detect durable personal facts/preferences in the background for 1-click saving
+      if (
+        personalMemoryEnabled &&
+        !isBotSlashCmd &&
+        !wantsImage &&
+        !wantsBot &&
+        !connectorCommand &&
+        !parsedCmd &&
+        displayText.length >= 18 &&
+        userMemories.length < 60 &&
+        !isStaticHostWithoutBackend()
+      ) {
+        const expectedChatId = targetChat.id;
+        void fetch(apiUrl('/api/memory/suggest'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: displayText,
+            existingMemories: userMemories.map((m) => m.text),
+            lang,
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then(async (data) => {
+            const s = data?.suggestion;
+            const learnedText =
+              s && typeof s.text === 'string' ? s.text.trim().replace(/\s+/g, ' ').slice(0, 260) : '';
+            if (
+              learnedText.length >= 6 &&
+              streamingChatRef.current?.id === expectedChatId
+            ) {
+              const category = (s.category as UserMemoryCategory) || 'preference';
+              const newId = `mem-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              try {
+                if (user?.uid) {
+                  await saveUserMemory(
+                    user.uid,
+                    {
+                      id: newId,
+                      text: learnedText,
+                      category,
+                      pinned: false,
+                      enabled: true,
+                    },
+                    true
+                  );
+                } else {
+                  const now = Date.now();
+                  const fullMemory: UserMemory = {
+                    id: newId,
+                    userId: 'guest',
+                    text: learnedText,
+                    category,
+                    pinned: false,
+                    enabled: true,
+                    createdAt: now,
+                    updatedAt: now,
+                  };
+                  setUserMemories((prev) => {
+                    const next = [fullMemory, ...prev];
+                    saveGuestMemories(next);
+                    return next;
+                  });
+                }
+                setMemorySuggestion({
+                  id: newId,
+                  text: learnedText,
+                  category,
+                });
+              } catch {
+                // Silent failure — never interrupt chat flow
+              }
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     streamingChatRef.current = { id: targetChat.id, messages: updatedWithUser };
@@ -3567,6 +5251,112 @@ export function ChatWorkspace({
         setStreamingSearches([]);
         setStreamingSources([]);
         void onUpdateChatMessages(targetChat.id, finalMessages, quickTitle);
+        return;
+      }
+
+      // Autonomous Multi-Step Research & Coding Agent execution path
+      if (wantsAgent) {
+        const agentGoal = (promptForApi || displayText).trim();
+        const recentAgentHistory = updatedWithUser
+          .slice(0, -1)
+          .slice(-8)
+          .map((m) => ({
+            role: m.role,
+            content: m.content.slice(0, 600),
+          }));
+
+        if (agentAutoRun) {
+          // Hand off directly to the dedicated streaming Agent runner
+          setIsStreaming(false);
+          await executeAgentMissionStream({
+            chatId: targetChat.id,
+            chatTitle: targetChat.title,
+            goal: agentGoal,
+            updatedWithUser,
+            history: recentAgentHistory,
+            autoMode: true,
+          });
+          return;
+        }
+
+        // Review Plan Mode: request structured Mission Plan first, then pause for user approval
+        setStreamingAgent({
+          phase: 'planning',
+          goal: agentGoal,
+          objective: agentGoal.slice(0, 180),
+          autoMode: false,
+          steps: [],
+          startedAt: Date.now(),
+          sources: [],
+        });
+
+        const planRes = await fetch(apiUrl('/api/agent/plan'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: myAbortController.signal,
+          body: JSON.stringify({
+            goal: agentGoal,
+            history: recentAgentHistory,
+            lang,
+            projectContext: activeProjectPayloadRef.current,
+          }),
+        });
+
+        if (isStaticHostErrorResponse(planRes)) {
+          throw new Error(
+            lang === 'tr'
+              ? 'Otonom Ajan için canlı sunucu bağlantısı gerekli.'
+              : 'Autonomous Agent requires the live backend server.'
+          );
+        }
+
+        const planData = await planRes.json().catch(() => ({}));
+        if (!planRes.ok || !planData?.plan) {
+          throw new Error(
+            planData?.error ||
+              (lang === 'tr'
+                ? 'Görev planı oluşturulamadı.'
+                : 'Could not generate a mission plan.')
+          );
+        }
+
+        if (isMyStreamCancelled()) return;
+
+        const plannedSteps: AgentStepRecord[] = Array.isArray(planData.plan.steps)
+          ? planData.plan.steps.map((s: any, idx: number) => ({
+              id: typeof s.id === 'string' ? s.id : `step-${idx + 1}`,
+              title: typeof s.title === 'string' ? s.title : `Step ${idx + 1}`,
+              tool: s.tool || 'research',
+              rationale: typeof s.rationale === 'string' ? s.rationale : undefined,
+              inputHint: typeof s.inputHint === 'string' ? s.inputHint : undefined,
+              status: 'pending',
+              attempt: 0,
+            }))
+          : [];
+
+        // Pause streaming cleanly so the user can review, edit, and approve the mission steps
+        activeStreamIdRef.current += 1;
+        setIsStreaming(false);
+        abortControllerRef.current = null;
+        setPendingAgentExecution({
+          chatId: targetChat.id,
+          chatTitle: targetChat.title,
+          goal: agentGoal,
+          updatedWithUser,
+          history: recentAgentHistory,
+        });
+        setStreamingAgent({
+          phase: 'awaiting_approval',
+          goal: agentGoal,
+          objective:
+            typeof planData.plan.objective === 'string'
+              ? planData.plan.objective
+              : agentGoal.slice(0, 180),
+          autoMode: false,
+          steps: plannedSteps,
+          startedAt: Date.now(),
+          sources: [],
+        });
         return;
       }
 
@@ -4235,6 +6025,14 @@ export function ChatWorkspace({
         }
       }
 
+      // Include in-session PDF payloads for up to 2 recent messages so follow-up PDF questions work seamlessly
+      const docMsgIndices = new Set<number>();
+      for (let i = updatedWithUser.length - 1; i >= 0 && docMsgIndices.size < 2; i--) {
+        if (sessionDocsByMsgIdRef.current.has(updatedWithUser[i].id)) {
+          docMsgIndices.add(i);
+        }
+      }
+
       if (isStaticHostWithoutBackend()) {
         throw new Error(getStaticHostNotice(lang));
       }
@@ -4246,19 +6044,27 @@ export function ChatWorkspace({
           content: m.id === activeUserMsgId ? promptForApi : m.content,
         }))
         .filter(({ m, content }) => !(m.role === 'assistant' && isSyntheticErrorContent(content)))
-        .map(({ m, idx, content }) => ({
-          role: m.role,
-          content,
-          ...(imageMsgIndices.has(idx) && m.images?.length
-            ? {
-                images: m.images.map((img) => ({
-                  mimeType: img.mimeType,
-                  dataUrl: img.dataUrl,
-                  name: img.name,
-                })),
-              }
-            : {}),
-        }));
+        .map(({ m, idx, content }) => {
+          const attachedSessionDocs = docMsgIndices.has(idx)
+            ? sessionDocsByMsgIdRef.current.get(m.id)
+            : undefined;
+          return {
+            role: m.role,
+            content,
+            ...(imageMsgIndices.has(idx) && m.images?.length
+              ? {
+                  images: m.images.map((img) => ({
+                    mimeType: img.mimeType,
+                    dataUrl: img.dataUrl,
+                    name: img.name,
+                  })),
+                }
+              : {}),
+            ...(attachedSessionDocs && attachedSessionDocs.length > 0
+              ? { documents: attachedSessionDocs }
+              : {}),
+          };
+        });
 
       const MAX_CHAT_ATTEMPTS = 3;
       const requestModel: ChatModelId = isGuest ? clampModelForGuest(selectedModel) : selectedModel;
@@ -4287,6 +6093,9 @@ export function ChatWorkspace({
         gmailContext,
         workspaceContext,
         modelMemories: modelMemoriesRef.current.map((m) => m.text),
+        personalMemories: activeMemoryTextsRef.current,
+        activePersona: activePersonaPayloadRef.current,
+        projectContext: activeProjectPayloadRef.current,
       });
 
       const waitAbortable = (ms: number, signal: AbortSignal) =>
@@ -4319,6 +6128,7 @@ export function ChatWorkspace({
       let accumulatedThoughts = '';
       let accumulatedSearches: string[] = [];
       let accumulatedSources: { url: string; title: string }[] = [];
+      let accumulatedIntel: ChatIntelligenceReceipt | null = null;
       let resolvedModelId: ChatModelId = selectedModel;
       let lastAttemptError: any = null;
 
@@ -4331,6 +6141,7 @@ export function ChatWorkspace({
         accumulatedThoughts = '';
         accumulatedSearches = [];
         accumulatedSources = [];
+        accumulatedIntel = null;
         resolvedModelId = selectedModel;
 
         stopTypewriterPacer();
@@ -4342,6 +6153,7 @@ export function ChatWorkspace({
         setStreamingThoughts('');
         setStreamingSearches([]);
         setStreamingSources([]);
+        setStreamingIntel(null);
         setStreamingModelId(selectedModel);
 
         if (attempt > 1) {
@@ -4411,6 +6223,41 @@ export function ChatWorkspace({
               } else if (event.t === 'meta' && isValidChatModel(event.model)) {
                 resolvedModelId = event.model;
                 setStreamingModelId(event.model);
+                return;
+              } else if (event.t === 'intel') {
+                const nextIntel: ChatIntelligenceReceipt = {};
+                if (
+                  event.python &&
+                  typeof event.python.code === 'string' &&
+                  typeof event.python.output === 'string'
+                ) {
+                  nextIntel.python = {
+                    code: event.python.code.slice(0, 3500),
+                    output: event.python.output.slice(0, 2200),
+                  };
+                }
+                if (event.googleGrounded === true) {
+                  nextIntel.googleGrounded = true;
+                  if (typeof event.googleSourceCount === 'number' && event.googleSourceCount > 0) {
+                    nextIntel.googleSourceCount = event.googleSourceCount;
+                  }
+                }
+                if (typeof event.urlsRead === 'number' && event.urlsRead > 0) {
+                  nextIntel.urlsRead = event.urlsRead;
+                }
+                if (typeof event.projectRagPassages === 'number' && event.projectRagPassages > 0) {
+                  nextIntel.projectRagPassages = event.projectRagPassages;
+                  if (typeof event.projectRagDocs === 'number' && event.projectRagDocs > 0) {
+                    nextIntel.projectRagDocs = event.projectRagDocs;
+                  }
+                }
+                if (typeof event.compressedTurns === 'number' && event.compressedTurns > 0) {
+                  nextIntel.compressedTurns = event.compressedTurns;
+                }
+                if (Object.keys(nextIntel).length > 0) {
+                  accumulatedIntel = nextIntel;
+                  setStreamingIntel(nextIntel);
+                }
                 return;
               } else if (event.t === 'ws' && Array.isArray(event.q)) {
                 const qs = event.q
@@ -4585,6 +6432,7 @@ export function ChatWorkspace({
         thoughts: accumulatedThoughts,
         ...(accumulatedSearches.length > 0 ? { searches: accumulatedSearches } : {}),
         ...(accumulatedSources.length > 0 ? { sources: accumulatedSources } : {}),
+        ...(accumulatedIntel ? { intel: accumulatedIntel } : {}),
         dur: finalDuration,
         modelId: resolvedModelId,
         createdAt: Date.now(),
@@ -4641,6 +6489,7 @@ export function ChatWorkspace({
         setStreamingBotTurns([]);
         setStreamingBotActions([]);
         setStreamingDeepResearch(null);
+        setStreamingAgent(null);
       }
       void onUpdateChatMessages(targetChat.id, [...updatedWithUser, errorMsg]);
     } finally {
@@ -4658,10 +6507,12 @@ export function ChatWorkspace({
         setStreamingBotTurns([]);
         setStreamingBotActions([]);
         setStreamingDeepResearch(null);
+        setStreamingAgent(null);
         setStreamingText('');
         setStreamingThoughts('');
         setStreamingSearches([]);
         setStreamingSources([]);
+        setStreamingIntel(null);
         setStreamingModelId(null);
         abortControllerRef.current = null;
         streamingChatRef.current = null;
@@ -4788,7 +6639,15 @@ export function ChatWorkspace({
     if (!list.length) return;
 
     const imageFiles = list.filter((f) => f.type.startsWith('image/'));
-    const textFiles = list.filter((f) => !f.type.startsWith('image/'));
+    const pdfFiles = list.filter(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    const textFiles = list.filter(
+      (f) =>
+        !f.type.startsWith('image/') &&
+        f.type !== 'application/pdf' &&
+        !f.name.toLowerCase().endsWith('.pdf')
+    );
 
     if (imageFiles.length > 0) {
       const remainingSlots = Math.max(0, 4 - attachedImages.length);
@@ -4813,6 +6672,63 @@ export function ChatWorkspace({
         }
         if (processed.length > 0) {
           setAttachedImages((prev) => [...prev, ...processed].slice(0, 4));
+          setImageMode(false);
+          textareaRef.current?.focus();
+        }
+      }
+    }
+
+    if (pdfFiles.length > 0) {
+      const MAX_PDF_BYTES = 6 * 1024 * 1024;
+      const remainingPdfSlots = Math.max(0, 2 - attachedDocs.length);
+      if (remainingPdfSlots === 0) {
+        showWorkspaceToast(
+          lang === 'tr' ? 'En fazla 2 PDF ekleyebilirsin.' : 'You can attach up to 2 PDFs.'
+        );
+      } else {
+        const toProcess = pdfFiles.slice(0, remainingPdfSlots);
+        const processedDocs: Array<{
+          id: string;
+          name: string;
+          mimeType: 'application/pdf';
+          dataUrl: string;
+          sizeBytes: number;
+        }> = [];
+        for (const f of toProcess) {
+          if (f.size > MAX_PDF_BYTES) {
+            showWorkspaceToast(
+              lang === 'tr'
+                ? `"${f.name}" 6 MB sınırını aşıyor.`
+                : `"${f.name}" exceeds the 6 MB PDF limit.`
+            );
+            continue;
+          }
+          try {
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ''));
+              reader.onerror = () => reject(new Error('Read failed'));
+              reader.readAsDataURL(f);
+            });
+            if (dataUrl.startsWith('data:application/pdf')) {
+              processedDocs.push({
+                id: `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                name: f.name || 'document.pdf',
+                mimeType: 'application/pdf',
+                dataUrl,
+                sizeBytes: f.size,
+              });
+            }
+          } catch {
+            showWorkspaceToast(
+              lang === 'tr'
+                ? `"${f.name}" PDF dosyası okunamadı.`
+                : `Could not read PDF "${f.name}".`
+            );
+          }
+        }
+        if (processedDocs.length > 0) {
+          setAttachedDocs((prev) => [...prev, ...processedDocs].slice(0, 2));
           setImageMode(false);
           textareaRef.current?.focus();
         }
@@ -4876,6 +6792,26 @@ export function ChatWorkspace({
   const activeChatFolder = currentChat?.folderId
     ? folderById.get(currentChat.folderId) || null
     : null;
+  const editingProjectFolder = editingProjectFolderId
+    ? folderById.get(editingProjectFolderId) || null
+    : null;
+  const activeProjectInstructions = activeChatFolder?.instructions?.trim() || '';
+  const activeProjectDocs = activeChatFolder?.docs || [];
+  activeProjectPayloadRef.current =
+    activeChatFolder && (activeProjectInstructions || activeProjectDocs.length > 0)
+      ? {
+          name: activeChatFolder.name,
+          ...(activeProjectInstructions ? { instructions: activeProjectInstructions } : {}),
+          ...(activeProjectDocs.length > 0
+            ? {
+                docs: activeProjectDocs.map((d) => ({
+                  name: d.name,
+                  content: d.content,
+                })),
+              }
+            : {}),
+        }
+      : null;
 
   const filteredChats = chats
     .filter((c) => {
@@ -4898,14 +6834,24 @@ export function ChatWorkspace({
     .sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0));
 
   return (
-    <div className="canvas-tactile flex h-[100dvh] w-full overflow-hidden bg-[var(--bg)] text-[var(--tx)]">
+    <div
+      onTouchStart={handleRootTouchStart}
+      onTouchEnd={handleRootTouchEnd}
+      className="canvas-tactile flex h-[100dvh] w-full overflow-hidden bg-[var(--bg)] text-[var(--tx)]"
+    >
       {/* Sidebar Overlay on mobile */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/45 md:hidden"
+          className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[2px] md:hidden"
           onClick={() => onSetMobileMenuOpen(false)}
         />
       )}
+
+      {/* Screen Edge Glow — active strictly during Agent Mode */}
+      <ScreenEdgeGlow
+        mode={(streamingAgent || proactiveCheckingNow ? 'agent' : 'idle') as EdgeGlowMode}
+        zIndexClass="z-[72]"
+      />
 
       {/* Architectural Sidebar */}
       <aside
@@ -4969,76 +6915,124 @@ export function ChatWorkspace({
             </button>
 
             {/* Always-Visible Sidebar Search */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder={cText.searchPlaceholder}
-                title={cText.searchTitle}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && searchQuery) {
-                    setSearchQuery('');
-                  }
-                }}
-                className="well-3d w-full rounded-xl pl-8.5 pr-7 py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
-              />
-              {searchQuery && (
+            <div className="space-y-1.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--mut)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder={cText.searchPlaceholder}
+                  title={cText.searchTitle}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      setSearchQuery('');
+                    } else if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
+                      e.preventDefault();
+                      setCommandPaletteInitialQuery(searchQuery.trim());
+                      setCommandPaletteOpen(true);
+                    }
+                  }}
+                  className="well-3d w-full rounded-xl pl-8.5 pr-7 py-1.5 text-base md:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {searchQuery.trim().length >= 2 && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={lang === 'tr' ? 'Aramayı temizle' : 'Clear search'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
+                  onClick={() => {
+                    setCommandPaletteInitialQuery(searchQuery.trim());
+                    setCommandPaletteOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-[var(--editorial-accent)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <span className="truncate">
+                      {lang === 'tr'
+                        ? 'Tüm yanıtlarda anlamsal ara'
+                        : 'Search answers by meaning'}
+                    </span>
+                  </span>
+                  <span className="text-[10.5px] font-mono opacity-70 shrink-0">↵</span>
                 </button>
               )}
             </div>
 
-            {/* Direct Workspace Shortcuts */}
+            {/* Core Workspace Shortcuts (Clean Top 2 + Progressive Disclosure) */}
             <div className="space-y-0.5 pt-0.5">
-              {onOpenCodeSpace && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenCodeSpace();
-                    onSetMobileMenuOpen(false);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+              {/* 1. Proactive Multi-Source Agent Mode (3-lines bar) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setProactiveAgentOpen(true);
+                  if (proactiveAgentConfig.unreadAlertCount > 0) {
+                    updateProactiveAgentConfig({ unreadAlertCount: 0 });
+                  }
+                  onSetMobileMenuOpen(false);
+                }}
+                className={`w-full min-h-[42px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium transition-colors cursor-pointer ${
+                  proactiveAgentConfig.unreadAlertCount > 0 || proactiveAgentConfig.enabled
+                    ? 'bg-[var(--surf)] text-[var(--tx)] hover:bg-[var(--surf-hover)]'
+                    : 'text-[var(--tx)]/90 hover:text-[var(--tx)] hover:bg-[var(--card)]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Bot
+                    className={`w-4 h-4 md:w-3.5 md:h-3.5 shrink-0 ${
+                      proactiveAgentConfig.unreadAlertCount > 0 || proactiveAgentConfig.enabled
+                        ? 'text-[var(--tx)]'
+                        : 'text-[var(--mut)]'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {lang === 'tr' ? 'Ajan Modu' : 'Agent Mode'}
+                  </span>
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums ${
+                    proactiveAgentConfig.unreadAlertCount > 0
+                      ? 'text-[var(--tx)] font-semibold'
+                      : proactiveAgentConfig.enabled
+                        ? 'text-[var(--tx)] font-medium'
+                        : 'text-[var(--mut)]'
+                  }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
-                    <span className="truncate">LongClaw Code</span>
-                  </span>
-                  <span className="text-[11px] font-medium text-[var(--code-accent)] shrink-0">
-                    {lang === 'tr' ? 'Stüdyo' : 'Studio'}
-                  </span>
-                </button>
-              )}
+                  {proactiveCheckingNow ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[var(--tx)]" />
+                  ) : proactiveAgentConfig.unreadAlertCount > 0 ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--tx)] animate-pulse" />
+                      <OdometerNumber value={proactiveAgentConfig.unreadAlertCount} />
+                      <span>{lang === 'tr' ? 'uyarı' : 'alert'}</span>
+                    </>
+                  ) : proactiveAgentConfig.enabled && (workspaceConnected || githubConnected) ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--tx)]" />
+                      <TextMorph text={lang === 'tr' ? 'Aktif' : 'Active'} />
+                    </>
+                  ) : proactiveAgentConfig.enabled ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--tx)]/50" />
+                      <TextMorph text={lang === 'tr' ? 'Bağla' : 'Connect'} />
+                    </>
+                  ) : (
+                    <TextMorph text={lang === 'tr' ? 'Kapalı' : 'Off'} />
+                  )}
+                </span>
+              </button>
 
-              {onOpenCommunityArt && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenCommunityArt();
-                    onSetMobileMenuOpen(false);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Palette className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                    <span className="truncate">
-                      {lang === 'tr' ? 'Topluluk Sanatı' : 'Community Art'}
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-medium text-[var(--mut)] shrink-0">
-                    {lang === 'tr' ? 'Galeri' : 'Gallery'}
-                  </span>
-                </button>
-              )}
-
+              {/* 2. Connectors */}
               <button
                 type="button"
                 onClick={() => {
@@ -5055,95 +7049,186 @@ export function ChatWorkspace({
                   );
                   onSetMobileMenuOpen(false);
                 }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                className="w-full min-h-[42px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                  <ConnectorsIcon className="w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--mut)] shrink-0" />
                   <span className="truncate">{cText.connectors.title}</span>
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 text-[11px] shrink-0 tabular-nums ${
                     anyConnectorConnected
-                      ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                      ? 'text-[var(--tx)] font-medium'
                       : 'text-[var(--mut)]'
                   }`}
                 >
-                  {anyConnectorConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                  {anyConnectorConnected ? `${enabledConnectorCount}/11` : '11'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openPromptLibrary(null, null);
-                  onSetMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <BookMarked className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                  <span className="truncate">
-                    {lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
-                  </span>
-                </span>
-                <span className="text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
-                  {savedPrompts.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openScheduledChats('');
-                  onSetMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                  <span className="truncate">
-                    {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
-                  {runningScheduledIds.length > 0 && (
-                    <Loader2 className="w-3 h-3 text-amber-500 animate-spin shrink-0" />
+                  {anyConnectorConnected && <span className="w-1.5 h-1.5 rounded-full bg-[var(--tx)]" />}
+                  {anyConnectorConnected ? (
+                    <OdometerNumber value={enabledConnectorCount} suffix="/11" />
+                  ) : (
+                    <span>11</span>
                   )}
-                  <span>{activeScheduledCount}</span>
                 </span>
               </button>
 
+              {/* Progressive Disclosure for Secondary Workspace Tools */}
               <button
                 type="button"
-                onClick={() => {
-                  openReleaseNotes();
-                  onSetMobileMenuOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                onClick={toggleSidebarMoreTools}
+                aria-expanded={sidebarMoreToolsOpen}
+                className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[12px] md:text-[11.5px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                  <Blocks className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
-                    {lang === 'tr' ? '1.4 Yenilikleri' : 'What’s New · 1.4'}
+                    {lang === 'tr' ? 'Çalışma Alanı Araçları' : 'Workspace Tools'}
                   </span>
                 </span>
-                {!hasSeenRelease14 && (
-                  <span className="text-[10.5px] font-semibold text-[var(--editorial-accent)] shrink-0">
-                    {lang === 'tr' ? 'Yeni' : 'New'}
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {(activeScheduledCount > 0 || activePersona || !hasSeenRelease14) &&
+                    !sidebarMoreToolsOpen && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--editorial-accent)]" />
+                    )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      sidebarMoreToolsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
               </button>
+
+              <AnimatePresence initial={false}>
+                {sidebarMoreToolsOpen && (
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    className="overflow-hidden pl-2 space-y-0.5"
+                  >
+                    {onOpenCodeSpace && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenCodeSpace();
+                          onSetMobileMenuOpen(false);
+                        }}
+                        className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Code2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
+                          <span className="truncate">LongClaw Code</span>
+                        </span>
+                        <span className="text-[11px] font-medium text-[var(--code-accent)] shrink-0">
+                          {lang === 'tr' ? 'Stüdyo' : 'Studio'}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openPromptLibrary(null, null);
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <BookMarked className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span className="truncate">
+                          {lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
+                        </span>
+                      </span>
+                      <OdometerNumber
+                        value={savedPrompts.length}
+                        className="text-[11px] shrink-0 text-[var(--mut)]"
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openPersonalization('memory', null);
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Brain
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            activePersona || activeMemoryTexts.length > 0
+                              ? 'text-[var(--editorial-accent)]'
+                              : 'text-[var(--mut)]'
+                          }`}
+                        />
+                        <span className="truncate">
+                          {lang === 'tr' ? 'Hafıza ve Kişilik' : 'Memory & Personas'}
+                        </span>
+                      </span>
+                      <span className="text-[11px] shrink-0 text-[var(--mut)] truncate max-w-[92px]">
+                        {activePersona ? (
+                          activePersona.name
+                        ) : (
+                          <OdometerNumber value={activeMemoryTexts.length} />
+                        )}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openScheduledChats('');
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                        <span className="truncate">
+                          {lang === 'tr' ? 'Zamanlanmış Görevler' : 'Scheduled Tasks'}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] shrink-0 tabular-nums text-[var(--mut)]">
+                        {runningScheduledIds.length > 0 && (
+                          <Loader2 className="w-3 h-3 text-[var(--tx)] animate-spin shrink-0" />
+                        )}
+                        <OdometerNumber value={activeScheduledCount} />
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openReleaseNotes();
+                        onSetMobileMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] md:text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                        <span className="truncate">
+                          {lang === 'tr' ? '1.5 Yenilikleri' : 'What’s New · 1.5'}
+                        </span>
+                      </span>
+                      {!hasSeenRelease14 && (
+                        <span className="text-[10.5px] font-semibold text-[var(--editorial-accent)] shrink-0">
+                          {lang === 'tr' ? 'Yeni' : 'New'}
+                        </span>
+                      )}
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 
           {/* Chats List + Folders & Tags */}
           <div className="scroll-touch-smooth flex-1 overflow-y-auto space-y-3 pr-0.5">
-            {/* Compact Folders Strip */}
+            {/* Compact Projects Strip */}
             <div className="space-y-1">
               <div className="flex items-center justify-between px-2 pt-0.5">
                 <span className="text-[11px] font-medium text-[var(--mut)]/90 select-none">
-                  {lang === 'tr' ? 'Klasörler' : 'Folders'}
+                  {lang === 'tr' ? 'Projeler' : 'Projects'}
                 </span>
                 <button
                   type="button"
@@ -5151,9 +7236,9 @@ export function ChatWorkspace({
                     setCreatingFolderInSidebar((prev) => !prev);
                     setSidebarNewFolderName('');
                   }}
-                  className="w-5 h-5 rounded-md flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
-                  title={lang === 'tr' ? 'Yeni klasör oluştur' : 'Create new folder'}
-                  aria-label={lang === 'tr' ? 'Yeni klasör oluştur' : 'Create new folder'}
+                  className="w-6 h-6 sm:w-5 sm:h-5 rounded-md flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                  title={lang === 'tr' ? 'Yeni proje çalışma alanı' : 'New project workspace'}
+                  aria-label={lang === 'tr' ? 'Yeni proje çalışma alanı' : 'New project workspace'}
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
@@ -5176,8 +7261,8 @@ export function ChatWorkspace({
                     onChange={(e) => setSidebarNewFolderName(e.target.value)}
                     maxLength={48}
                     autoFocus
-                    placeholder={lang === 'tr' ? 'Klasör adı...' : 'Folder name...'}
-                    className="w-full h-7 px-2 rounded-lg bg-[var(--bg)] border border-[var(--bd)] text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none focus:border-[var(--tx)]/40"
+                    placeholder={lang === 'tr' ? 'Proje adı…' : 'Project name…'}
+                    className="w-full h-8 sm:h-7 px-2 rounded-lg bg-[var(--bg)] border border-[var(--bd)] text-sm sm:text-xs text-[var(--tx)] placeholder:text-[var(--mut)] outline-none focus:border-[var(--editorial-accent)]"
                   />
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1">
@@ -5249,6 +7334,8 @@ export function ChatWorkspace({
                     const swatch =
                       FOLDER_COLOR_SWATCH[folder.color] || FOLDER_COLOR_SWATCH.stone;
                     const count = chats.filter((c) => c.folderId === folder.id).length;
+                    const docCount = folder.docs?.length || 0;
+                    const hasProjectSetup = Boolean(folder.instructions?.trim()) || docCount > 0;
 
                     return (
                       <div
@@ -5258,7 +7345,7 @@ export function ChatWorkspace({
                             setActiveFolderFilter(isSelected ? 'all' : folder.id);
                           }
                         }}
-                        className={`group relative flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors ${
+                        className={`group relative flex items-center justify-between gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-[var(--card)] text-[var(--tx)] font-semibold border border-[var(--bd)]/75'
                             : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]/60 border border-transparent'
@@ -5308,26 +7395,52 @@ export function ChatWorkspace({
                             <span className="inline-flex items-center gap-2 min-w-0 flex-1">
                               <span className={`w-2 h-2 rounded-full shrink-0 ${swatch.dot}`} />
                               <span className="truncate">{folder.name}</span>
+                              {hasProjectSetup && (
+                                <BookOpen
+                                  className="w-3 h-3 shrink-0 text-[var(--editorial-accent)] opacity-80"
+                                  aria-hidden="true"
+                                />
+                              )}
                             </span>
 
-                            <span className="text-[11px] tabular-nums opacity-70 shrink-0 group-hover:opacity-0 transition-opacity">
+                            <span className="hidden sm:inline text-[11px] tabular-nums opacity-70 shrink-0 group-hover:opacity-0 transition-opacity">
                               {count}
                             </span>
 
                             <div
-                              className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity pl-3 bg-gradient-to-l from-[var(--surf)] via-[var(--surf)] to-transparent rounded-r-xl"
+                              className={`flex items-center gap-0.5 shrink-0 sm:absolute sm:right-1 sm:top-1/2 sm:-translate-y-1/2 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity sm:pl-4 sm:pr-0.5 sm:rounded-r-xl ${
+                                isSelected
+                                  ? 'sm:bg-gradient-to-l sm:from-[var(--card)] sm:via-[var(--card)] sm:to-transparent'
+                                  : 'sm:bg-gradient-to-l sm:from-[var(--surf)] sm:via-[var(--surf)] sm:to-transparent'
+                              }`}
                               onClick={(e) => e.stopPropagation()}
                             >
+                              <button
+                                type="button"
+                                onClick={() => setEditingProjectFolderId(folder.id)}
+                                className={`p-1.5 sm:p-1 rounded-md transition-colors cursor-pointer ${
+                                  hasProjectSetup
+                                    ? 'text-[var(--editorial-accent)] hover:bg-[var(--surf-hover)]'
+                                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)]'
+                                }`}
+                                title={
+                                  lang === 'tr'
+                                    ? 'Proje kuralları ve dokümanları'
+                                    : 'Project rules & docs'
+                                }
+                              >
+                                <BookOpen className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setEditingFolderId(folder.id);
                                   setEditFolderName(folder.name);
                                 }}
-                                className="p-1 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)] cursor-pointer"
-                                title={lang === 'tr' ? 'Klasörü yeniden adlandır' : 'Rename folder'}
+                                className="p-1.5 sm:p-1 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf-hover)] cursor-pointer"
+                                title={lang === 'tr' ? 'Projeyi yeniden adlandır' : 'Rename project'}
                               >
-                                <Pencil className="w-3 h-3" />
+                                <Pencil className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               </button>
                               <button
                                 type="button"
@@ -5344,7 +7457,7 @@ export function ChatWorkspace({
                                     }, 3200);
                                   }
                                 }}
-                                className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                className={`p-1.5 sm:p-1 rounded-md transition-colors cursor-pointer ${
                                   armedDeleteFolderId === folder.id
                                     ? 'bg-rose-600 text-white'
                                     : 'text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--surf-hover)]'
@@ -5355,14 +7468,14 @@ export function ChatWorkspace({
                                       ? 'Silmek için tekrar tıkla'
                                       : 'Click again to delete'
                                     : lang === 'tr'
-                                      ? 'Klasörü sil'
-                                      : 'Delete folder'
+                                      ? 'Projeyi sil'
+                                      : 'Delete project'
                                 }
                               >
                                 {armedDeleteFolderId === folder.id ? (
-                                  <Check className="w-3 h-3" />
+                                  <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                 ) : (
-                                  <Trash2 className="w-3 h-3" />
+                                  <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                 )}
                               </button>
                             </div>
@@ -5550,10 +7663,10 @@ export function ChatWorkspace({
                           })()}
 
                           <div
-                            className={`flex items-center gap-0.5 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-xl ${
+                            className={`items-center gap-0.5 shrink-0 transition-opacity md:absolute md:right-1 md:top-1/2 md:-translate-y-1/2 md:pl-4 md:pr-0.5 md:rounded-r-xl ${
                               isActive
-                                ? 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--card)] md:via-[var(--card)] md:to-transparent'
-                                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
+                                ? 'flex opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--card)] md:via-[var(--card)] md:to-transparent'
+                                : 'hidden md:flex md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:bg-gradient-to-l md:from-[var(--surf)] md:via-[var(--surf)] md:to-transparent'
                             }`}
                           >
                             {onUpdateChatMeta && (
@@ -5695,8 +7808,8 @@ export function ChatWorkspace({
                       <span
                         className={`inline-flex items-center gap-1 text-[10px] font-medium ${
                           user.emailVerified
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-amber-600 dark:text-amber-400'
+                            ? 'text-[var(--tx)]'
+                            : 'text-[var(--mut)]'
                         }`}
                       >
                         <ShieldCheck className="w-3 h-3" />
@@ -5741,7 +7854,7 @@ export function ChatWorkspace({
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-[var(--surf)] text-[var(--tx)] cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{lang === 'tr' ? '1.4 Yenilikleri' : 'What’s new in 1.4'}</span>
+                <span>{lang === 'tr' ? '1.5 Yenilikleri' : 'What’s new in 1.5'}</span>
               </button>
 
               <button
@@ -5876,11 +7989,14 @@ export function ChatWorkspace({
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <button
               onClick={() => onSetMobileMenuOpen(true)}
-              className="md:hidden w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className="relative md:hidden w-11 h-11 -ml-1.5 flex items-center justify-center rounded-xl text-[var(--tx)]/80 hover:text-[var(--tx)] hover:bg-[var(--surf)] active:scale-[0.95] transition-all cursor-pointer shrink-0"
               aria-label={cText.openSidebarAria}
               title={`${cText.sidebarLabel} (${modKey}+B)`}
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
+              {proactiveAgentConfig.unreadAlertCount > 0 && (
+                <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[var(--bg)]" />
+              )}
             </button>
 
             {!sidebarOpen && (
@@ -5906,39 +8022,76 @@ export function ChatWorkspace({
             )}
 
             {currentChat?.messages && currentChat.messages.length > 0 ? (
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                 <h2 className="font-soft text-[13.5px] font-semibold tracking-[-0.015em] text-[var(--tx)] truncate min-w-0">
                   {formatChatTitle(currentChat?.title)}
                 </h2>
                 {onUpdateChatMeta && (
-                  <button
-                    type="button"
-                    onClick={() => setOrganizerChatId(currentChat.id)}
-                    className="hidden sm:inline-flex items-center gap-1.5 h-6 px-2 rounded-lg border border-[var(--bd)]/80 bg-[var(--card)]/70 hover:bg-[var(--surf)] text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0 max-w-[200px]"
-                    title={lang === 'tr' ? 'Klasör ve etiketleri düzenle' : 'Organize folder & tags'}
-                  >
-                    {activeChatFolder ? (
-                      <>
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            (
-                              FOLDER_COLOR_SWATCH[activeChatFolder.color] ||
-                              FOLDER_COLOR_SWATCH.stone
-                            ).dot
-                          }`}
-                        />
-                        <span className="truncate text-[var(--tx)]">{activeChatFolder.name}</span>
-                      </>
-                    ) : (
-                      <Tag className="w-3 h-3 shrink-0" />
+                  <div className="hidden sm:inline-flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setOrganizerChatId(currentChat.id)}
+                      className="inline-flex items-center gap-1.5 h-6 px-2 rounded-lg border border-[var(--bd)]/80 bg-[var(--card)]/70 hover:bg-[var(--surf)] text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer shrink-0 max-w-[210px]"
+                      title={lang === 'tr' ? 'Klasör ve etiketleri düzenle' : 'Organize folder & tags'}
+                    >
+                      {activeChatFolder ? (
+                        <>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              (
+                                FOLDER_COLOR_SWATCH[activeChatFolder.color] ||
+                                FOLDER_COLOR_SWATCH.stone
+                              ).dot
+                            }`}
+                          />
+                          <span className="truncate text-[var(--tx)]">{activeChatFolder.name}</span>
+                          {(activeProjectDocs.length > 0 || activeProjectInstructions) && (
+                            <span className="text-[10.5px] text-[var(--mut)] shrink-0 whitespace-nowrap">
+                              ·{' '}
+                              {activeProjectDocs.length > 0
+                                ? lang === 'tr'
+                                  ? `${activeProjectDocs.length} dok.`
+                                  : `${activeProjectDocs.length} doc${activeProjectDocs.length > 1 ? 's' : ''}`
+                                : lang === 'tr'
+                                  ? 'kurallar'
+                                  : 'rules'}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <Tag className="w-3 h-3 shrink-0" />
+                      )}
+                      {currentChat.tags && currentChat.tags.length > 0 && (
+                        <span className="truncate opacity-80">
+                          #{currentChat.tags[0]}
+                          {currentChat.tags.length > 1 ? ` +${currentChat.tags.length - 1}` : ''}
+                        </span>
+                      )}
+                    </button>
+                    {activeChatFolder && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingProjectFolderId(activeChatFolder.id)}
+                        className={`inline-flex items-center justify-center w-6 h-6 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                          activeProjectDocs.length > 0 || activeProjectInstructions
+                            ? 'border-[var(--editorial-accent)]/35 bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)] hover:opacity-90'
+                            : 'border-[var(--bd)]/80 bg-[var(--card)]/70 text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                        }`}
+                        title={
+                          lang === 'tr'
+                            ? 'Proje kuralları ve kalıcı dokümanlar'
+                            : 'Project rules & persistent docs'
+                        }
+                        aria-label={
+                          lang === 'tr'
+                            ? 'Proje kuralları ve kalıcı dokümanlar'
+                            : 'Project rules & persistent docs'
+                        }
+                      >
+                        <BookOpen className="w-3 h-3" />
+                      </button>
                     )}
-                    {currentChat.tags && currentChat.tags.length > 0 && (
-                      <span className="truncate opacity-80">
-                        #{currentChat.tags[0]}
-                        {currentChat.tags.length > 1 ? ` +${currentChat.tags.length - 1}` : ''}
-                      </span>
-                    )}
-                  </button>
+                  </div>
                 )}
               </div>
             ) : (
@@ -5979,7 +8132,7 @@ export function ChatWorkspace({
                     aria-checked={active}
                     onClick={() => setDepth(id)}
                     title={title}
-                    className={`relative inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-[9px] text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`relative inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2 sm:px-2.5 py-1 rounded-[9px] text-xs active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap ${
                       active
                         ? 'text-[var(--tx)] font-semibold'
                         : 'text-[var(--mut)] hover:text-[var(--tx)] font-medium'
@@ -6014,13 +8167,53 @@ export function ChatWorkspace({
               <kbd className="text-[10.5px] font-mono opacity-80 tabular-nums">{modKey}J</kbd>
             </button>
 
+            {/* Conversation Outline & Pinned Quotes Trigger (shown when chat has messages) */}
+            {currentChat?.messages && currentChat.messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setChatOutlineOpen((prev) => !prev)}
+                className={`relative h-10 sm:h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  chatOutlineOpen
+                    ? 'bg-[var(--tx)] text-[var(--bg)]'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                }`}
+                title={
+                  lang === 'tr'
+                    ? 'Sohbet akışı ve sabitlenen alıntılar'
+                    : 'Message outline & pinned quotes'
+                }
+                aria-label={
+                  lang === 'tr'
+                    ? 'Sohbet akışı ve sabitlenen alıntılar'
+                    : 'Message outline & pinned quotes'
+                }
+                aria-expanded={chatOutlineOpen}
+              >
+                <ListTree className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline">
+                  {lang === 'tr' ? 'Akış' : 'Outline'}
+                </span>
+                {currentChatPinnedQuotes.length > 0 && (
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-mono tabular-nums ${
+                      chatOutlineOpen
+                        ? 'bg-[var(--bg)] text-[var(--tx)]'
+                        : 'bg-[var(--tx)] text-[var(--bg)]'
+                    }`}
+                  >
+                    {currentChatPinnedQuotes.length}
+                  </span>
+                )}
+              </button>
+            )}
+
             {/* Export / Print Menu (shown when chat has messages) */}
             {currentChat?.messages && currentChat.messages.length > 0 && (
               <div ref={exportMenuRef} className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setExportMenuOpen((prev) => !prev)}
-                  className={`w-8 h-8 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                  className={`w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                     exportMenuOpen
                       ? 'bg-[var(--surf)] text-[var(--tx)]'
                       : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -6071,15 +8264,21 @@ export function ChatWorkspace({
               </div>
             )}
 
-            {/* Direct Theme Toggle */}
+            {/* Direct Theme Toggle (hidden on narrow phones during active chats to keep header airy) */}
             <button
               type="button"
               onClick={onToggleTheme}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+              className={`w-10 h-10 sm:w-8 sm:h-8 items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0 ${
+                currentChat?.messages && currentChat.messages.length > 0
+                  ? 'hidden sm:inline-flex'
+                  : 'inline-flex'
+              }`}
               title={theme === 'dark' ? cText.switchToLight : cText.switchToDark}
               aria-label={theme === 'dark' ? cText.switchToLight : cText.switchToDark}
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <IconSwap iconKey={theme}>
+                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </IconSwap>
             </button>
           </div>
         </header>
@@ -6295,6 +8494,73 @@ export function ChatWorkspace({
                       </div>
                     )}
 
+                    {/* Native Thumb-Friendly Quick Launch Strip */}
+                    <div className="grid grid-cols-4 gap-2 w-full">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAgentMode(true);
+                          setImageMode(false);
+                          setBotMode(false);
+                          setDeepResearchMode(false);
+                          textareaRef.current?.focus();
+                        }}
+                        className="min-h-[48px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl border border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)] active:scale-[0.97] transition-all cursor-pointer"
+                      >
+                        <Cpu className="w-4 h-4 text-[var(--tx)]" />
+                        <span className="text-[11px] font-medium text-[var(--tx)] truncate">
+                          {lang === 'tr' ? 'Ajan' : 'Agent'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInputMessage(
+                            lang === 'tr'
+                              ? 'Etkileşimli bir grafik ve sıralanabilir tablo ile şunu karşılaştır: '
+                              : 'Create an interactive chart and sortable table comparing '
+                          );
+                          requestAnimationFrame(() => textareaRef.current?.focus());
+                        }}
+                        className="min-h-[48px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl border border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)] active:scale-[0.97] transition-all cursor-pointer"
+                      >
+                        <BarChart3 className="w-4 h-4 text-[var(--tx)]" />
+                        <span className="text-[11px] font-medium text-[var(--tx)] truncate">
+                          {lang === 'tr' ? 'Grafik' : 'Chart'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInputMessage(
+                            lang === 'tr'
+                              ? 'Şu konu için etkileşimli bir zihin haritası (mind map) oluştur: '
+                              : 'Build an interactive visual mind map for '
+                          );
+                          requestAnimationFrame(() => textareaRef.current?.focus());
+                        }}
+                        className="min-h-[48px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl border border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)] active:scale-[0.97] transition-all cursor-pointer"
+                      >
+                        <GitBranch className="w-4 h-4 text-[var(--tx)]" />
+                        <span className="text-[11px] font-medium text-[var(--tx)] truncate">
+                          {lang === 'tr' ? 'Harita' : 'Mind Map'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVoiceError(null);
+                          setIsVoiceChatOpen(true);
+                        }}
+                        className="min-h-[48px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl border border-[var(--bd)] bg-[var(--card)] hover:bg-[var(--surf)] active:scale-[0.97] transition-all cursor-pointer"
+                      >
+                        <AudioLines className="w-4 h-4 text-[var(--tx)]" />
+                        <span className="text-[11px] font-medium text-[var(--tx)] truncate">
+                          {lang === 'tr' ? 'Sesli' : 'Voice'}
+                        </span>
+                      </button>
+                    </div>
+
                     {/* Tactile 2x2 Starter Prompt Cards */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
                       {activeStarters.map((card, cardIdx) => (
@@ -6313,13 +8579,13 @@ export function ChatWorkspace({
                               void handleSendMessage(card.prompt);
                             }
                           }}
-                          className="group text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--tx)]/28 hover:bg-[var(--surf)]/55 transition-all cursor-pointer shadow-[0_1px_2px_rgba(28,27,25,0.03)]"
+                          className="group text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--bd)] hover:border-[var(--editorial-accent)]/45 hover:bg-[var(--surf)]/45 hover:-translate-y-[1px] hover:shadow-[0_10px_24px_-16px_rgba(28,27,25,0.2)] dark:hover:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.55)] transition-all duration-150 cursor-pointer shadow-[0_1px_2px_rgba(28,27,25,0.03)]"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-[13.5px] font-semibold text-[var(--tx)] leading-snug">
                               {card.title}
                             </p>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] group-hover:translate-x-[1px] group-hover:-translate-y-[1px] transition-all shrink-0 mt-0.5" />
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] group-hover:translate-x-[1.5px] group-hover:-translate-y-[1.5px] transition-all shrink-0 mt-0.5" />
                           </div>
                           <p className="text-xs text-[var(--mut)] mt-1.5 leading-relaxed">
                             {card.subtitle}
@@ -6366,13 +8632,21 @@ export function ChatWorkspace({
                 !prefersReducedMotion &&
                 typeof msg.createdAt === 'number' &&
                 Date.now() - msg.createdAt < 6000;
+              const isHighlighted = Boolean(msg.id && highlightedMessageId === msg.id);
               return (
               <motion.div
                 key={msg.id || idx}
+                data-message-id={msg.id || undefined}
                 initial={isFreshMsg ? MESSAGE_ENTRY_INITIAL : false}
                 animate={SPRING_ENTRY_ANIMATE}
                 transition={MESSAGE_ENTRY_SPRING}
-                className={`group/msg flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                className={`group/msg flex flex-col transition-[background-color,box-shadow] duration-500 ${
+                  msg.role === 'user' ? 'items-end' : 'items-start'
+                } ${
+                  isHighlighted
+                    ? 'ring-1 ring-[var(--editorial-accent)]/65 bg-[var(--editorial-accent-soft)]/55 rounded-2xl px-3 py-2.5 -mx-3'
+                    : ''
+                }`}
               >
                 {msg.role === 'user' ? (
                   <div className="max-w-[86%] sm:max-w-[78%] flex flex-col items-end gap-1.5">
@@ -6457,17 +8731,17 @@ export function ChatWorkspace({
                           </div>
                         )}
                         {msg.content && !isStreaming && (
-                          <div className="flex items-center gap-1 pr-0.5 text-[11px] text-[var(--mut)] opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
+                          <div className="flex flex-wrap items-center justify-end gap-1 pr-0.5 text-[11px] text-[var(--mut)] opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(`user-${msg.id || idx}`, msg.content)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                               title={cText.copy}
                             >
                               {copiedMessageId === `user-${msg.id || idx}` ? (
                                 <>
-                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{cText.copied}</span>
+                                  <Check className="w-3 h-3 text-[var(--tx)]" />
+                                  <span className="text-[var(--tx)] font-medium">{cText.copied}</span>
                                 </>
                               ) : (
                                 <>
@@ -6478,11 +8752,49 @@ export function ChatWorkspace({
                             </button>
                             <button
                               type="button"
+                              onClick={() => handlePinMessageQuote(msg)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full transition-colors cursor-pointer ${
+                                currentChatPinnedQuotes.some((q) => q.messageId === msg.id)
+                                  ? 'bg-[var(--surf)] text-[var(--tx)] font-medium'
+                                  : 'hover:bg-[var(--surf)] hover:text-[var(--tx)]'
+                              }`}
+                              title={
+                                lang === 'tr'
+                                  ? 'Mesajı veya seçili metni sabitle'
+                                  : 'Pin message or highlighted quote'
+                              }
+                            >
+                              <Pin className="w-3 h-3" />
+                              <span>
+                                {currentChatPinnedQuotes.some((q) => q.messageId === msg.id)
+                                  ? lang === 'tr'
+                                    ? 'Sabitli'
+                                    : 'Pinned'
+                                  : lang === 'tr'
+                                    ? 'Sabitle'
+                                    : 'Pin'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleBranchFromMessage(idx)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              title={
+                                lang === 'tr'
+                                  ? 'Bu mesajdan sohbeti çatalla'
+                                  : 'Fork conversation from here'
+                              }
+                            >
+                              <GitBranch className="w-3 h-3" />
+                              <span>{lang === 'tr' ? 'Çatalla' : 'Fork'}</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setEditingUserMsgId(msg.id || String(idx));
                                 setEditingUserMsgDraft(msg.content);
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                               title={lang === 'tr' ? 'Düzenle ve tekrar gönder' : 'Edit & resend'}
                             >
                               <Pencil className="w-3 h-3" />
@@ -6491,7 +8803,7 @@ export function ChatWorkspace({
                             <button
                               type="button"
                               onClick={() => openPromptLibrary(msg.content, null)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                               title={
                                 lang === 'tr'
                                   ? 'İstem Kütüphanesine kaydet'
@@ -6500,6 +8812,24 @@ export function ChatWorkspace({
                             >
                               <BookmarkPlus className="w-3 h-3" />
                               <span>{lang === 'tr' ? 'Kaydet' : 'Save'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPersonalization(
+                                  'memory',
+                                  msg.content.trim().replace(/\s+/g, ' ').slice(0, 240)
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              title={
+                                lang === 'tr'
+                                  ? 'Kişisel hafızaya ekle'
+                                  : 'Save to personal memory'
+                              }
+                            >
+                              <Brain className="w-3 h-3" />
+                              <span>{lang === 'tr' ? 'Hatırla' : 'Remember'}</span>
                             </button>
                           </div>
                         )}
@@ -6575,9 +8905,25 @@ export function ChatWorkspace({
                         />
                       )}
 
+                      {/* Autonomous Agent persisted mission summary */}
+                      {msg.agentRun && (
+                        <AgentMissionCard
+                          lang={lang}
+                          summary={msg.agentRun}
+                          onOpenInspector={(run) =>
+                            setInspectedAgent({ run, content: msg.content })
+                          }
+                        />
+                      )}
+
+                      {/* Dynamic per-turn proof-of-work receipt (Python verification, Google grounding, Project RAG, URL reading, long-chat memory) */}
+                      {msg.intel && <IntelligenceReceiptBar intel={msg.intel} lang={lang} />}
+
                       {/* Content */}
                       {(() => {
                         const draftProposals = extractGmailDraftBlocks(msg.content);
+                        const visualBlocks = extractChatVisualBlocks(msg.content);
+                        const actionProposals = extractWorkspaceActionBlocks(msg.content);
                         const aiWidgets = extractWidgetBlocks(msg.content).filter(
                           (w) => !dismissedAiWidgets[`${msg.id}:${w.id}`]
                         );
@@ -6586,8 +8932,16 @@ export function ChatWorkspace({
                           draftProposals.length > 0
                             ? stripGmailDraftBlocks(msg.content)
                             : msg.content;
+                        const withoutVisuals =
+                          visualBlocks.length > 0
+                            ? stripChatVisualBlocks(withoutDrafts)
+                            : withoutDrafts;
+                        const withoutActions =
+                          actionProposals.length > 0
+                            ? stripWorkspaceActionBlocks(withoutVisuals)
+                            : withoutVisuals;
                         const displayMarkdown = stripBotProtocolArtifacts(
-                          stripWidgetBlocks(withoutDrafts)
+                          stripWidgetBlocks(withoutActions)
                         );
                         return (
                           <>
@@ -6603,6 +8957,21 @@ export function ChatWorkspace({
                                   lang,
                                 })}
                               </div>
+                            )}
+
+                            {visualBlocks.length > 0 && (
+                              <ChatVisualsSection blocks={visualBlocks} lang={lang} />
+                            )}
+
+                            {actionProposals.length > 0 && (
+                              <WorkspaceActionsSection
+                                actions={actionProposals}
+                                lang={lang}
+                                workspaceConnected={workspaceConnected}
+                                githubConnected={githubConnected}
+                                onConnectWorkspace={() => openConnectors('gmail')}
+                                onConnectGitHub={() => openConnectors('github')}
+                              />
                             )}
 
                             {draftProposals.map((draft, dIdx) => (
@@ -6800,19 +9169,23 @@ export function ChatWorkspace({
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(msg.id, cleanSpeechText)}
-                              className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                             >
-                              {copiedMessageId === msg.id ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{cText.copied}</span>
-                                </>
-                              ) : (
-                                <>
+                              <IconSwap iconKey={copiedMessageId === msg.id ? 'copied' : 'copy'}>
+                                {copiedMessageId === msg.id ? (
+                                  <Check className="w-3 h-3 text-[var(--tx)]" />
+                                ) : (
                                   <Copy className="w-3 h-3" />
-                                  <span>{cText.copy}</span>
-                                </>
-                              )}
+                                )}
+                              </IconSwap>
+                              <TextMorph
+                                text={copiedMessageId === msg.id ? cText.copied : cText.copy}
+                                className={
+                                  copiedMessageId === msg.id
+                                    ? 'text-[var(--tx)] font-medium'
+                                    : ''
+                                }
+                              />
                             </button>
 
                             {readAloudState.supported && cleanSpeechText && (
@@ -6888,6 +9261,59 @@ export function ChatWorkspace({
                               </button>
                             )}
 
+                            {!isStreaming && cleanSpeechText.length >= 20 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openWritingCanvas({
+                                    messageId: msg.id,
+                                    content: cleanSpeechText,
+                                  })
+                                }
+                                title={
+                                  lang === 'tr'
+                                    ? 'Etkileşimli Yazı Tuvalinde düzenle'
+                                    : 'Edit in Interactive Writing Canvas'
+                                }
+                                className={`flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg transition-colors cursor-pointer ${
+                                  writingCanvas?.messageId === msg.id
+                                    ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)] font-medium'
+                                    : 'hover:bg-[var(--surf)] hover:text-[var(--tx)]'
+                                }`}
+                              >
+                                <PenLine className="w-3 h-3" />
+                                <span>{lang === 'tr' ? 'Tuval' : 'Canvas'}</span>
+                              </button>
+                            )}
+
+                            {!isStreaming && cleanSpeechText && (
+                              <button
+                                type="button"
+                                onClick={() => handlePinMessageQuote(msg)}
+                                title={
+                                  lang === 'tr'
+                                    ? 'Yanıtı veya seçili metni alıntılara sabitle'
+                                    : 'Pin reply or highlighted quote'
+                                }
+                                className={`flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-full transition-colors cursor-pointer ${
+                                  currentChatPinnedQuotes.some((q) => q.messageId === msg.id)
+                                    ? 'bg-[var(--surf)] text-[var(--tx)] font-medium'
+                                    : 'hover:bg-[var(--surf)] hover:text-[var(--tx)]'
+                                }`}
+                              >
+                                <Pin className="w-3 h-3" />
+                                <span>
+                                  {currentChatPinnedQuotes.some((q) => q.messageId === msg.id)
+                                    ? lang === 'tr'
+                                      ? 'Sabitli'
+                                      : 'Pinned'
+                                    : lang === 'tr'
+                                      ? 'Sabitle'
+                                      : 'Pin'}
+                                </span>
+                              </button>
+                            )}
+
                             {!isStreaming && (
                               <button
                                 type="button"
@@ -6895,12 +9321,12 @@ export function ChatWorkspace({
                                 title={
                                   lang === 'tr'
                                     ? 'Bu yanıttan yeni bir sohbet dalı başlat'
-                                    : 'Branch a new conversation from here'
+                                    : 'Fork a new conversation from here'
                                 }
-                                className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-full hover:bg-[var(--surf)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                               >
                                 <GitBranch className="w-3 h-3" />
-                                <span>{lang === 'tr' ? 'Dallandır' : 'Branch'}</span>
+                                <span>{lang === 'tr' ? 'Çatalla' : 'Fork'}</span>
                               </button>
                             )}
 
@@ -6951,8 +9377,9 @@ export function ChatWorkspace({
               );
             })}
 
-            {/* Live Streaming Bubble (scoped strictly to the chat being streamed) */}
-            {isStreaming && streamingChatId === currentChat?.id && (
+            {/* Live Streaming Bubble (scoped strictly to the chat being streamed or awaiting Agent plan approval) */}
+            {(isStreaming || streamingAgent?.phase === 'awaiting_approval') &&
+              streamingChatId === currentChat?.id && (
               <motion.div
                 initial={prefersReducedMotion ? false : MESSAGE_ENTRY_INITIAL}
                 animate={SPRING_ENTRY_ANIMATE}
@@ -7004,17 +9431,73 @@ export function ChatWorkspace({
                     />
                   )}
 
+                  {streamingAgent && (
+                    <AgentMissionCard
+                      lang={lang}
+                      isLive
+                      hasStreamingText={Boolean(streamingText)}
+                      liveState={streamingAgent}
+                      hasProjectDocs={Boolean(activeProjectPayloadRef.current?.docs?.length)}
+                      onApprovePlan={handleApproveAgentPlan}
+                      onCancelPlan={handleCancelAgentPlan}
+                      onStopRun={handleStopStreaming}
+                      onOpenInspector={(run) =>
+                        setInspectedAgent({ run, content: streamingText })
+                      }
+                    />
+                  )}
+
+                  {streamingIntel && <IntelligenceReceiptBar intel={streamingIntel} lang={lang} />}
+
                   {streamingText ? (
-                    <div className="text-[15px] leading-[1.65] sm:leading-relaxed text-[var(--tx)] font-soft break-words">
-                      {renderMarkdown(stripWidgetBlocks(stripGmailDraftBlocks(streamingText), true), {
-                        copyCodeLabel: cText.codePreview.copyCode,
-                        copiedCodeLabel: cText.codePreview.copiedCode,
-                        enablePreviewButtons: false,
-                        isStreaming: true,
-                        lang,
-                      })}
-                    </div>
-                  ) : streamingDeepResearch ? null : generatingImage ? (
+                    (() => {
+                      const readyVisuals = extractChatVisualBlocks(streamingText);
+                      const pendingVisual = hasIncompleteVisualBlock(streamingText);
+                      const readyActions = extractWorkspaceActionBlocks(streamingText);
+                      const pendingAction = hasIncompleteWorkspaceActionBlock(streamingText);
+                      const cleanStreamMd = stripWorkspaceActionBlocks(
+                        stripChatVisualBlocks(
+                          stripWidgetBlocks(stripGmailDraftBlocks(streamingText), true),
+                          true
+                        ),
+                        true
+                      );
+                      return (
+                        <>
+                          {cleanStreamMd && (
+                            <div className="text-[15px] leading-[1.65] sm:leading-relaxed text-[var(--tx)] font-soft break-words">
+                              {renderMarkdown(cleanStreamMd, {
+                                copyCodeLabel: cText.codePreview.copyCode,
+                                copiedCodeLabel: cText.codePreview.copiedCode,
+                                enablePreviewButtons: false,
+                                isStreaming: true,
+                                lang,
+                              })}
+                            </div>
+                          )}
+                          {readyVisuals.length > 0 && (
+                            <ChatVisualsSection blocks={readyVisuals} lang={lang} />
+                          )}
+                          {pendingVisual && (
+                            <StreamingVisualPlaceholder kind={pendingVisual} lang={lang} />
+                          )}
+                          {readyActions.length > 0 && (
+                            <WorkspaceActionsSection
+                              actions={readyActions}
+                              lang={lang}
+                              workspaceConnected={workspaceConnected}
+                              githubConnected={githubConnected}
+                              onConnectWorkspace={() => openConnectors('gmail')}
+                              onConnectGitHub={() => openConnectors('github')}
+                            />
+                          )}
+                          {pendingAction && (
+                            <StreamingActionPlaceholder type={pendingAction} lang={lang} />
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : streamingDeepResearch || streamingAgent ? null : generatingImage ? (
                     <motion.div
                       initial={prefersReducedMotion ? false : TOOL_CARD_INITIAL}
                       animate={SPRING_ENTRY_ANIMATE}
@@ -7049,7 +9532,7 @@ export function ChatWorkspace({
                       className="flex items-center gap-2 py-2 text-xs text-[var(--mut)]"
                     >
                       <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                      <span className="animate-shimmer">{checkingWorkspaceLabel}</span>
+                      <TextMorph text={checkingWorkspaceLabel} className="animate-shimmer" />
                     </motion.div>
                   ) : streamingSearches.length > 0 ? (
                     <motion.div
@@ -7061,9 +9544,9 @@ export function ChatWorkspace({
                       aria-label={cText.searchingWeb}
                     >
                       <div className="flex items-center gap-2 text-xs font-medium text-[var(--mut)]">
-                        <Globe className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
-                        <span className="animate-shimmer">
-                          {cText.searchingWeb}{' '}
+                        <Globe className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        <span className="animate-shimmer inline-flex items-center gap-1.5 flex-wrap">
+                          <TextMorph text={cText.searchingWeb} />
                           <span className="font-normal opacity-80">
                             “{streamingSearches[streamingSearches.length - 1]}”
                           </span>
@@ -7074,7 +9557,7 @@ export function ChatWorkspace({
                         aria-hidden="true"
                       >
                         <motion.span
-                          className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[var(--tx)]/80"
+                          className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-sky-500/85"
                           initial={{ x: '-100%' }}
                           animate={{ x: '220%' }}
                           transition={{
@@ -7093,7 +9576,7 @@ export function ChatWorkspace({
                     >
                       <div className="flex items-center gap-2 text-xs font-medium text-[var(--mut)]">
                         <ReasoningIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                        <span className="animate-shimmer">{cText.thinking}</span>
+                        <TextMorph text={cText.thinking} className="animate-shimmer" />
                       </div>
                       <div
                         className="w-28 h-[2px] rounded-full bg-[var(--bd)]/75 overflow-hidden relative"
@@ -7234,6 +9717,15 @@ export function ChatWorkspace({
                             {cmd.actionType === 'maps' && (
                               <GoogleMapsIcon className="w-3.5 h-3.5 shrink-0" />
                             )}
+                            {cmd.actionType === 'remember' && (
+                              <Brain className="w-3.5 h-3.5 shrink-0 text-[var(--editorial-accent)]" />
+                            )}
+                            {cmd.actionType === 'persona' && (
+                              <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--editorial-accent)]" />
+                            )}
+                            {cmd.actionType === 'canvas' && (
+                              <PenLine className="w-3.5 h-3.5 shrink-0 text-[var(--editorial-accent)]" />
+                            )}
                             <span
                               className={`text-xs font-semibold shrink-0 ${
                                 active ? 'text-[var(--editorial-accent)]' : 'text-[var(--tx)]'
@@ -7253,6 +9745,47 @@ export function ChatWorkspace({
                         </button>
                       );
                     })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Silent Auto-Learned Memory Confirmation Pill with 1-Tap Undo */}
+            <AnimatePresence>
+              {memorySuggestion && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] as const }}
+                  className="mb-2 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--tx)]/25 flex items-center justify-between gap-3 text-xs shadow-sm"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Brain className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
+                    <span className="text-[var(--mut)] shrink-0 font-medium">
+                      {lang === 'tr' ? 'Hatırlandı:' : 'Remembered:'}
+                    </span>
+                    <span className="text-[var(--tx)] font-semibold truncate">
+                      “{memorySuggestion.text}”
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleUndoAutoLearnedMemory()}
+                      disabled={undoingAutoMemory}
+                      className="px-2.5 py-1 rounded-md border border-[var(--tx)] text-[var(--tx)] hover:bg-[var(--tx)] hover:text-[var(--bg)] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40"
+                    >
+                      {lang === 'tr' ? 'Geri Al' : 'Undo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMemorySuggestion(null)}
+                      aria-label={lang === 'tr' ? 'Kapat' : 'Dismiss'}
+                      className="w-6 h-6 rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </motion.div>
               )}
@@ -7283,13 +9816,13 @@ export function ChatWorkspace({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,.txt,.md,.json,.csv,.py,.js,.html,.ts,.tsx,.jsx,.css"
+                accept="image/*,.pdf,.txt,.md,.json,.csv,.py,.js,.html,.ts,.tsx,.jsx,.css"
                 multiple
                 onChange={handleFileUpload}
                 className="hidden"
               />
 
-              {attachedImages.length > 0 && (
+              {(attachedImages.length > 0 || attachedDocs.length > 0) && (
                 <div className="flex flex-wrap items-center gap-2 pb-2.5 mb-2 border-b border-[var(--bd)]/65">
                   {attachedImages.map((img) => (
                     <div
@@ -7314,6 +9847,38 @@ export function ChatWorkspace({
                       </button>
                     </div>
                   ))}
+                  {attachedDocs.map((doc) => {
+                    const sizeLabel =
+                      doc.sizeBytes >= 1024 * 1024
+                        ? `${(doc.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                        : `${Math.max(1, Math.round(doc.sizeBytes / 1024))} KB`;
+                    return (
+                      <div
+                        key={doc.id}
+                        className="relative flex items-center gap-2 pl-2.5 pr-2 py-2 rounded-xl bg-[var(--surf)] border border-[var(--bd)] max-w-[220px] shrink-0"
+                      >
+                        <FileText className="w-4 h-4 text-[var(--editorial-accent)] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[var(--tx)] truncate">
+                            {doc.name}
+                          </div>
+                          <div className="text-[10px] text-[var(--mut)] tabular-nums">
+                            PDF · {sizeLabel}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachedDocs((prev) => prev.filter((item) => item.id !== doc.id))
+                          }
+                          aria-label={lang === 'tr' ? 'PDF dosyasını kaldır' : 'Remove PDF'}
+                          className="w-5 h-5 rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--bg)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -7384,7 +9949,7 @@ export function ChatWorkspace({
                 </div>
               )}
 
-              {deepResearchMode && !imageMode && !botMode && (
+              {deepResearchMode && !imageMode && !botMode && !agentMode && (
                 <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs">
                   <div className="flex items-center gap-2 text-[var(--tx)] font-medium min-w-0">
                     <Telescope className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
@@ -7402,6 +9967,61 @@ export function ChatWorkspace({
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              )}
+
+              {agentMode && !imageMode && !botMode && !deepResearchMode && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-[var(--bd)]/65 text-xs">
+                  <div className="flex items-center gap-2 text-[var(--tx)] font-medium min-w-0">
+                    <Cpu className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                    <span className="truncate">
+                      {lang === 'tr'
+                        ? 'Otonom Ajan · Planla, web araştır, Python çalıştır ve doğrula'
+                        : 'Autonomous Agent · Plan, research web, run Python & verify'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      role="group"
+                      aria-label={lang === 'tr' ? 'Ajan çalışma modu' : 'Agent execution mode'}
+                      className="inline-flex items-center p-0.5 rounded-lg bg-[var(--surf)] border border-[var(--bd)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAgentAutoRun(true)}
+                        aria-pressed={agentAutoRun}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          agentAutoRun
+                            ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
+                            : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                        }`}
+                      >
+                        {lang === 'tr' ? 'Otomatik' : 'Auto-Run'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAgentAutoRun(false)}
+                        aria-pressed={!agentAutoRun}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          !agentAutoRun
+                            ? 'bg-[var(--card)] text-[var(--tx)] shadow-xs'
+                            : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                        }`}
+                      >
+                        {lang === 'tr' ? 'Planı Onayla' : 'Review Plan'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setAgentMode(false)}
+                      className="p-1 rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                      aria-label={lang === 'tr' ? 'Otonom Ajan modunu kapat' : 'Exit Autonomous Agent mode'}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -7568,356 +10188,501 @@ export function ChatWorkspace({
                         ? lang === 'tr'
                           ? 'Deep Research için bir konu veya soru yaz… (örn. 2026 katı hal batarya kıyaslaması)'
                           : 'Enter a topic or question for Deep Research…'
-                        : attachedImages.length > 0
+                        : agentMode
                           ? lang === 'tr'
-                            ? 'Eklediğin görsel hakkında ne soracaksın?'
-                            : 'What should we look at in this image?'
-                          : cText.inputPlaceholder
+                            ? 'Otonom Ajana çok adımlı araştırma veya kodlama görevi ver…'
+                            : 'Give the Autonomous Agent a multi-step research or coding goal…'
+                          : attachedDocs.length > 0
+                            ? lang === 'tr'
+                              ? 'Eklediğin PDF hakkında ne soracaksın?'
+                              : 'Ask anything about your PDF...'
+                            : attachedImages.length > 0
+                              ? lang === 'tr'
+                                ? 'Eklediğin görsel hakkında ne soracaksın?'
+                                : 'What should we look at in this image?'
+                              : cText.inputPlaceholder
                 }
                 className="w-full bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none appearance-none resize-none px-1 pb-2 text-base sm:text-sm leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] max-h-40 sm:max-h-44 min-h-[42px] sm:min-h-[38px]"
               />
 
               <div className="flex items-center justify-between gap-2 pt-1.5">
                 <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
-                  {/* Direct Attach File Button */}
+                  {/* Direct Attach File Button (44px native mobile target) */}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] active:scale-[0.95] transition-all cursor-pointer shrink-0"
                     title={cText.attachFileTitle}
                     aria-label={cText.attachFileTitle}
                   >
                     <Paperclip className="w-4 h-4" />
                   </button>
 
-                  {/* Direct Desktop Tool Buttons */}
-                  <div className="hidden sm:flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openPromptLibrary(null, null)}
-                      className="relative w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
-                      title={lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
-                      aria-label={lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}
-                    >
-                      <BookMarked className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openConnectors('gmail')}
-                      className={`relative w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                        anyConnectorConnected
-                          ? 'text-[var(--tx)] bg-[var(--surf)]/75 hover:bg-[var(--surf)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                      }`}
-                      title={cText.connectors.title}
-                      aria-label={cText.connectors.title}
-                    >
-                      <ConnectorsIcon className="w-4 h-4" />
-                      {anyConnectorConnected && enabledConnectorCount > 0 && (
-                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!platformConfig.imageGenEnabled && !isAdminUser) {
-                          showWorkspaceToast(
-                            lang === 'tr'
-                              ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
-                              : 'Image generation is currently disabled in platform settings.'
-                          );
-                          return;
-                        }
-                        setImageMode((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            setBotMode(false);
-                            setDeepResearchMode(false);
-                          }
-                          return next;
-                        });
-                        textareaRef.current?.focus();
-                      }}
-                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                        imageMode
-                          ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                      }`}
-                      title={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
-                      aria-label={lang === 'tr' ? 'Görsel oluştur' : 'Create image'}
-                      aria-pressed={imageMode}
-                    >
-                      <ImageIcon className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBotMode((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            setImageMode(false);
-                            setDeepResearchMode(false);
-                          }
-                          return next;
-                        });
-                        textareaRef.current?.focus();
-                      }}
-                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                        botMode
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                      }`}
-                      title="Longclaw Bots"
-                      aria-label="Longclaw Bots"
-                      aria-pressed={botMode}
-                    >
-                      <Bot className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeepResearchMode((prev) => {
-                          const next = !prev;
-                          if (next) {
-                            setImageMode(false);
-                            setBotMode(false);
-                          }
-                          return next;
-                        });
-                        textareaRef.current?.focus();
-                      }}
-                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                        deepResearchMode
-                          ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
-                      }`}
-                      title="Deep Research"
-                      aria-label="Deep Research"
-                      aria-pressed={deepResearchMode}
-                    >
-                      <Telescope className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openScheduledChats(inputMessage.trim())}
-                      className="relative w-8 h-8 flex items-center justify-center rounded-xl text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
-                      title={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
-                      aria-label={lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}
-                    >
-                      <CalendarClock className="w-4 h-4" />
-                      {activeScheduledCount > 0 && (
-                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--editorial-accent)]" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Mobile-Only Compact Tools Popover */}
-                  <div ref={composerToolsRef} className="relative sm:hidden shrink-0">
+                  {/* Unified Progressive + Tools Menu (Desktop Popover + Native Mobile Bottom Sheet) */}
+                  <div ref={composerToolsRef} className="relative shrink-0">
                     <button
                       type="button"
                       onClick={() => {
                         setModelMenuOpen(false);
+                        setPersonaSwitcherOpen(false);
                         setComposerToolsOpen((prev) => !prev);
                       }}
-                      className={`w-8 h-8 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                        imageMode || botMode || deepResearchMode
-                          ? 'bg-[var(--editorial-accent)] text-white'
+                      className={`h-11 sm:h-8 px-3 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl active:scale-[0.96] transition-all cursor-pointer text-xs font-medium ${
+                        imageMode || botMode || deepResearchMode || agentMode || writingCanvas
+                          ? 'bg-[var(--editorial-accent)] text-[var(--on)]'
                           : composerToolsOpen
                             ? 'bg-[var(--surf)] text-[var(--tx)]'
-                            : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
+                            : 'text-[var(--tx)]/80 hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
-                      title={lang === 'tr' ? 'Araçlar' : 'Tools'}
-                      aria-label={lang === 'tr' ? 'Araçlar' : 'Tools'}
+                      title={lang === 'tr' ? 'Araçlar ve Modlar' : 'Tools & Modes'}
+                      aria-label={lang === 'tr' ? 'Araçlar ve Modlar' : 'Tools & Modes'}
                       aria-expanded={composerToolsOpen}
                     >
                       <Plus
-                        className={`w-4 h-4 transition-transform duration-150 ${
+                        className={`w-4 h-4 transition-transform duration-150 shrink-0 ${
                           composerToolsOpen ? 'rotate-45' : ''
                         }`}
                       />
+                      <span className="hidden sm:inline">
+                        {lang === 'tr' ? 'Araçlar' : 'Tools'}
+                      </span>
+                      {anyConnectorConnected &&
+                        enabledConnectorCount > 0 &&
+                        !(imageMode || botMode || deepResearchMode || agentMode || writingCanvas) && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        )}
                     </button>
+
+                    {/* Mobile Backdrop for Native Tools Bottom Sheet */}
+                    <AnimatePresence>
+                      {composerToolsOpen && (
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          onClick={() => setComposerToolsOpen(false)}
+                          className="fixed inset-0 z-[84] bg-black/50 backdrop-blur-[2px] sm:hidden"
+                        />
+                      )}
+                    </AnimatePresence>
 
                     <AnimatePresence>
                       {composerToolsOpen && (
                         <motion.div
-                          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
                           animate={{ opacity: 1, y: 0 }}
-                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
-                          transition={{ duration: 0.14 }}
-                          className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-60 rounded-xl p-1.5 z-50 divide-y divide-[var(--bd)]"
+                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 18 }}
+                          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                          className="fixed inset-x-0 bottom-0 z-[85] rounded-t-3xl border-t border-[var(--bd)] bg-[var(--bg)] shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[82dvh] overflow-y-auto scroll-touch-smooth sm:surface-3d-elevated sm:absolute sm:inset-x-auto sm:left-0 sm:bottom-full sm:mb-2 sm:w-80 sm:max-h-[min(70vh,28rem)] sm:rounded-2xl sm:border sm:pb-1.5 sm:z-50"
                         >
-                          <div className="pb-1 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                openPromptLibrary(null, null);
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <BookMarked className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                                <span>{lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}</span>
+                          {/* Native Mobile Drag Handle + Title */}
+                          <div className="sm:hidden sticky top-0 z-10 bg-[var(--bg)]/95 backdrop-blur-sm pt-2.5 pb-2 px-4 border-b border-[var(--bd)]">
+                            <div className="w-10 h-1 rounded-full bg-[var(--bd)] mx-auto mb-2.5" />
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-semibold text-[var(--tx)]">
+                                {lang === 'tr' ? 'Araçlar ve Modlar' : 'Tools & Modes'}
                               </span>
-                              {savedPrompts.length > 0 && (
-                                <span className="text-[11px] text-[var(--mut)] tabular-nums">
-                                  {savedPrompts.length}
-                                </span>
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                openConnectors('gmail');
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <ConnectorsIcon className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                                <span>{cText.connectors.title}</span>
-                              </span>
-                              {workspaceConnected && enabledConnectorCount > 0 && (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                  {enabledConnectorCount}/11
-                                </span>
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                openScheduledChats(inputMessage.trim());
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <CalendarClock className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
-                                <span>{lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}</span>
-                              </span>
-                              {activeScheduledCount > 0 && (
-                                <span className="text-[11px] text-[var(--mut)] tabular-nums">
-                                  {activeScheduledCount}
-                                </span>
-                              )}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => setComposerToolsOpen(false)}
+                                className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] cursor-pointer"
+                                aria-label={lang === 'tr' ? 'Kapat' : 'Close'}
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="pt-1 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                if (!platformConfig.imageGenEnabled && !isAdminUser) {
-                                  showWorkspaceToast(
-                                    lang === 'tr'
-                                      ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
-                                      : 'Image generation is currently disabled in platform settings.'
-                                  );
-                                  return;
-                                }
-                                setImageMode((prev) => {
-                                  const next = !prev;
-                                  if (next) {
-                                    setBotMode(false);
-                                    setDeepResearchMode(false);
-                                  }
-                                  return next;
-                                });
-                                textareaRef.current?.focus();
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <ImageIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                                <span>{lang === 'tr' ? 'Görsel oluştur' : 'Create image'}</span>
-                              </span>
-                              {imageMode && (
-                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                              )}
-                            </button>
+                          <div className="p-3 sm:p-2 space-y-3 sm:space-y-2">
+                            {/* Section 1: Modes & Visual Creation (2-col tactile grid) */}
+                            <div>
+                              <p className="px-1.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--mut)]">
+                                {lang === 'tr' ? 'Modlar ve Oluşturma' : 'Modes & Create'}
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    setAgentMode((prev) => {
+                                      const next = !prev;
+                                      if (next) {
+                                        setImageMode(false);
+                                        setBotMode(false);
+                                        setDeepResearchMode(false);
+                                      }
+                                      return next;
+                                    });
+                                    textareaRef.current?.focus();
+                                  }}
+                                  className={`min-h-[48px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer text-left ${
+                                    agentMode
+                                      ? 'border-[var(--editorial-accent)] bg-[var(--editorial-accent)] text-[var(--on)]'
+                                      : 'border-[var(--bd)] bg-[var(--card)]/70 text-[var(--tx)] hover:bg-[var(--surf)]'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <Cpu className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">
+                                      {lang === 'tr' ? 'Otonom Ajan' : 'Agent'}
+                                    </span>
+                                  </span>
+                                  {agentMode && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                setBotMode((prev) => {
-                                  const next = !prev;
-                                  if (next) {
-                                    setImageMode(false);
-                                    setDeepResearchMode(false);
-                                  }
-                                  return next;
-                                });
-                                textareaRef.current?.focus();
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <Bot className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                <span>Longclaw Bots</span>
-                              </span>
-                              {botMode && (
-                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
-                              )}
-                            </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    setDeepResearchMode((prev) => {
+                                      const next = !prev;
+                                      if (next) {
+                                        setImageMode(false);
+                                        setBotMode(false);
+                                        setAgentMode(false);
+                                      }
+                                      return next;
+                                    });
+                                    textareaRef.current?.focus();
+                                  }}
+                                  className={`min-h-[48px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer text-left ${
+                                    deepResearchMode
+                                      ? 'border-[var(--editorial-accent)] bg-[var(--editorial-accent)] text-[var(--on)]'
+                                      : 'border-[var(--bd)] bg-[var(--card)]/70 text-[var(--tx)] hover:bg-[var(--surf)]'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <Telescope className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">
+                                      {lang === 'tr' ? 'Araştırma' : 'Research'}
+                                    </span>
+                                  </span>
+                                  {deepResearchMode && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setComposerToolsOpen(false);
-                                setDeepResearchMode((prev) => {
-                                  const next = !prev;
-                                  if (next) {
-                                    setImageMode(false);
-                                    setBotMode(false);
-                                  }
-                                  return next;
-                                });
-                                textareaRef.current?.focus();
-                              }}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-2.5">
-                                <Telescope className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
-                                <span>Deep Research</span>
-                              </span>
-                              {deepResearchMode && (
-                                <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    if (!platformConfig.imageGenEnabled && !isAdminUser) {
+                                      showWorkspaceToast(
+                                        lang === 'tr'
+                                          ? 'Görsel üretimi şu anda platform ayarlarından devre dışı.'
+                                          : 'Image generation is currently disabled in platform settings.'
+                                      );
+                                      return;
+                                    }
+                                    setImageMode((prev) => {
+                                      const next = !prev;
+                                      if (next) {
+                                        setBotMode(false);
+                                        setDeepResearchMode(false);
+                                        setAgentMode(false);
+                                      }
+                                      return next;
+                                    });
+                                    textareaRef.current?.focus();
+                                  }}
+                                  className={`min-h-[48px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer text-left ${
+                                    imageMode
+                                      ? 'border-[var(--editorial-accent)] bg-[var(--editorial-accent)] text-[var(--on)]'
+                                      : 'border-[var(--bd)] bg-[var(--card)]/70 text-[var(--tx)] hover:bg-[var(--surf)]'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <ImageIcon className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">
+                                      {lang === 'tr' ? 'Görsel' : 'Image'}
+                                    </span>
+                                  </span>
+                                  {imageMode && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    setBotMode((prev) => {
+                                      const next = !prev;
+                                      if (next) {
+                                        setImageMode(false);
+                                        setDeepResearchMode(false);
+                                        setAgentMode(false);
+                                      }
+                                      return next;
+                                    });
+                                    textareaRef.current?.focus();
+                                  }}
+                                  className={`min-h-[48px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer text-left ${
+                                    botMode
+                                      ? 'border-[var(--editorial-accent)] bg-[var(--editorial-accent)] text-[var(--on)]'
+                                      : 'border-[var(--bd)] bg-[var(--card)]/70 text-[var(--tx)] hover:bg-[var(--surf)]'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <Bot className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">Longclaw Bots</span>
+                                  </span>
+                                  {botMode && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    setInputMessage((prev) =>
+                                      prev.trim()
+                                        ? prev
+                                        : lang === 'tr'
+                                          ? 'Etkileşimli grafik ve sıralanabilir tablo oluştur: '
+                                          : 'Create an interactive chart and sortable table for: '
+                                    );
+                                    requestAnimationFrame(() => textareaRef.current?.focus());
+                                  }}
+                                  className="min-h-[48px] sm:min-h-[40px] flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--bd)] bg-[var(--card)]/70 text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                                >
+                                  <BarChart3 className="w-4 h-4 shrink-0 text-[var(--tx)]" />
+                                  <span className="truncate">
+                                    {lang === 'tr' ? 'Grafik / Tablo' : 'Chart & Table'}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    setInputMessage((prev) =>
+                                      prev.trim()
+                                        ? prev
+                                        : lang === 'tr'
+                                          ? 'Etkileşimli görsel zihin haritası (mind map) oluştur: '
+                                          : 'Create an interactive visual mind map for: '
+                                    );
+                                    requestAnimationFrame(() => textareaRef.current?.focus());
+                                  }}
+                                  className="min-h-[48px] sm:min-h-[40px] flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--bd)] bg-[var(--card)]/70 text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                                >
+                                  <GitBranch className="w-4 h-4 shrink-0 text-[var(--tx)]" />
+                                  <span className="truncate">
+                                    {lang === 'tr' ? 'Zihin Haritası' : 'Mind Map'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Section 2: Workspace & Context */}
+                            <div className="pt-2 border-t border-[var(--bd)] space-y-0.5">
+                              <p className="px-1.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--mut)]">
+                                {lang === 'tr' ? 'Çalışma Alanı' : 'Workspace'}
+                              </p>
+
+                              {currentChat && onUpdateChatMeta && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerToolsOpen(false);
+                                    if (activeChatFolder) {
+                                      setEditingProjectFolderId(activeChatFolder.id);
+                                    } else {
+                                      setOrganizerChatId(currentChat.id);
+                                    }
+                                  }}
+                                  className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                                >
+                                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                                    <BookOpen className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                    <span className="truncate">
+                                      {activeChatFolder
+                                        ? activeChatFolder.name
+                                        : lang === 'tr'
+                                          ? 'Proje ve Etiket Ata'
+                                          : 'Assign Project & Tags'}
+                                    </span>
+                                  </span>
+                                  {activeChatFolder && (
+                                    <span className="text-[11px] text-[var(--mut)] shrink-0">
+                                      {activeProjectDocs.length > 0
+                                        ? `${activeProjectDocs.length} doc`
+                                        : lang === 'tr'
+                                          ? 'Düzenle'
+                                          : 'Edit'}
+                                    </span>
+                                  )}
+                                </button>
                               )}
-                            </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposerToolsOpen(false);
+                                  if (writingCanvas) {
+                                    setWritingCanvas(null);
+                                    setCanvasExpanded(false);
+                                  } else {
+                                    const lastAssistant = [...(currentChat?.messages || [])]
+                                      .reverse()
+                                      .find((m) => m.role === 'assistant' && m.content.trim().length > 0);
+                                    const seedContent = lastAssistant
+                                      ? stripBotProtocolArtifacts(
+                                          stripWidgetBlocks(lastAssistant.content)
+                                        ).trim()
+                                      : '';
+                                    openWritingCanvas({
+                                      messageId: lastAssistant?.id ?? null,
+                                      content: seedContent,
+                                    });
+                                  }
+                                }}
+                                className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5">
+                                  <PenLine className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                  <span>{lang === 'tr' ? 'Yazı Tuvali' : 'Writing Canvas'}</span>
+                                </span>
+                                {writingCanvas && <Check className="w-3.5 h-3.5 text-[var(--tx)]" />}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposerToolsOpen(false);
+                                  openConnectors('gmail');
+                                }}
+                                className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5">
+                                  <ConnectorsIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                  <span>{cText.connectors.title}</span>
+                                </span>
+                                {anyConnectorConnected && enabledConnectorCount > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    {enabledConnectorCount}/11
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposerToolsOpen(false);
+                                  openPersonalization('memory', null);
+                                }}
+                                className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5 min-w-0">
+                                  <Brain className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                  <span className="truncate">
+                                    {lang === 'tr' ? 'Hafıza ve Kişilik' : 'Memory & Personas'}
+                                  </span>
+                                </span>
+                                <span className="text-[11px] text-[var(--mut)] truncate max-w-[92px] shrink-0">
+                                  {activePersona
+                                    ? activePersona.name
+                                    : activeMemoryTexts.length > 0
+                                      ? `${activeMemoryTexts.length}`
+                                      : ''}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposerToolsOpen(false);
+                                  openPromptLibrary(null, null);
+                                }}
+                                className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5">
+                                  <BookMarked className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                  <span>{lang === 'tr' ? 'İstem Kütüphanesi' : 'Prompt Library'}</span>
+                                </span>
+                                {savedPrompts.length > 0 && (
+                                  <span className="text-[11px] text-[var(--mut)] tabular-nums">
+                                    {savedPrompts.length}
+                                  </span>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposerToolsOpen(false);
+                                  openScheduledChats(inputMessage.trim());
+                                }}
+                                className="w-full min-h-[46px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] sm:text-xs font-medium text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5">
+                                  <CalendarClock className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--mut)] shrink-0" />
+                                  <span>{lang === 'tr' ? 'Sohbeti zamanla' : 'Schedule chat'}</span>
+                                </span>
+                                {activeScheduledCount > 0 && (
+                                  <span className="text-[11px] text-[var(--mut)] tabular-nums">
+                                    {activeScheduledCount}
+                                  </span>
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
                   </div>
 
+                  {/* Active Mode Indicator Chip (1-tap clear) */}
+                  {(agentMode || deepResearchMode || imageMode || botMode) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgentMode(false);
+                        setDeepResearchMode(false);
+                        setImageMode(false);
+                        setBotMode(false);
+                      }}
+                      className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-[var(--surf)] border border-[var(--bd)] text-[11.5px] font-medium text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer shrink-0 max-w-[128px]"
+                      title={lang === 'tr' ? 'Modu kapat' : 'Clear active mode'}
+                    >
+                      <span className="truncate">
+                        {agentMode
+                          ? lang === 'tr'
+                            ? 'Ajan'
+                            : 'Agent'
+                          : deepResearchMode
+                            ? lang === 'tr'
+                              ? 'Araştırma'
+                              : 'Research'
+                            : imageMode
+                              ? lang === 'tr'
+                                ? 'Görsel'
+                                : 'Image'
+                              : 'Bots'}
+                      </span>
+                      <X className="w-3 h-3 text-[var(--mut)] shrink-0" />
+                    </button>
+                  )}
+
                   <span
                     aria-hidden="true"
                     className="hidden sm:block w-px h-4 bg-[var(--bd)] mx-0.5 shrink-0"
                   />
 
-                  {/* Model Selector inside Typing Bar */}
+                  {/* Model Selector inside Typing Bar (Desktop Popover + Native Mobile Bottom Sheet) */}
                   <div ref={modelMenuRef} className="min-w-0 max-w-full">
                     <button
                       type="button"
-                      onClick={() => setModelMenuOpen((prev) => !prev)}
+                      onClick={() => {
+                        setComposerToolsOpen(false);
+                        setModelMenuOpen((prev) => !prev);
+                      }}
                       aria-expanded={modelMenuOpen}
                       aria-haspopup="listbox"
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 min-h-[32px] sm:min-h-[34px] max-w-full rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 min-h-[44px] sm:min-h-[34px] max-w-full rounded-xl text-xs font-medium text-[var(--tx)]/85 hover:text-[var(--tx)] hover:bg-[var(--surf)] active:scale-[0.97] transition-all cursor-pointer"
                       title={cText.selectModelTitle}
                     >
                       <ModelLogo modelId={selectedModel} className="w-[18px] h-[18px] sm:w-[19px] sm:h-[19px] shrink-0" />
                       <span className="hidden sm:inline truncate">{activeModelDisplayName}</span>
-                      <span className="sm:hidden truncate max-w-[104px]">{activeModelShortName}</span>
+                      <span className="sm:hidden truncate max-w-[96px]">{activeModelShortName}</span>
                       <ChevronUp
                         className={`w-3.5 h-3.5 text-[var(--mut)] shrink-0 transition-transform duration-200 ${
                           modelMenuOpen ? 'rotate-180' : ''
@@ -7925,17 +10690,49 @@ export function ChatWorkspace({
                       />
                     </button>
 
+                    {/* Mobile Backdrop for Native Model Bottom Sheet */}
                     <AnimatePresence>
                       {modelMenuOpen && (
                         <motion.div
-                          initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          onClick={() => setModelMenuOpen(false)}
+                          className="fixed inset-0 z-[84] bg-black/50 backdrop-blur-[2px] sm:hidden"
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    <AnimatePresence>
+                      {modelMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 18 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 18 }}
+                          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                           role="listbox"
                           aria-label={cText.modelSelectionAria}
-                          className="surface-3d-elevated fixed inset-x-3 bottom-[max(5.75rem,calc(5rem+env(safe-area-inset-bottom)))] sm:absolute sm:inset-x-auto sm:left-3 sm:bottom-14 sm:w-80 sm:max-w-[calc(100%-1.5rem)] max-h-[min(65dvh,28rem)] overflow-y-auto rounded-2xl p-2 sm:p-1.5 z-50 space-y-0.5"
+                          className="fixed inset-x-0 bottom-0 z-[85] rounded-t-3xl border-t border-[var(--bd)] bg-[var(--bg)] shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))] max-h-[82dvh] overflow-y-auto scroll-touch-smooth p-2.5 space-y-0.5 sm:surface-3d-elevated sm:absolute sm:inset-x-auto sm:left-3 sm:bottom-14 sm:w-80 sm:max-w-[calc(100%-1.5rem)] sm:max-h-[min(65dvh,28rem)] sm:rounded-2xl sm:border sm:p-1.5 sm:z-50"
                         >
+                          {/* Native Mobile Drag Handle */}
+                          <div className="sm:hidden sticky top-0 z-10 bg-[var(--bg)]/95 backdrop-blur-sm pt-1 pb-2 px-2 mb-1 border-b border-[var(--bd)]">
+                            <div className="w-10 h-1 rounded-full bg-[var(--bd)] mx-auto mb-2" />
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-semibold text-[var(--tx)]">
+                                {cText.chooseModel}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setModelMenuOpen(false)}
+                                className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] cursor-pointer"
+                                aria-label={lang === 'tr' ? 'Kapat' : 'Close'}
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
                           {isGuest ? (
                             <>
                               <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--mut)]">
@@ -7959,7 +10756,7 @@ export function ChatWorkspace({
                                       setSelectedModel(m.id);
                                       setModelMenuOpen(false);
                                     }}
-                                    className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                    className={`w-full min-h-[54px] sm:min-h-0 flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                                       isSelected
                                         ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
                                         : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
@@ -8042,7 +10839,7 @@ export function ChatWorkspace({
                                             );
                                             onOpenAuth?.('up');
                                           }}
-                                          className="w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer opacity-60 hover:opacity-85 hover:bg-[var(--surf)]/45 text-[var(--tx)]"
+                                          className="w-full min-h-[54px] sm:min-h-0 flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer opacity-60 hover:opacity-85 hover:bg-[var(--surf)]/45 text-[var(--tx)]"
                                         >
                                           <ModelLogo modelId={m.id} className="w-[22px] h-[22px] shrink-0 mt-0.5 grayscale-[35%]" />
                                           <div className="flex-1 min-w-0">
@@ -8065,7 +10862,7 @@ export function ChatWorkspace({
                             </>
                           ) : (
                             <>
-                              <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--mut)]">
+                              <div className="hidden sm:block px-2.5 py-1.5 text-[11px] font-medium text-[var(--mut)]">
                                 {cText.chooseModel}
                               </div>
                               {FAMILY_MODELS.map((m) => {
@@ -8087,7 +10884,7 @@ export function ChatWorkspace({
                                       setSelectedModel(m.id);
                                       setModelMenuOpen(false);
                                     }}
-                                    className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                    className={`w-full min-h-[54px] sm:min-h-0 flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                                       isSelected
                                         ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
                                         : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
@@ -8117,7 +10914,7 @@ export function ChatWorkspace({
                                   <button
                                     type="button"
                                     onClick={() => setOtherModelsOpen((prev) => !prev)}
-                                    className="w-full flex items-center justify-between px-2.5 py-2.5 sm:py-1.5 rounded-xl text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/50 transition-colors cursor-pointer"
+                                    className="w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2.5 sm:py-1.5 rounded-xl text-[11px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]/50 transition-colors cursor-pointer"
                                   >
                                     <span>{cText.otherModels}</span>
                                     <ChevronDown
@@ -8141,7 +10938,7 @@ export function ChatWorkspace({
                                             setSelectedModel(m.id);
                                             setModelMenuOpen(false);
                                           }}
-                                          className={`w-full flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                                          className={`w-full min-h-[54px] sm:min-h-0 flex items-start gap-3 p-3 sm:p-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                                             isSelected
                                               ? 'bg-[var(--surf)]/90 text-[var(--tx)]'
                                               : 'hover:bg-[var(--surf)]/55 text-[var(--tx)]'
@@ -8199,19 +10996,29 @@ export function ChatWorkspace({
                             ? cText.voice.transcribingLabel
                             : cText.voice.startTitle
                       }
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
+                      className={`w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                         voice.isRecording
                           ? 'bg-[var(--tx)] text-[var(--bg)]'
                           : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
                     >
-                      {voice.isTranscribing ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : voice.isRecording ? (
-                        <Square className="w-3 h-3 fill-current" />
-                      ) : (
-                        <Mic className="w-4 h-4" />
-                      )}
+                      <IconSwap
+                        iconKey={
+                          voice.isTranscribing
+                            ? 'transcribing'
+                            : voice.isRecording
+                              ? 'recording'
+                              : 'mic'
+                        }
+                      >
+                        {voice.isTranscribing ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : voice.isRecording ? (
+                          <Square className="w-3 h-3 fill-current" />
+                        ) : (
+                          <Mic className="w-4 h-4" />
+                        )}
+                      </IconSwap>
                     </button>
                   )}
 
@@ -8227,44 +11034,49 @@ export function ChatWorkspace({
                       }}
                       aria-label={cText.voiceChat.openTitle}
                       title={cText.voiceChat.openTitle}
-                      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]"
+                      className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center shrink-0 active:scale-[0.95] transition-all cursor-pointer text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]"
                     >
                       <AudioLines className="w-4 h-4" />
                     </button>
                   )}
 
-                  {isStreaming ? (
-                    <button
-                      type="button"
-                      onClick={handleStopStreaming}
-                      className="w-8.5 h-8.5 rounded-full bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
-                      title={cText.stopTitle}
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSendMessage()}
-                      disabled={
-                        voice.isRecording ||
+                  <button
+                    type="button"
+                    onClick={isStreaming ? handleStopStreaming : () => handleSendMessage()}
+                    disabled={
+                      !isStreaming &&
+                      (voice.isRecording ||
                         voice.isTranscribing ||
-                        (!inputMessage.trim() && attachedImages.length === 0)
-                      }
-                      className="btn-3d-primary w-8.5 h-8.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
-                      title={cText.sendTitle}
-                    >
-                      <ArrowUp className="w-4 h-4 stroke-[2.2]" />
-                    </button>
-                  )}
+                        (!inputMessage.trim() &&
+                          attachedImages.length === 0 &&
+                          attachedDocs.length === 0))
+                    }
+                    className={`w-11 h-11 sm:w-8.5 sm:h-8.5 rounded-full flex items-center justify-center shrink-0 active:scale-[0.93] transition-all cursor-pointer ${
+                      isStreaming
+                        ? 'bg-[var(--tx)] text-[var(--bg)] hover:opacity-85'
+                        : 'btn-3d-primary disabled:opacity-30 disabled:pointer-events-none'
+                    }`}
+                    title={isStreaming ? cText.stopTitle : cText.sendTitle}
+                    aria-label={isStreaming ? cText.stopTitle : cText.sendTitle}
+                  >
+                    <IconSwap iconKey={isStreaming ? 'stop' : 'send'}>
+                      {isStreaming ? (
+                        <Square className="w-3 h-3 fill-current" />
+                      ) : (
+                        <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+                      )}
+                    </IconSwap>
+                  </button>
                 </div>
               </div>
             </div>
-            <p className="mt-1.5 text-center text-[10.5px] text-[var(--mut)]/80 select-none">
-              {lang === 'tr'
-                ? 'Longclaw hata yapabilir. Önemli bilgileri doğrulayın.'
-                : 'Longclaw can make mistakes. Verify important information.'}
-            </p>
+            <div className="mt-2 flex items-center justify-center text-center select-none">
+              <span className="text-[10.5px] text-[var(--mut)]/80">
+                {lang === 'tr'
+                  ? 'Longclaw hata yapabilir. Önemli bilgileri doğrulayın.'
+                  : 'Longclaw can make mistakes. Verify important information.'}
+              </span>
+            </div>
           </div>
         </div>
       </main>
@@ -8326,12 +11138,225 @@ export function ChatWorkspace({
         />
       )}
 
+      {writingCanvas && (
+        <WritingCanvasPanel
+          canvas={writingCanvas}
+          lang={lang}
+          isExpanded={canvasExpanded}
+          activePersona={activePersonaPayload}
+          projectContext={activeProjectPayloadRef.current}
+          onChangeTitle={(nextTitle) =>
+            setWritingCanvas((prev) => (prev ? { ...prev, title: nextTitle } : prev))
+          }
+          onChangeContent={(nextContent) =>
+            setWritingCanvas((prev) => (prev ? { ...prev, content: nextContent } : prev))
+          }
+          onToggleExpand={() => setCanvasExpanded((prev) => !prev)}
+          onClose={() => {
+            setWritingCanvas(null);
+            setCanvasExpanded(false);
+          }}
+          onSaveToMessage={handleSaveCanvasToMessage}
+          onSendToChat={handleSendCanvasToChat}
+        />
+      )}
+
+      <AgentInspectorPanel
+        run={inspectedAgent?.run || null}
+        messageContent={inspectedAgent?.content}
+        lang={lang}
+        onClose={() => setInspectedAgent(null)}
+        onOpenInCanvas={(content, title) => openWritingCanvas({ content, title })}
+        onOpenCodePreview={(code, language) =>
+          openCodePreview(inspectedAgent?.content || code, code, language, 0)
+        }
+      />
+
       {workspaceToast && (
         <div className="surface-3d-elevated fixed top-4 right-4 z-[65] max-w-xs px-4 py-2.5 rounded-xl text-xs font-medium text-[var(--tx)] flex items-center gap-2">
           <ConnectorsIcon className="w-4 h-4 shrink-0 text-[var(--tx)]" />
           <span>{workspaceToast}</span>
         </div>
       )}
+
+      <AnimatePresence>
+        {proactiveAlertBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+            role="alert"
+            className={`fixed top-14 right-4 z-[75] w-[calc(100vw-2rem)] max-w-sm rounded-2xl border p-3.5 shadow-xl backdrop-blur-md ${
+              proactiveAlertBanner.severity === 'critical' ||
+              proactiveAlertBanner.severity === 'error'
+                ? 'border-red-500/40 bg-[var(--bg)]/95'
+                : proactiveAlertBanner.severity === 'warning'
+                  ? 'border-amber-500/40 bg-[var(--bg)]/95'
+                  : 'border-[var(--editorial-accent)]/35 bg-[var(--bg)]/95'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  proactiveAlertBanner.severity === 'critical' ||
+                  proactiveAlertBanner.severity === 'error'
+                    ? 'bg-red-500/12 text-red-500'
+                    : proactiveAlertBanner.severity === 'warning'
+                      ? 'bg-amber-500/12 text-amber-500'
+                      : 'bg-[var(--editorial-accent)]/12 text-[var(--editorial-accent)]'
+                }`}
+              >
+                {proactiveAlertBanner.severity === 'critical' ||
+                proactiveAlertBanner.severity === 'error' ? (
+                  <ShieldAlert className="w-4 h-4" />
+                ) : proactiveAlertBanner.severity === 'warning' ? (
+                  <AlertTriangle className="w-4 h-4" />
+                ) : (
+                  <Bell className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[var(--tx)] leading-snug">
+                  {proactiveAlertBanner.title}
+                </p>
+                <p className="text-[11.5px] text-[var(--mut)] mt-0.5 leading-relaxed line-clamp-3">
+                  {proactiveAlertBanner.body}
+                </p>
+                <div className="flex items-center gap-2 mt-2.5">
+                  {proactiveAlertBanner.needsReconnect ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProactiveAlertBanner(null);
+                        void handleConnectGmailForProactiveAgent();
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-[var(--tx)] text-[var(--bg)] text-[11px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      {lang === 'tr' ? 'Gmail Bağla' : 'Reconnect Gmail'}
+                    </button>
+                  ) : proactiveAlertBanner.chatId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = proactiveAlertBanner.chatId;
+                        setProactiveAlertBanner(null);
+                        updateProactiveAgentConfig({ unreadAlertCount: 0 });
+                        if (targetId) onSelectChat(targetId);
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-[var(--editorial-accent)] text-[var(--on)] text-[11px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      {lang === 'tr' ? 'Mesajı Gör' : 'Open Message'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProactiveAlertBanner(null);
+                      setProactiveAgentOpen(true);
+                    }}
+                    className="h-7 px-2.5 rounded-lg border border-[var(--bd)] bg-[var(--surf)] text-[11px] font-medium text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer"
+                  >
+                    {lang === 'tr' ? 'Ajan Modu' : 'Agent Mode'}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProactiveAlertBanner(null)}
+                className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)] transition-colors cursor-pointer shrink-0"
+                aria-label={lang === 'tr' ? 'Kapat' : 'Dismiss'}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <ProactiveAgentModal
+        isOpen={proactiveAgentOpen}
+        onClose={() => setProactiveAgentOpen(false)}
+        lang={lang}
+        config={proactiveAgentConfig}
+        onUpdateConfig={(patch) => updateProactiveAgentConfig(patch)}
+        gmailConnected={workspaceConnected}
+        gmailEmail={workspaceEmail}
+        githubConnected={githubConnected}
+        githubLogin={githubUser?.login || null}
+        connectingGmail={proactiveConnectingGmail}
+        checkingNow={proactiveCheckingNow}
+        notificationPermission={proactiveNotificationPerm}
+        onConnectGmail={() => void handleConnectGmailForProactiveAgent()}
+        onConnectGitHub={() => {
+          setProactiveAgentOpen(false);
+          openConnectors('github');
+        }}
+        onCheckNow={() => void runProactiveInboxCheck({ manual: true })}
+        onRequestNotificationPermission={() => {
+          void requestBrowserNotificationPermission().then((perm) => {
+            setProactiveNotificationPerm(perm);
+          });
+        }}
+        onTestNotification={() => {
+          void fireProactiveAlertNotification({
+            severity: 'warning',
+            title:
+              lang === 'tr'
+                ? 'Longclaw Ajan Test Bildirimi'
+                : 'Longclaw Agent Test Alert',
+            body:
+              lang === 'tr'
+                ? 'Gmail, Takvim, Görevler veya GitHub kaynaklarında bir sorun algılandığında uyarıların tam olarak böyle görünecek.'
+                : 'When an issue is spotted across Gmail, Calendar, Tasks, or GitHub, your alerts will appear just like this.',
+            chatId: proactiveAgentConfig.agentChatId,
+          });
+        }}
+        onOpenAgentChat={() => {
+          const chat = getOrCreateProactiveAgentChat();
+          onSelectChat(chat.id);
+          setProactiveAgentOpen(false);
+          onSetMobileMenuOpen(false);
+        }}
+        onDraftReplyForEmail={(item) => {
+          const chat = getOrCreateProactiveAgentChat();
+          onSelectChat(chat.id);
+          if (item.source === 'calendar') {
+            setInputMessage(
+              lang === 'tr'
+                ? `"${item.subject}" takvim etkinliği için hazırlık özeti veya yeniden planlama önerisi hazırla.`
+                : `Help me prep for or reschedule the calendar event "${item.subject}".`
+            );
+          } else if (item.source === 'tasks') {
+            setInputMessage(
+              lang === 'tr'
+                ? `"${item.subject}" görevini tamamlamak için hızlı ve net bir aksiyon planı çıkar.`
+                : `Break down a quick action plan to finish the task "${item.subject}".`
+            );
+          } else if (item.source === 'github') {
+            setInputMessage(
+              lang === 'tr'
+                ? `${item.subject} için açık GitHub issue'larını inceleyip önceliklendirme planı öner.`
+                : `Help me triage the open GitHub issues for ${item.subject}.`
+            );
+          } else {
+            setInputMessage(
+              lang === 'tr'
+                ? `"${item.subject}" (${item.from}) e-postası için kısa, net ve profesyonel bir yanıt taslağı hazırla.`
+                : `Draft a clear, professional reply to the email "${item.subject}" from ${item.from}.`
+            );
+          }
+          setProactiveAgentOpen(false);
+          onSetMobileMenuOpen(false);
+        }}
+        onClearLogs={() =>
+          updateProactiveAgentConfig({
+            logs: [],
+            unreadAlertCount: 0,
+            lastStatus: null,
+          })
+        }
+      />
 
       <ConnectorsModal
         isOpen={connectorsOpen}
@@ -8441,6 +11466,19 @@ export function ChatWorkspace({
           textareaRef.current?.focus();
         }}
         onOpenConnectors={() => openConnectors('gmail')}
+        onOpenPersonalization={() => openPersonalization('memory', null)}
+        onOpenProjects={() => {
+          if (activeChatFolder) {
+            setEditingProjectFolderId(activeChatFolder.id);
+          } else if (folders.length > 0) {
+            setEditingProjectFolderId(folders[0].id);
+          } else if (currentChat) {
+            setOrganizerChatId(currentChat.id);
+          } else {
+            setCreatingFolderInSidebar(true);
+            onSetMobileMenuOpen(true);
+          }
+        }}
         onTryMaps={() => {
           const cmd = lang === 'tr' ? '/harita ' : '/maps ';
           setInputMessage(cmd);
@@ -8548,6 +11586,8 @@ export function ChatWorkspace({
           content: m.content,
         }))}
         modelMemories={modelMemories}
+        personalMemories={activeMemoryTexts}
+        activePersona={activePersonaPayload}
         onCommitExchange={handleCommitVoiceExchange}
       />
 
@@ -8567,6 +11607,28 @@ export function ChatWorkspace({
         onUsePrompt={handleUsePromptText}
       />
 
+      <PersonalizationModal
+        isOpen={personalizationOpen}
+        initialTab={personalizationTab}
+        initialMemoryDraft={personalizationMemoryDraft}
+        lang={lang}
+        isSignedIn={Boolean(user)}
+        memories={userMemories}
+        personalMemoryEnabled={personalMemoryEnabled}
+        onTogglePersonalMemoryEnabled={handleTogglePersonalMemoryEnabled}
+        onSaveMemory={handleSaveUserMemory}
+        onDeleteMemory={handleDeleteUserMemory}
+        customPersonas={customPersonas}
+        activePersonaId={activePersonaId}
+        onSelectPersona={handleSelectPersona}
+        onSavePersona={handleSaveUserPersona}
+        onDeletePersona={handleDeleteUserPersona}
+        onClose={() => {
+          setPersonalizationOpen(false);
+          setPersonalizationMemoryDraft(null);
+        }}
+      />
+
       {onUpdateChatMeta && (
         <ChatOrganizerModal
           chat={organizerChat}
@@ -8577,12 +11639,29 @@ export function ChatWorkspace({
           onClose={() => setOrganizerChatId(null)}
           onUpdateChatMeta={onUpdateChatMeta}
           onCreateFolder={handleCreateFolder}
+          onOpenProjectWorkspace={(folder) => setEditingProjectFolderId(folder.id)}
         />
       )}
 
+      <ProjectWorkspaceModal
+        folder={editingProjectFolder}
+        chatCount={
+          editingProjectFolder
+            ? chats.filter((c) => c.folderId === editingProjectFolder.id).length
+            : 0
+        }
+        lang={lang}
+        onClose={() => setEditingProjectFolderId(null)}
+        onSaveProject={handleSaveProjectWorkspace}
+      />
+
       <CommandPalette
         open={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
+        onClose={() => {
+          setCommandPaletteOpen(false);
+          setCommandPaletteInitialQuery('');
+        }}
+        initialQuery={commandPaletteInitialQuery}
         lang={lang}
         theme={theme}
         modKey={modKey}
@@ -8602,6 +11681,7 @@ export function ChatWorkspace({
           onSelectChat(id);
           onSetMobileMenuOpen(false);
         }}
+        onJumpToMessage={handleJumpToMessage}
         onNewChat={() => {
           onNewChat();
           onSetMobileMenuOpen(false);
@@ -8609,6 +11689,9 @@ export function ChatWorkspace({
         onOpenCodeSpace={onOpenCodeSpace}
         onOpenPromptLibrary={() => openPromptLibrary(null, null)}
         onUseSavedPrompt={(prompt) => handleUsePromptText(prompt.content, prompt.id, false)}
+        onOpenPersonalization={(tab) => openPersonalization(tab || 'memory', null)}
+        activePersonaName={activePersonaLabel}
+        activeMemoryCount={activeMemoryTexts.length}
         onOpenNewFolder={() => {
           onOpenSidebar();
           setCreatingFolderInSidebar(true);
@@ -8633,6 +11716,22 @@ export function ChatWorkspace({
         onExportMarkdown={handleExportCurrentChatMarkdown}
         onCopyMarkdown={() => void handleCopyCurrentChatMarkdown()}
         onPrintChat={handlePrintCurrentChat}
+      />
+
+      <ChatOutlinePanel
+        open={chatOutlineOpen}
+        onClose={() => setChatOutlineOpen(false)}
+        messages={currentChat?.messages || []}
+        pinnedQuotes={currentChatPinnedQuotes}
+        lang={lang}
+        onJumpToMessage={(messageId) => {
+          if (currentChat?.id) {
+            handleJumpToMessage(currentChat.id, messageId);
+          }
+        }}
+        onBranchFromMessage={handleBranchFromMessage}
+        onRemovePinnedQuote={handleRemovePinnedQuote}
+        onClearAllPins={handleClearAllPins}
       />
     </div>
   );

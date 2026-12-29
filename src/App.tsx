@@ -50,7 +50,7 @@ export default function App() {
 
   const parseRouteFromPath = (pathname: string): {
     initialView: 'landing' | 'chat' | 'code';
-    landingPage: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art';
+    landingPage: 'home' | 'benchmarks' | 'downloads' | 'android';
     legalDoc: LegalDocType;
   } => {
     const clean = pathname.replace(/\/+$/, '').toLowerCase() || '/';
@@ -71,9 +71,6 @@ export default function App() {
     }
     if (clean === '/android') {
       return { initialView: 'landing', landingPage: 'android', legalDoc: null };
-    }
-    if (clean === '/art' || clean === '/community-art') {
-      return { initialView: 'landing', landingPage: 'art', legalDoc: null };
     }
     if (clean === '/code') {
       return { initialView: 'code', landingPage: 'home', legalDoc: null };
@@ -102,10 +99,9 @@ export default function App() {
     }
     return initialRoute.initialView;
   });
-  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'downloads' | 'android' | 'art'>(
+  const [landingPage, setLandingPage] = useState<'home' | 'benchmarks' | 'downloads' | 'android'>(
     initialRoute.landingPage
   );
-  const [artComposerSignal, setArtComposerSignal] = useState(0);
 
   // Chats state (synced with Firestore when authenticated, local fallback when guest)
   const [chats, setChats] = useState<ChatSession[]>([]);
@@ -187,7 +183,7 @@ export default function App() {
     try {
       localStorage.setItem('lc_theme', theme);
     } catch {}
-    const color = theme === 'dark' ? '#161614' : '#F9F8F4';
+    const color = theme === 'dark' ? '#000000' : '#FFFFFF';
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', color);
     });
@@ -280,7 +276,7 @@ export default function App() {
         setView('code');
       } else if (next.initialView === 'chat') {
         setView('chat');
-      } else if (next.landingPage === 'art' || !auth.currentUser) {
+      } else if (!auth.currentUser) {
         setView('landing');
       }
     };
@@ -305,28 +301,17 @@ export default function App() {
       else if (landingPage === 'benchmarks') syncPathSilently('/benchmarks');
       else if (landingPage === 'downloads') syncPathSilently('/downloads');
       else if (landingPage === 'android') syncPathSilently('/android');
-      else if (landingPage === 'art') syncPathSilently('/art');
       else syncPathSilently('/');
     }
   };
 
-  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'downloads' | 'android' | 'art') => {
+  const handleLandingPageChange = (page: 'home' | 'benchmarks' | 'downloads' | 'android') => {
     setLandingPage(page);
     if (page === 'benchmarks') syncPathSilently('/benchmarks');
     else if (page === 'downloads') syncPathSilently('/downloads');
     else if (page === 'android') syncPathSilently('/android');
-    else if (page === 'art') syncPathSilently('/art');
     else syncPathSilently('/');
   };
-
-  const handleOpenCommunityArt = useCallback(() => {
-    setView('landing');
-    setLandingPage('art');
-    syncPathSilently('/art');
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
 
   const handleLaunchAndroidAction = (action?: 'new' | 'voice' | 'ultracode') => {
     if (action) {
@@ -393,13 +378,7 @@ export default function App() {
         }
         setAuthModalOpen(false);
         setInitialResetCode(null);
-        const currentPath =
-          typeof window !== 'undefined'
-            ? window.location.pathname.replace(/\/+$/, '').toLowerCase()
-            : '';
-        if (currentPath !== '/art' && currentPath !== '/community-art') {
-          setView('chat');
-        }
+        setView('chat');
       } else {
         authFlowPendingRef.current = false;
       }
@@ -1047,87 +1026,6 @@ export default function App() {
     },
   ]);
 
-  // Global hidden Ctrl + G + R chord to open the Community Art gallery publisher
-  useEffect(() => {
-    const pressed = new Set<string>();
-    let lastCtrlGAt = 0;
-    let lastCtrlRAt = 0;
-
-    const triggerArtComposer = () => {
-      pressed.clear();
-      lastCtrlGAt = 0;
-      lastCtrlRAt = 0;
-      setView('landing');
-      setLandingPage('art');
-      syncPathSilently('/art');
-      setArtComposerSignal((n) => n + 1);
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (anyModalOpen) return;
-      const key = e.key.toLowerCase();
-      const hasMod = e.ctrlKey || e.metaKey;
-      const now = Date.now();
-
-      if (key === 'g' || key === 'r') {
-        pressed.add(key);
-      }
-
-      if (hasMod && key === 'g') {
-        if (pressed.has('r') || now - lastCtrlRAt < 1200) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerArtComposer();
-          return;
-        }
-        lastCtrlGAt = now;
-        // Prevent browser Find Next while waiting for the R key on the art page or when chord is initiated
-        e.preventDefault();
-        return;
-      }
-
-      if (hasMod && key === 'r') {
-        if (pressed.has('g') || now - lastCtrlGAt < 1200) {
-          e.preventDefault();
-          e.stopPropagation();
-          triggerArtComposer();
-          return;
-        }
-        lastCtrlRAt = now;
-        return;
-      }
-
-      if ((key === 'control' || key === 'meta') && pressed.has('g') && pressed.has('r')) {
-        e.preventDefault();
-        e.stopPropagation();
-        triggerArtComposer();
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      pressed.delete(key);
-      if (key === 'control' || key === 'meta') {
-        pressed.clear();
-      }
-    };
-
-    const onBlur = () => {
-      pressed.clear();
-      lastCtrlGAt = 0;
-      lastCtrlRAt = 0;
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, [anyModalOpen]);
-
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--tx)] font-sans antialiased">
       {gmpQuotaExceeded && (
@@ -1241,8 +1139,6 @@ export default function App() {
         <div key="landing-shell" className="animate-fade">
           <LandingPage
             user={user}
-            isAdminUser={isAdminUser}
-            artComposerSignal={artComposerSignal}
             onOpenAuth={handleOpenAuth}
             onOpenLegal={handleOpenLegal}
             theme={theme}
@@ -1302,10 +1198,8 @@ export default function App() {
             onChangeFontPref={setFontPref}
             onBackToLanding={() => {
               setView('landing');
-              setLandingPage('home');
               syncPathSilently('/');
             }}
-            onOpenCommunityArt={handleOpenCommunityArt}
             onOpenCodeSpace={() => {
               setView('code');
               syncPathSilently('/code');
@@ -1374,7 +1268,7 @@ export default function App() {
           setInitialResetCode(null);
           if (wasPending && auth.currentUser) {
             setUser(auth.currentUser);
-            if (!platformConfig.endOfEraEnabled && !(view === 'landing' && landingPage === 'art')) {
+            if (!platformConfig.endOfEraEnabled) {
               setView('chat');
             }
           }
@@ -1387,7 +1281,7 @@ export default function App() {
             setUser(auth.currentUser);
             void syncUserProfile(auth.currentUser).catch(() => {});
           }
-          if (!platformConfig.endOfEraEnabled && !(view === 'landing' && landingPage === 'art')) {
+          if (!platformConfig.endOfEraEnabled) {
             setView('chat');
           }
         }}

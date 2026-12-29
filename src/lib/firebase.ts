@@ -209,6 +209,48 @@ export interface DeepResearchSummary {
   sourceCount: number;
 }
 
+export interface ChatIntelligenceReceipt {
+  python?: {
+    code: string;
+    output: string;
+  };
+  googleGrounded?: boolean;
+  googleSourceCount?: number;
+  urlsRead?: number;
+  projectRagDocs?: number;
+  projectRagPassages?: number;
+  compressedTurns?: number;
+}
+
+export type AgentToolKind = 'research' | 'read_url' | 'code' | 'workspace_rag' | 'synthesize';
+
+export type AgentStepStatus = 'pending' | 'running' | 'retrying' | 'done' | 'failed' | 'skipped';
+
+export interface AgentStepRecord {
+  id: string;
+  title: string;
+  tool: AgentToolKind;
+  rationale?: string;
+  inputHint?: string;
+  status: AgentStepStatus;
+  attempt: number;
+  durationMs?: number;
+  summary?: string;
+  queries?: string[];
+  sources?: { url: string; title: string }[];
+  code?: string;
+  stdout?: string;
+  errorNote?: string;
+}
+
+export interface AgentRunSummary {
+  objective: string;
+  status: 'completed' | 'stopped' | 'error';
+  autoMode: boolean;
+  totalDurationMs: number;
+  steps: AgentStepRecord[];
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -216,9 +258,11 @@ export interface ChatMessage {
   thoughts?: string;
   searches?: string[];
   sources?: { url: string; title: string }[];
+  intel?: ChatIntelligenceReceipt;
   botDiscussion?: BotDiscussionTurn[];
   botActions?: BotActionReceipt[];
   deepResearch?: DeepResearchSummary;
+  agentRun?: AgentRunSummary;
   dur?: number;
   stopped?: boolean;
   modelId?: string;
@@ -229,11 +273,20 @@ export interface ChatMessage {
 
 export type FolderColor = 'stone' | 'clay' | 'amber' | 'emerald' | 'sky' | 'indigo' | 'rose';
 
+export interface ProjectDoc {
+  id: string;
+  name: string;
+  content: string;
+  updatedAt: number;
+}
+
 export interface ChatFolder {
   id: string;
   userId: string;
   name: string;
   color: FolderColor;
+  instructions?: string;
+  docs?: ProjectDoc[];
   createdAt?: any;
   updatedAt?: any;
 }
@@ -255,6 +308,49 @@ export interface SavedPrompt {
   tags: string[];
   favorite: boolean;
   usageCount: number;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type UserMemoryCategory = 'profile' | 'preference' | 'work' | 'style' | 'goal';
+
+export interface UserMemory {
+  id: string;
+  userId: string;
+  text: string;
+  category: UserMemoryCategory;
+  pinned: boolean;
+  enabled: boolean;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type PersonaTone =
+  | 'balanced'
+  | 'concise'
+  | 'warm'
+  | 'analytical'
+  | 'creative'
+  | 'direct';
+
+export type PersonaIcon =
+  | 'sparkles'
+  | 'code'
+  | 'pen'
+  | 'compass'
+  | 'graduation'
+  | 'briefcase'
+  | 'flame'
+  | 'brain';
+
+export interface CustomPersona {
+  id: string;
+  userId: string;
+  name: string;
+  tagline: string;
+  instructions: string;
+  tone: PersonaTone;
+  icon: PersonaIcon;
   createdAt?: any;
   updatedAt?: any;
 }
@@ -822,7 +918,7 @@ export async function syncUserProfile(user: User) {
 }
 
 export async function deleteUserProfileAndCommands(userId: string) {
-  const subcollections = ['commands', 'folders', 'prompts', 'scheduledTasks'];
+  const subcollections = ['commands', 'folders', 'prompts', 'memories', 'personas', 'scheduledTasks'];
   for (const sub of subcollections) {
     try {
       const subQuery = query(
@@ -1697,13 +1793,42 @@ const VALID_PROMPT_CATEGORIES = new Set<PromptCategory>([
   'custom',
 ]);
 
+export function sanitizeProjectDocs(raw: unknown): ProjectDoc[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProjectDoc[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rawId = typeof (item as any).id === 'string' ? (item as any).id : '';
+    const id = rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `pdoc-${Date.now()}-${out.length}`;
+    if (seen.has(id)) continue;
+    const name = typeof (item as any).name === 'string' ? (item as any).name.trim().slice(0, 80) : '';
+    const content =
+      typeof (item as any).content === 'string' ? (item as any).content.trim().slice(0, 8000) : '';
+    if (!name || !content) continue;
+    const updatedAt =
+      typeof (item as any).updatedAt === 'number' && Number.isFinite((item as any).updatedAt) && (item as any).updatedAt >= 0
+        ? Math.floor((item as any).updatedAt)
+        : Date.now();
+    seen.add(id);
+    out.push({ id, name, content, updatedAt });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 function normalizeChatFolder(docId: string, raw: Record<string, any>, fallbackUid: string): ChatFolder {
   const color = VALID_FOLDER_COLORS.has(raw.color) ? (raw.color as FolderColor) : 'stone';
+  const instructions =
+    typeof raw.instructions === 'string' ? raw.instructions.trim().slice(0, 2000) : '';
+  const docs = sanitizeProjectDocs(raw.docs);
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
     userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 48) : 'Folder',
     color,
+    ...(instructions ? { instructions } : {}),
+    ...(docs.length > 0 ? { docs } : {}),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };
@@ -1766,7 +1891,13 @@ export function subscribeToUserFolders(
 
 export async function saveChatFolder(
   userId: string,
-  folder: { id: string; name: string; color: FolderColor },
+  folder: {
+    id: string;
+    name: string;
+    color: FolderColor;
+    instructions?: string;
+    docs?: ProjectDoc[];
+  },
   isNew: boolean
 ): Promise<void> {
   const safeId = folder.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `folder-${Date.now()}`;
@@ -1777,11 +1908,17 @@ export async function saveChatFolder(
   const path = `users/${userId}/folders/${safeId}`;
   try {
     const ref = doc(db, 'users', userId, 'folders', safeId);
-    const mutable = {
+    const mutable: Record<string, any> = {
       name: safeName,
       color: safeColor,
       updatedAt: serverTimestamp(),
     };
+    if (folder.instructions !== undefined) {
+      mutable.instructions = folder.instructions.trim().slice(0, 2000);
+    }
+    if (folder.docs !== undefined) {
+      mutable.docs = sanitizeProjectDocs(folder.docs);
+    }
     if (isNew) {
       await setDoc(ref, {
         id: safeId,
@@ -1999,98 +2136,101 @@ export async function revokeCoAdmin(uid: string) {
   }
 }
 
-export type CommunityArtCategory =
-  | 'fanart'
-  | 'illustration'
-  | 'concept'
-  | 'pixel'
-  | '3d'
-  | 'poster'
-  | 'other';
+export const MAX_USER_MEMORIES = 60;
+export const MAX_CUSTOM_PERSONAS = 30;
 
-export type CommunityArtAspect = 'portrait' | 'landscape' | 'square' | 'wide';
-
-export interface CommunityArtItem {
-  id: string;
-  title: string;
-  artistName: string;
-  artistHandle?: string;
-  artistLink?: string;
-  category: CommunityArtCategory;
-  caption?: string;
-  imageUrl: string;
-  aspectRatio: CommunityArtAspect;
-  featured: boolean;
-  addedBy?: string;
-  createdAt?: any;
-  updatedAt?: any;
-}
-
-const VALID_COMMUNITY_ART_CATEGORIES = new Set<CommunityArtCategory>([
-  'fanart',
-  'illustration',
-  'concept',
-  'pixel',
-  '3d',
-  'poster',
-  'other',
+const VALID_USER_MEMORY_CATEGORIES = new Set<UserMemoryCategory>([
+  'profile',
+  'preference',
+  'work',
+  'style',
+  'goal',
 ]);
 
-const VALID_COMMUNITY_ART_ASPECTS = new Set<CommunityArtAspect>([
-  'portrait',
-  'landscape',
-  'square',
-  'wide',
+const VALID_PERSONA_TONES = new Set<PersonaTone>([
+  'balanced',
+  'concise',
+  'warm',
+  'analytical',
+  'creative',
+  'direct',
 ]);
 
-function normalizeCommunityArtItem(docId: string, raw: Record<string, any>): CommunityArtItem {
-  const category: CommunityArtCategory = VALID_COMMUNITY_ART_CATEGORIES.has(raw.category)
+const VALID_PERSONA_ICONS = new Set<PersonaIcon>([
+  'sparkles',
+  'code',
+  'pen',
+  'compass',
+  'graduation',
+  'briefcase',
+  'flame',
+  'brain',
+]);
+
+function normalizeUserMemory(
+  docId: string,
+  raw: Record<string, any>,
+  fallbackUid: string
+): UserMemory {
+  const category: UserMemoryCategory = VALID_USER_MEMORY_CATEGORIES.has(raw.category)
     ? raw.category
-    : 'fanart';
-  const aspectRatio: CommunityArtAspect = VALID_COMMUNITY_ART_ASPECTS.has(raw.aspectRatio)
-    ? raw.aspectRatio
-    : 'landscape';
-  const rawLink = typeof raw.artistLink === 'string' ? raw.artistLink.trim().slice(0, 300) : '';
-  const artistLink = rawLink.startsWith('https://') ? rawLink : '';
-  const rawImage = typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '';
-
+    : 'preference';
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
-    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 120) : 'Untitled',
-    artistName:
-      typeof raw.artistName === 'string' && raw.artistName.trim()
-        ? raw.artistName.trim().slice(0, 80)
-        : 'Community Artist',
-    artistHandle: typeof raw.artistHandle === 'string' ? raw.artistHandle.trim().slice(0, 80) : '',
-    artistLink,
+    userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
+    text: typeof raw.text === 'string' ? raw.text.trim().slice(0, 300) : '',
     category,
-    caption: typeof raw.caption === 'string' ? raw.caption.trim().slice(0, 600) : '',
-    imageUrl: rawImage,
-    aspectRatio,
-    featured: !!raw.featured,
-    addedBy: typeof raw.addedBy === 'string' ? raw.addedBy.slice(0, 128) : '',
+    pinned: !!raw.pinned,
+    enabled: raw.enabled !== false,
     createdAt: raw.createdAt ?? null,
     updatedAt: raw.updatedAt ?? null,
   };
 }
 
-export function subscribeToCommunityArt(
-  onUpdate: (items: CommunityArtItem[]) => void,
+function normalizeCustomPersona(
+  docId: string,
+  raw: Record<string, any>,
+  fallbackUid: string
+): CustomPersona {
+  const tone: PersonaTone = VALID_PERSONA_TONES.has(raw.tone) ? raw.tone : 'balanced';
+  const icon: PersonaIcon = VALID_PERSONA_ICONS.has(raw.icon) ? raw.icon : 'sparkles';
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : docId,
+    userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : fallbackUid,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 60) : 'Custom Persona',
+    tagline: typeof raw.tagline === 'string' ? raw.tagline.trim().slice(0, 120) : '',
+    instructions: typeof raw.instructions === 'string' ? raw.instructions.trim().slice(0, 2000) : '',
+    tone,
+    icon,
+    createdAt: raw.createdAt ?? null,
+    updatedAt: raw.updatedAt ?? null,
+  };
+}
+
+export function subscribeToUserMemories(
+  userId: string,
+  onUpdate: (memories: UserMemory[]) => void,
   onError?: (err: Error) => void
 ) {
-  const path = 'communityArt';
+  const path = `users/${userId}/memories`;
   try {
     const q = query(
-      collection(db, 'communityArt'),
-      orderBy('createdAt', 'desc'),
-      limit(60)
+      collection(db, 'users', userId, 'memories'),
+      where('userId', '==', userId),
+      limit(MAX_USER_MEMORIES)
     );
     return onSnapshot(
       q,
       (snapshot) => {
         const list = snapshot.docs
-          .map((d) => normalizeCommunityArtItem(d.id, d.data() as Record<string, any>))
-          .filter((item) => !!item.imageUrl);
+          .map((d) => normalizeUserMemory(d.id, d.data() as Record<string, any>, userId))
+          .filter((m) => !!m.text)
+          .sort((a, b) => {
+            if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+            const aMs = a.updatedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0;
+            const bMs = b.updatedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0;
+            return bMs - aMs;
+          });
         onUpdate(list);
       },
       (error) => {
@@ -2107,97 +2247,67 @@ export function subscribeToCommunityArt(
   }
 }
 
-export async function saveCommunityArt(
-  item: {
+export async function saveUserMemory(
+  userId: string,
+  memory: {
     id: string;
-    title: string;
-    artistName: string;
-    artistHandle?: string;
-    artistLink?: string;
-    category: CommunityArtCategory;
-    caption?: string;
-    imageUrl: string;
-    aspectRatio: CommunityArtAspect;
-    featured: boolean;
+    text: string;
+    category: UserMemoryCategory;
+    pinned?: boolean;
+    enabled?: boolean;
   },
-  isNew = false,
-  addedByUid = ''
+  isNew = false
 ) {
   const safeId =
-    String(item.id || '')
+    String(memory.id || '')
       .replace(/[^a-zA-Z0-9_-]/g, '')
-      .slice(0, 128) || `art-${Date.now()}`;
-  const title = (item.title || '').trim().slice(0, 120);
-  const artistName = (item.artistName || '').trim().slice(0, 80);
-  const rawHandle = (item.artistHandle || '').trim().slice(0, 80);
-  const artistHandle = rawHandle
-    ? rawHandle.startsWith('@')
-      ? rawHandle
-      : `@${rawHandle}`
-    : '';
-  let artistLink = (item.artistLink || '').trim().slice(0, 300);
-  if (artistLink && !/^https:\/\//i.test(artistLink)) {
-    if (/^http:\/\//i.test(artistLink)) {
-      artistLink = `https://${artistLink.slice(7)}`;
-    } else if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(artistLink)) {
-      artistLink = `https://${artistLink}`;
-    } else {
-      throw new Error('Artist link must start with https://');
-    }
+      .slice(0, 128) || `umem_${Date.now()}`;
+  const text = (memory.text || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+  if (!text) {
+    throw new Error('Memory text is required.');
   }
-  const category: CommunityArtCategory = VALID_COMMUNITY_ART_CATEGORIES.has(item.category)
-    ? item.category
-    : 'fanart';
-  const aspectRatio: CommunityArtAspect = VALID_COMMUNITY_ART_ASPECTS.has(item.aspectRatio)
-    ? item.aspectRatio
-    : 'landscape';
-  const caption = (item.caption || '').trim().slice(0, 600);
-  const imageUrl = (item.imageUrl || '').trim();
-  const safeAddedBy = String(addedByUid || '')
-    .replace(/[^a-zA-Z0-9_-]/g, '')
-    .slice(0, 128);
-
-  if (!title) {
-    throw new Error('Artwork title is required.');
-  }
-  if (!artistName) {
-    throw new Error('Artist name is required.');
-  }
-  if (
-    imageUrl.length < 10 ||
-    imageUrl.length > 600_000 ||
-    !/^(https:\/\/|data:image\/(jpeg|jpg|png|webp|gif);base64,)/i.test(imageUrl)
-  ) {
-    throw new Error('Image must be a valid https:// URL or compressed image upload under 580 KB.');
-  }
-
-  const path = `communityArt/${safeId}`;
-  const docRef = doc(db, 'communityArt', safeId);
+  const category: UserMemoryCategory = VALID_USER_MEMORY_CATEGORIES.has(memory.category)
+    ? memory.category
+    : 'preference';
   const mutableFields = {
-    title,
-    artistName,
-    artistHandle: artistHandle.slice(0, 80),
-    artistLink: artistLink.slice(0, 300),
+    text,
     category,
-    caption,
-    imageUrl,
-    aspectRatio,
-    featured: !!item.featured,
+    pinned: !!memory.pinned,
+    enabled: memory.enabled !== false,
     updatedAt: serverTimestamp(),
   };
+
+  const path = `users/${userId}/memories/${safeId}`;
+  const docRef = doc(db, 'users', userId, 'memories', safeId);
 
   try {
     if (isNew) {
       await setDoc(docRef, {
         id: safeId,
+        userId,
         ...mutableFields,
-        addedBy: safeAddedBy,
         createdAt: serverTimestamp(),
       });
       return safeId;
     }
 
-    await updateDoc(docRef, mutableFields);
+    try {
+      await updateDoc(docRef, mutableFields);
+    } catch (updateErr: any) {
+      if (updateErr?.code === 'not-found' || updateErr?.code === 'permission-denied') {
+        const snap = await getDoc(docRef).catch(() => null);
+        if (!snap || !snap.exists()) {
+          await setDoc(docRef, {
+            id: safeId,
+            userId,
+            ...mutableFields,
+            createdAt: serverTimestamp(),
+          });
+          return safeId;
+        }
+      }
+      throw updateErr;
+    }
     return safeId;
   } catch (error) {
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
@@ -2205,16 +2315,197 @@ export async function saveCommunityArt(
   }
 }
 
-export async function deleteCommunityArt(artId: string) {
-  const safeId = String(artId || '')
+export async function deleteUserMemory(userId: string, memoryId: string) {
+  const safeId = String(memoryId || '')
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 128);
-  if (!safeId) throw new Error('Invalid artwork ID.');
-  const path = `communityArt/${safeId}`;
+  if (!safeId) return;
+  const path = `users/${userId}/memories/${safeId}`;
   try {
-    await deleteDoc(doc(db, 'communityArt', safeId));
+    await deleteDoc(doc(db, 'users', userId, 'memories', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeToUserPersonas(
+  userId: string,
+  onUpdate: (personas: CustomPersona[]) => void,
+  onError?: (err: Error) => void
+) {
+  const path = `users/${userId}/personas`;
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'personas'),
+      where('userId', '==', userId),
+      limit(MAX_CUSTOM_PERSONAS)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => normalizeCustomPersona(d.id, d.data() as Record<string, any>, userId))
+          .filter((p) => !!p.name && !!p.instructions)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        onUpdate(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveUserPersona(
+  userId: string,
+  persona: {
+    id: string;
+    name: string;
+    tagline?: string;
+    instructions: string;
+    tone: PersonaTone;
+    icon: PersonaIcon;
+  },
+  isNew = false
+) {
+  const safeId =
+    String(persona.id || '')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 128) || `per_${Date.now()}`;
+  const name = (persona.name || '').trim().slice(0, 60);
+  const tagline = (persona.tagline || '').trim().slice(0, 120);
+  const instructions = (persona.instructions || '').trim().slice(0, 2000);
+  if (!name || !instructions) {
+    throw new Error('Persona name and instructions are required.');
+  }
+  const tone: PersonaTone = VALID_PERSONA_TONES.has(persona.tone) ? persona.tone : 'balanced';
+  const icon: PersonaIcon = VALID_PERSONA_ICONS.has(persona.icon) ? persona.icon : 'sparkles';
+
+  const mutableFields = {
+    name,
+    tagline,
+    instructions,
+    tone,
+    icon,
+    updatedAt: serverTimestamp(),
+  };
+
+  const path = `users/${userId}/personas/${safeId}`;
+  const docRef = doc(db, 'users', userId, 'personas', safeId);
+
+  try {
+    if (isNew) {
+      await setDoc(docRef, {
+        id: safeId,
+        userId,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+      return safeId;
+    }
+
+    try {
+      await updateDoc(docRef, mutableFields);
+    } catch (updateErr: any) {
+      if (updateErr?.code === 'not-found' || updateErr?.code === 'permission-denied') {
+        const snap = await getDoc(docRef).catch(() => null);
+        if (!snap || !snap.exists()) {
+          await setDoc(docRef, {
+            id: safeId,
+            userId,
+            ...mutableFields,
+            createdAt: serverTimestamp(),
+          });
+          return safeId;
+        }
+      }
+      throw updateErr;
+    }
+    return safeId;
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    return safeId;
+  }
+}
+
+export async function deleteUserPersona(userId: string, personaId: string) {
+  const safeId = String(personaId || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (!safeId) return;
+  const path = `users/${userId}/personas/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'personas', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const GUEST_MEMORIES_KEY = 'lc_guest_memories_v1';
+const GUEST_PERSONAS_KEY = 'lc_guest_personas_v1';
+
+export function loadGuestMemories(): UserMemory[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(GUEST_MEMORIES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.id === 'string' && typeof item.text === 'string')
+      .map((item) => normalizeUserMemory(item.id, item, 'guest'))
+      .filter((m) => !!m.text)
+      .slice(0, MAX_USER_MEMORIES);
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestMemories(memories: UserMemory[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_MEMORIES_KEY, JSON.stringify(memories.slice(0, MAX_USER_MEMORIES)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadGuestPersonas(): CustomPersona[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(GUEST_PERSONAS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item.id === 'string' &&
+          typeof item.name === 'string' &&
+          typeof item.instructions === 'string'
+      )
+      .map((item) => normalizeCustomPersona(item.id, item, 'guest'))
+      .filter((p) => !!p.name && !!p.instructions)
+      .slice(0, MAX_CUSTOM_PERSONAS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestPersonas(personas: CustomPersona[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_PERSONAS_KEY, JSON.stringify(personas.slice(0, MAX_CUSTOM_PERSONAS)));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 

@@ -6,6 +6,8 @@ import {
   Hash,
   Plus,
   Check,
+  BookOpen,
+  ArrowRight,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -37,9 +39,9 @@ export const FOLDER_COLOR_SWATCH: Record<
     badgeBg: 'bg-stone-500/12 text-stone-700 dark:text-stone-300',
   },
   clay: {
-    dot: 'bg-[#C86B49]',
-    icon: 'text-[#C86B49] dark:text-[#E08A68]',
-    badgeBg: 'bg-[#C86B49]/14 text-[#A44F31] dark:text-[#EE9B7B]',
+    dot: 'bg-zinc-900 dark:bg-zinc-100',
+    icon: 'text-zinc-900 dark:text-zinc-100',
+    badgeBg: 'bg-zinc-500/12 text-zinc-900 dark:text-zinc-100',
   },
   amber: {
     dot: 'bg-amber-500',
@@ -77,6 +79,7 @@ interface ChatOrganizerModalProps {
   onClose: () => void;
   onUpdateChatMeta: (chatId: string, patch: { folderId?: string; tags?: string[] }) => void;
   onCreateFolder: (name: string, color: FolderColor) => Promise<ChatFolder | null>;
+  onOpenProjectWorkspace?: (folder: ChatFolder) => void;
 }
 
 export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
@@ -88,6 +91,7 @@ export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
   onClose,
   onUpdateChatMeta,
   onCreateFolder,
+  onOpenProjectWorkspace,
 }) => {
   const tr = lang === 'tr';
   const [tagInput, setTagInput] = useState('');
@@ -161,25 +165,28 @@ export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: LIQUID_EASE }}
           onClick={onClose}
-          className="fixed inset-0 z-[72] bg-black/45 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[72] bg-black/45 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4"
         >
           <motion.div
             key="chat-organizer-dialog"
-            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.985 }}
+            exit={{ opacity: 0, y: 10, scale: 0.985 }}
             transition={{ duration: 0.18, ease: LIQUID_EASE }}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label={tr ? 'Sohbeti Düzenle' : 'Organize Chat'}
-            className="surface-3d-elevated w-full max-w-md rounded-2xl bg-[var(--bg)] border border-[var(--bd)] overflow-hidden"
+            className="surface-3d-elevated w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[var(--bg)] border border-[var(--bd)] overflow-hidden"
           >
+            <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center">
+              <span className="w-10 h-1 rounded-full bg-[var(--bd)]" aria-hidden="true" />
+            </div>
             {/* Header */}
             <div className="px-5 py-3.5 border-b border-[var(--bd)] flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-[14px] font-semibold text-[var(--tx)] truncate">
-                  {tr ? 'Klasör ve Etiketler' : 'Folder & Tags'}
+                  {tr ? 'Proje ve Etiketler' : 'Project & Tags'}
                 </h3>
                 <p className="text-[11.5px] text-[var(--mut)] truncate">{chatTitle}</p>
               </div>
@@ -278,7 +285,7 @@ export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
                         key={f.id}
                         type="button"
                         onClick={() => onUpdateChatMeta(chat.id, { folderId: f.id })}
-                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer text-left ${
+                        className={`min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer text-left ${
                           selected
                             ? 'bg-[var(--card)] border-[var(--tx)]/35 text-[var(--tx)] font-medium'
                             : 'bg-[var(--card)]/50 border-[var(--bd)] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--card)]'
@@ -293,6 +300,38 @@ export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
                     );
                   })}
                 </div>
+
+                {(() => {
+                  const activeFolder = folders.find((f) => f.id === currentFolderId);
+                  if (!activeFolder || !onOpenProjectWorkspace) return null;
+                  const docsCount = activeFolder.docs?.length || 0;
+                  const hasRules = Boolean(activeFolder.instructions?.trim());
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenProjectWorkspace(activeFolder);
+                      }}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[var(--surf)] hover:bg-[var(--bd)]/55 border border-[var(--bd)] flex items-center justify-between gap-2 text-xs text-[var(--tx)] transition-colors cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <BookOpen className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                        <span className="truncate font-medium">
+                          {tr ? 'Proje kuralları ve belgeler' : 'Project rules & docs'}
+                        </span>
+                        {(hasRules || docsCount > 0) && (
+                          <span className="text-[11px] text-[var(--mut)] shrink-0 tabular-nums">
+                            · {hasRules ? (tr ? 'Kurallar' : 'Rules') : ''}
+                            {hasRules && docsCount > 0 ? ', ' : ''}
+                            {docsCount > 0 ? `${docsCount} ${tr ? 'belge' : docsCount === 1 ? 'doc' : 'docs'}` : ''}
+                          </span>
+                        )}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Tags Manager */}
@@ -388,11 +427,11 @@ export const ChatOrganizerModal: React.FC<ChatOrganizerModalProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-[var(--bd)] bg-[var(--surf)]/40 flex justify-end">
+            <div className="px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[var(--bd)] bg-[var(--surf)]/40 flex justify-end">
               <button
                 type="button"
                 onClick={onClose}
-                className="h-8 px-4 rounded-xl bg-[var(--tx)] text-[var(--bg)] text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                className="min-h-[40px] sm:min-h-[32px] px-4 rounded-xl bg-[var(--tx)] text-[var(--bg)] text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
               >
                 {tr ? 'Tamam' : 'Done'}
               </button>

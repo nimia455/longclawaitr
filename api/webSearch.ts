@@ -656,17 +656,23 @@ async function fetchPageExcerpt(url: string, query: string): Promise<string | nu
       html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
     const metaDesc = metaDescMatch ? stripTags(metaDescMatch[1]) : '';
 
-    const cleanedHtml = html
+    const articleMatch =
+      html.match(/<article(?:\s[^>]*)?>([\s\S]*?)<\/article>/i) ||
+      html.match(/<main(?:\s[^>]*)?>([\s\S]*?)<\/main>/i);
+    const bodyScope = articleMatch && articleMatch[1].length > 500 ? articleMatch[1] : html;
+
+    const cleanedHtml = bodyScope
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
       .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+      .replace(/<aside[\s\S]*?<\/aside>/gi, ' ')
       .replace(/<header[\s\S]*?<\/header>/gi, ' ')
       .replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
 
     const queryTerms = extractQueryTerms(query);
     const blocks: Array<{ text: string; score: number; order: number }> = [];
-    const blockMatches = cleanedHtml.matchAll(/<(?:p|h2|h3|li|tr)(?:\s[^>]*)?>([\s\S]*?)<\/(?:p|h2|h3|li|tr)>/gi);
+    const blockMatches = cleanedHtml.matchAll(/<(?:p|h2|h3|li|tr|dd)(?:\s[^>]*)?>([\s\S]*?)<\/(?:p|h2|h3|li|tr|dd)>/gi);
     let idx = 0;
     for (const bm of blockMatches) {
       const txt = stripTags(bm[1]);
@@ -721,17 +727,87 @@ async function fetchPageExcerpt(url: string, query: string): Promise<string | nu
   }
 }
 
-function deduplicateResults(items: WebSearchResult[], limit = 10): WebSearchResult[] {
+const HIGH_AUTHORITY_DOMAINS = [
+  'wikipedia.org',
+  'reuters.com',
+  'apnews.com',
+  'bbc.com',
+  'bbc.co.uk',
+  'theguardian.com',
+  'nytimes.com',
+  'bloomberg.com',
+  'cnbc.com',
+  'techcrunch.com',
+  'theverge.com',
+  'arstechnica.com',
+  'github.com',
+  'developer.mozilla.org',
+  'stackoverflow.com',
+  'open-meteo.com',
+  'coingecko.com',
+  'exchangerate-api.com',
+  'aa.com.tr',
+  'trthaber.com',
+  'ntv.com.tr',
+  'resmigazete.gov.tr',
+  'tcmb.gov.tr',
+  'tuik.gov.tr',
+];
+
+function scoreSearchResult(item: WebSearchResult, queryTerms: string[], originalIdx: number): number {
+  let score = Math.max(0, 12 - originalIdx * 0.7);
+  const host = hostnameLabel(item.url).toLowerCase();
+  if (
+    host.endsWith('.gov') ||
+    host.endsWith('.gov.tr') ||
+    host.endsWith('.edu') ||
+    HIGH_AUTHORITY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))
+  ) {
+    score += 4.5;
+  }
+  if (host.includes('pinterest.') || host.includes('quora.com')) {
+    score -= 3;
+  }
+  const titleLower = item.title.toLowerCase();
+  const snippetLower = item.snippet.toLowerCase();
+  for (const term of queryTerms) {
+    if (titleLower.includes(term)) score += 2.2;
+    if (snippetLower.includes(term)) score += 1.2;
+  }
+  if (item.publishedAt) score += 1.0;
+  if (item.snippet.length >= 120) score += 1.2;
+  return score;
+}
+
+function deduplicateResults(items: WebSearchResult[], query = '', limit = 10): WebSearchResult[] {
   const seen = new Set<string>();
-  const out: WebSearchResult[] = [];
+  const unique: Array<{ item: WebSearchResult; idx: number }> = [];
   for (const item of items) {
     const normUrl = item.url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
     if (seen.has(normUrl)) continue;
     seen.add(normUrl);
-    out.push(item);
-    if (out.length >= limit) break;
+    unique.push({ item, idx: unique.length });
   }
-  return out;
+  const queryTerms = extractQueryTerms(query);
+  if (queryTerms.length > 0 && unique.length > 2) {
+    // Keep top live API hits (weather/crypto/fx) pinned first, rank web hits by relevance & authority
+    const pinned = unique.filter(
+      ({ item }) =>
+        item.source === 'open-meteo.com' ||
+        item.source === 'coingecko.com' ||
+        item.source === 'exchangerate-api.com'
+    );
+    const pinnedSet = new Set(pinned.map((p) => p.item.url));
+    const rest = unique
+      .filter((u) => !pinnedSet.has(u.item.url))
+      .sort(
+        (a, b) =>
+          scoreSearchResult(b.item, queryTerms, b.idx) -
+          scoreSearchResult(a.item, queryTerms, a.idx)
+      );
+    return [...pinned, ...rest].slice(0, limit).map((u) => u.item);
+  }
+  return unique.slice(0, limit).map((u) => u.item);
 }
 
 export async function executeLiveWebSearch(
@@ -818,7 +894,7 @@ export async function executeLiveWebSearch(
     merged.push(...ddgResults);
   }
 
-  const deduped = deduplicateResults(merged, 10);
+  const deduped = deduplicateResults(merged, query, 10);
 
   // Enrich up to 4 non-Google-News web hits in parallel using query-aware factual excerpt extraction
   const candidatesToEnrich = deduped
@@ -865,7 +941,7 @@ export async function executeLiveWebSearch(
 export function shouldQuickSearchForVoice(transcript: string): boolean {
   const q = transcript.trim();
   if (q.length < 6) return false;
-  return /(?<![\p{L}\p{N}])(weather|forecast|temperature|hava\s*durumu|hava|kaç\s*derece|sıcaklık|news|latest|headlines|haber|haberler|son\s*dakika|bitcoin|btc|ethereum|eth|stock|price|dolar|euro|exchange\s*rate|kur|kuru|score|match|won|winner|maç|skoru|who\s+is\s+the\s+(current|new)\s+(president|ceo|prime\s+minister|champion)|şu\s*an|güncel)(?![\p{L}\p{N}])/iu.test(
+  return /(?<![\p{L}\p{N}])(weather|forecast|temperature|hava\s*durumu|hava|kaç\s*derece|sıcaklık|news|latest|headlines|happened|update|released|launch|haber|haberler|son\s*dakika|gündem|ne\s*oldu|bitcoin|btc|ethereum|eth|crypto|stock|share|price|cost|worth|gold|altın|dolar|euro|sterlin|exchange\s*rate|kur|kuru|fiyat|fiyatı|kaç\s*tl|ne\s*kadar|score|match|game|won|winner|champion|maç|skoru|kim\s*kazandı|şampiyon|who\s+is\s+the\s+(current|new)\s+(president|ceo|prime\s+minister|champion|coach|manager)|what\s+is\s+the\s+latest|current|today|yesterday|right\s+now|2025|2026|2027|şu\s*an|güncel|bugün|dün|yarın|yeni\s*sürüm|çıktı\s*mı)(?![\p{L}\p{N}])/iu.test(
     q
   );
 }

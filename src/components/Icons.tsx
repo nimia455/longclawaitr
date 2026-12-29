@@ -76,9 +76,9 @@ export function Clawing13UltraLogo({ className = 'w-[19px] h-[19px]' }: { classN
       <AccentRings strokeWidth={3.55} color1="#7C3AED" color2="#A855F7" opacity1={1} opacity2={0.92} />
       <path
         d="M25.6 1.5L26.85 4.95L30.3 6.2L26.85 7.45L25.6 10.9L24.35 7.45L20.9 6.2L24.35 4.95L25.6 1.5Z"
-        fill="#F59E0B"
+        fill="#38BDF8"
       />
-      <circle cx="16" cy="16" r="1.95" fill="#F59E0B" />
+      <circle cx="16" cy="16" r="1.95" fill="#38BDF8" />
     </svg>
   );
 }
@@ -86,10 +86,10 @@ export function Clawing13UltraLogo({ className = 'w-[19px] h-[19px]' }: { classN
 export function Clawing13ProLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <AccentRings strokeWidth={3.5} color1="#D97757" color2="#EA580C" opacity1={1} opacity2={0.88} />
+      <AccentRings strokeWidth={3.5} color1="#2563EB" color2="#60A5FA" opacity1={1} opacity2={0.88} />
       <path
         d="M25.7 2.8L26.55 5.15L28.9 6.0L26.55 6.85L25.7 9.2L24.85 6.85L22.5 6.0L24.85 5.15L25.7 2.8Z"
-        fill="#F59E0B"
+        fill="#38BDF8"
       />
     </svg>
   );
@@ -98,10 +98,10 @@ export function Clawing13ProLogo({ className = 'w-[19px] h-[19px]' }: { classNam
 export function Clawing13LowLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <AccentRings strokeWidth={3.4} color1="#F59E0B" color2="#EAB308" opacity1={0.96} opacity2={0.78} />
+      <AccentRings strokeWidth={3.4} color1="#06B6D4" color2="#38BDF8" opacity1={0.96} opacity2={0.78} />
       <path
         d="M17.1 11.4L13.3 16.5H16.2L15.1 20.6L18.9 15.5H16.0L17.1 11.4Z"
-        fill="#F97316"
+        fill="#0EA5E9"
       />
     </svg>
   );
@@ -130,8 +130,8 @@ export function Clawing12ProLogo({ className = 'w-[19px] h-[19px]' }: { classNam
 export function ClawingUltraLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <AccentRings strokeWidth={3.45} color1="#B45309" color2="#D97706" opacity1={0.95} opacity2={0.82} />
-      <circle cx="16" cy="16" r="2.05" fill="#F59E0B" />
+      <AccentRings strokeWidth={3.45} color1="#3F3F46" color2="#71717A" opacity1={0.95} opacity2={0.82} />
+      <circle cx="16" cy="16" r="2.05" fill="#71717A" />
     </svg>
   );
 }
@@ -147,7 +147,7 @@ export function Clawing11ProLogo({ className = 'w-[19px] h-[19px]' }: { classNam
 export function ClawingProLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <AccentRings strokeWidth={3.4} color1="#C26543" color2="#E08B67" opacity1={1} opacity2={0.8} />
+      <AccentRings strokeWidth={3.4} color1="#52525B" color2="#A1A1AA" opacity1={1} opacity2={0.8} />
     </svg>
   );
 }
@@ -208,7 +208,7 @@ export function AutoModelLogo({ className = 'w-[19px] h-[19px]' }: { className?:
         strokeWidth="1.65"
         strokeLinejoin="round"
       />
-      <circle cx="12" cy="12" r="1.75" fill="#F59E0B" />
+      <circle cx="12" cy="12" r="1.75" fill="#6366F1" />
     </svg>
   );
 }
@@ -216,10 +216,10 @@ export function AutoModelLogo({ className = 'w-[19px] h-[19px]' }: { className?:
 export function ShinaLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <AccentRings strokeWidth={3.5} color1="#F43F5E" color2="#FB923C" opacity1={1} opacity2={0.9} />
+      <AccentRings strokeWidth={3.5} color1="#EC4899" color2="#A855F7" opacity1={1} opacity2={0.9} />
       <path
         d="M25.7 2.4L26.6 5.0L29.2 5.9L26.6 6.8L25.7 9.4L24.8 6.8L22.2 5.9L24.8 5.0L25.7 2.4Z"
-        fill="#F59E0B"
+        fill="#A855F7"
       />
     </svg>
   );
@@ -405,7 +405,7 @@ export function OpenAILogo({ className = 'w-[19px] h-[19px]' }: { className?: st
 
 export function ClaudeLogo({ className = 'w-[19px] h-[19px]' }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="#D97757" aria-hidden="true">
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.273-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" />
     </svg>
   );
@@ -637,3 +637,20 @@ export function GoogleMapsIcon({ className = 'w-5 h-5' }: { className?: string }
     </svg>
   );
 }
+
+export function LinuxMintLogo({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" role="img" aria-label="Linux Mint">
+      <circle cx="12" cy="12" r="12" fill="#61B64C" />
+      <g transform="translate(1.44 1.44) scale(0.88)">
+        <path
+          fill="#FFFFFF"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M5.438 5.906v8.438c0 2.06 1.69 3.75 3.75 3.75h5.625c2.06 0 3.75-1.69 3.75-3.75V9.656a2.827 2.827 0 0 0-2.813-2.812 2.8 2.8 0 0 0-1.875.737A2.8 2.8 0 0 0 12 6.844a2.827 2.827 0 0 0-2.812 2.812v4.688h1.875V9.656c0-.529.408-.937.937-.937s.938.408.938.937v4.688h1.875V9.656c0-.529.408-.937.937-.937s.938.408.938.937v4.688a1.86 1.86 0 0 1-1.875 1.875H9.188a1.86 1.86 0 0 1-1.875-1.875V5.906ZM12 0C5.384 0 0 5.384 0 12s5.384 12 12 12 12-5.384 12-12S18.616 0 12 0m0 1.875A10.11 10.11 0 0 1 22.125 12 10.11 10.11 0 0 1 12 22.125 10.11 10.11 0 0 1 1.875 12 10.11 10.11 0 0 1 12 1.875"
+        />
+      </g>
+    </svg>
+  );
+}
+

@@ -3,14 +3,17 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   BookMarked,
   Bot,
+  Brain,
   CalendarClock,
   Check,
   Code2,
   Copy,
+  CornerDownRight,
   Download,
   FolderPlus,
   Globe,
   Image as ImageIcon,
+  Loader2,
   MessageSquare,
   Moon,
   Pin,
@@ -24,7 +27,8 @@ import {
   Telescope,
   X,
 } from 'lucide-react';
-import { ChatFolder, ChatSession, SavedPrompt } from '../lib/firebase';
+import { ChatFolder, ChatMessage, ChatSession, SavedPrompt } from '../lib/firebase';
+import { apiUrl } from '../lib/api';
 import { Language } from '../lib/i18n';
 import {
   ChatDepth,
@@ -59,12 +63,17 @@ interface CommandPaletteProps {
   deepResearchMode: boolean;
   imageMode: boolean;
   canUseImageGen: boolean;
+  initialQuery?: string;
   onSelectChat: (id: string) => void;
+  onJumpToMessage?: (chatId: string, messageId: string) => void;
   onNewChat: () => void;
   onOpenCodeSpace?: () => void;
   onOpenPromptLibrary?: () => void;
   onUseSavedPrompt?: (prompt: SavedPrompt) => void;
   onOpenNewFolder?: () => void;
+  onOpenPersonalization?: (tab?: 'memory' | 'personas') => void;
+  activePersonaName?: string;
+  activeMemoryCount?: number;
   onSelectModel: (id: ChatModelId) => void;
   onSelectDepth: (d: ChatDepth) => void;
   onToggleTheme: () => void;
@@ -82,9 +91,12 @@ interface CommandPaletteProps {
 
 interface PaletteItem {
   id: string;
-  group: 'actions' | 'prompts' | 'chats' | 'models' | 'depth';
+  group: 'messages' | 'actions' | 'prompts' | 'chats' | 'models' | 'depth';
   label: string;
   subtitle?: string;
+  metaRight?: string;
+  isSemanticMatch?: boolean;
+  multilineSubtitle?: boolean;
   keywords?: string;
   shortcut?: string;
   active?: boolean;
@@ -92,17 +104,94 @@ interface PaletteItem {
   run: () => void;
 }
 
-function findMatchingSnippet(chat: ChatSession, q: string): string | undefined {
+interface SemanticApiHit {
+  chatId: string;
+  messageId: string;
+  score: number;
+  matchType: 'semantic' | 'hybrid';
+}
+
+function cleanSnippetText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, (block) => {
+      const inner = block.replace(/^```[^\n]*\n?/, '').replace(/```$/, '');
+      return inner.replace(/\s+/g, ' ').trim().slice(0, 140);
+    })
+    .replace(/[#*_`>~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractMessageSnippet(content: string, query: string): string {
+  const cleaned = cleanSnippetText(content);
+  if (!cleaned) return '';
+  const q = query.trim().toLowerCase();
+  if (!q) return cleaned.slice(0, 130);
+
+  const lower = cleaned.toLowerCase();
+  let idx = lower.indexOf(q);
+  let matchLen = q.length;
+  if (idx === -1) {
+    const terms = q.split(/\s+/).filter((t) => t.length >= 2);
+    for (const term of terms) {
+      const tIdx = lower.indexOf(term);
+      if (tIdx !== -1) {
+        idx = tIdx;
+        matchLen = term.length;
+        break;
+      }
+    }
+  }
+
+  if (idx === -1) {
+    return cleaned.length > 135 ? `${cleaned.slice(0, 135).trim()}…` : cleaned;
+  }
+
+  const start = Math.max(0, idx - 38);
+  const end = Math.min(cleaned.length, idx + matchLen + 88);
+  const slice = cleaned.slice(start, end).trim();
+  return `${start > 0 ? '…' : ''}${slice}${end < cleaned.length ? '…' : ''}`;
+}
+
+function renderHighlightedSnippet(text: string, query: string): React.ReactNode {
+  const terms = query
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+    .slice(0, 5);
+  if (terms.length === 0) return text;
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = text.split(regex);
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <span key={idx} className="font-semibold text-[var(--tx)]">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+}
+
+function findMatchingMessageHit(
+  chat: ChatSession,
+  q: string
+): { message: ChatMessage; snippet: string } | undefined {
   if (!q) return undefined;
   const lower = q.toLowerCase();
+  const terms = lower.split(/\s+/).filter((t) => t.length >= 2);
   for (let i = (chat.messages?.length || 0) - 1; i >= 0; i--) {
-    const content = chat.messages[i]?.content || '';
-    const idx = content.toLowerCase().indexOf(lower);
-    if (idx !== -1) {
-      const start = Math.max(0, idx - 26);
-      const end = Math.min(content.length, idx + q.length + 52);
-      const raw = content.slice(start, end).replace(/\s+/g, ' ').trim();
-      return `${start > 0 ? '…' : ''}${raw}${end < content.length ? '…' : ''}`;
+    const msg = chat.messages[i];
+    const content = msg?.content || '';
+    const lowerContent = content.toLowerCase();
+    const exactHit = lowerContent.includes(lower);
+    const allTermsHit = terms.length >= 2 && terms.every((t) => lowerContent.includes(t));
+    if (exactHit || allTermsHit) {
+      return {
+        message: msg,
+        snippet: extractMessageSnippet(content, q),
+      };
     }
   }
   return undefined;
@@ -126,12 +215,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   deepResearchMode,
   imageMode,
   canUseImageGen,
+  initialQuery = '',
   onSelectChat,
+  onJumpToMessage,
   onNewChat,
   onOpenCodeSpace,
   onOpenPromptLibrary,
   onUseSavedPrompt,
   onOpenNewFolder,
+  onOpenPersonalization,
+  activePersonaName,
+  activeMemoryCount = 0,
   onSelectModel,
   onSelectDepth,
   onToggleTheme,
@@ -150,17 +244,129 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const isTr = lang === 'tr';
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [semanticHits, setSemanticHits] = useState<SemanticApiHit[]>([]);
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const semanticCacheRef = useRef<Map<string, SemanticApiHit[]>>(new Map());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      setQuery('');
+      setQuery(initialQuery || '');
       setSelectedIdx(0);
-      const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+      setSemanticHits([]);
+      setSemanticLoading(false);
+      const timer = window.setTimeout(() => {
+        inputRef.current?.focus();
+        if (initialQuery) {
+          inputRef.current?.setSelectionRange(initialQuery.length, initialQuery.length);
+        }
+      }, 20);
       return () => window.clearTimeout(timer);
     }
-  }, [open]);
+  }, [open, initialQuery]);
+
+  // Build compact high-signal candidate pool across all conversations for semantic embedding search
+  const semanticCandidates = useMemo(() => {
+    const pool: Array<{
+      chatId: string;
+      messageId: string;
+      role: 'user' | 'assistant';
+      chatTitle: string;
+      text: string;
+    }> = [];
+    for (const chat of chats) {
+      const msgs = chat.messages || [];
+      if (msgs.length === 0) continue;
+      const title = chat.title || (isTr ? 'Yeni sohbet' : 'New chat');
+      // Walk newest messages first inside each chat so recent & substantive answers are prioritized
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i];
+        if (!m?.id || !m?.content) continue;
+        const cleaned = cleanSnippetText(m.content);
+        if (cleaned.length < 18) continue;
+        pool.push({
+          chatId: chat.id,
+          messageId: m.id,
+          role: m.role === 'user' ? 'user' : 'assistant',
+          chatTitle: title.slice(0, 100),
+          text: cleaned.slice(0, 560),
+        });
+        if (pool.length >= 76) return pool;
+      }
+    }
+    return pool;
+  }, [chats, isTr]);
+
+  // Debounced AI semantic cross-chat search via POST /api/search-chats (gemini-embedding-2)
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 3 || semanticCandidates.length === 0) {
+      setSemanticHits([]);
+      setSemanticLoading(false);
+      return;
+    }
+
+    const cacheKey = `${trimmed.toLowerCase()}|${semanticCandidates.length}`;
+    const cached = semanticCacheRef.current.get(cacheKey);
+    if (cached) {
+      setSemanticHits(cached);
+      setSemanticLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSemanticLoading(true);
+    const debounceTimer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(apiUrl('/api/search-chats'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: trimmed,
+            candidates: semanticCandidates,
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          setSemanticHits([]);
+          return;
+        }
+        const data = await res.json();
+        const hits: SemanticApiHit[] = Array.isArray(data?.results)
+          ? data.results.filter(
+              (h: any): h is SemanticApiHit =>
+                h &&
+                typeof h.chatId === 'string' &&
+                typeof h.messageId === 'string' &&
+                typeof h.score === 'number'
+            )
+          : [];
+        if (!controller.signal.aborted) {
+          semanticCacheRef.current.set(cacheKey, hits);
+          if (semanticCacheRef.current.size > 40) {
+            const oldest = semanticCacheRef.current.keys().next().value;
+            if (oldest) semanticCacheRef.current.delete(oldest);
+          }
+          setSemanticHits(hits);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setSemanticHits([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSemanticLoading(false);
+        }
+      }
+    }, 320);
+
+    return () => {
+      window.clearTimeout(debounceTimer);
+      controller.abort();
+    };
+  }, [open, query, semanticCandidates]);
 
   const items = useMemo<PaletteItem[]>(() => {
     const trimmed = query.trim();
@@ -214,6 +420,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               keywords: 'prompt library template saved istem kutuphane sablon',
               icon: <BookMarked className="w-4 h-4" />,
               run: onOpenPromptLibrary,
+            },
+          ]
+        : []),
+      ...(onOpenPersonalization
+        ? [
+            {
+              id: 'act-personal-memory',
+              group: 'actions' as const,
+              label: isTr ? 'Kişisel Hafızayı Yönet' : 'Manage Personal Memory',
+              subtitle: isTr
+                ? `${activeMemoryCount} aktif bilgi Longclaw yanıtlarına ekleniyor`
+                : `${activeMemoryCount} active facts shaping Longclaw replies`,
+              keywords: 'memory remember personal context profile hafiza hatirla kisisel',
+              icon: <Brain className="w-4 h-4 text-[var(--editorial-accent)]" />,
+              run: () => onOpenPersonalization('memory'),
+            },
+            {
+              id: 'act-switch-persona',
+              group: 'actions' as const,
+              label: isTr ? 'Kişilik (Persona) Değiştir' : 'Switch AI Persona',
+              subtitle: activePersonaName
+                ? isTr
+                  ? `Aktif: ${activePersonaName}`
+                  : `Active: ${activePersonaName}`
+                : isTr
+                  ? 'Hazır ve özel yapay zekâ kişilikleri'
+                  : 'Built-in & custom AI personas',
+              keywords: 'persona role tone custom assistant kisilik rol ton ozel',
+              icon: <Sparkles className="w-4 h-4" />,
+              run: () => onOpenPersonalization('personas'),
             },
           ]
         : []),
@@ -379,6 +615,102 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       result.push(...promptCandidates.slice(0, q ? 8 : 4));
     }
 
+    // 1.8 Matched Messages across ALL chats (instant exact keyword matches + AI semantic embedding hits)
+    if (trimmed.length >= 2) {
+      const chatById = new Map(chats.map((c) => [c.id, c]));
+      const seenMsgKeys = new Set<string>();
+      const messageItems: PaletteItem[] = [];
+      const queryTerms = q.split(/\s+/).filter((t) => t.length >= 2);
+
+      const jumpOrSelect = (chatId: string, messageId: string) => {
+        if (onJumpToMessage) {
+          onJumpToMessage(chatId, messageId);
+        } else {
+          onSelectChat(chatId);
+        }
+      };
+
+      const pushMessageItem = (
+        chat: ChatSession,
+        msg: ChatMessage,
+        kind: 'exact' | 'semantic' | 'hybrid'
+      ) => {
+        const key = `${chat.id}:${msg.id}`;
+        if (seenMsgKeys.has(key)) return;
+        seenMsgKeys.add(key);
+
+        const chatTitle =
+          !chat.title || chat.title === 'Yeni sohbet' || chat.title === 'New chat'
+            ? isTr
+              ? 'Yeni sohbet'
+              : 'New chat'
+            : chat.title;
+        const roleLabel =
+          msg.role === 'assistant'
+            ? 'Longclaw'
+            : isTr
+              ? 'Sen'
+              : 'You';
+        const snippet = extractMessageSnippet(msg.content || '', trimmed);
+        if (!snippet) return;
+
+        const isSemantic = kind === 'semantic';
+        messageItems.push({
+          id: `msg-${key}`,
+          group: 'messages',
+          label: `${chatTitle} · ${roleLabel}`,
+          subtitle: snippet,
+          metaRight: isSemantic
+            ? isTr
+              ? 'Anlamsal'
+              : 'Semantic'
+            : isTr
+              ? 'Atla'
+              : 'Jump',
+          isSemanticMatch: isSemantic,
+          multilineSubtitle: true,
+          icon: isSemantic ? (
+            <Sparkles className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
+          ) : (
+            <CornerDownRight className="w-3.5 h-3.5" />
+          ),
+          run: () => jumpOrSelect(chat.id, msg.id),
+        });
+      };
+
+      // Instant exact/multi-term keyword message scan (0ms)
+      for (const chat of chats) {
+        const msgs = chat.messages || [];
+        let perChatExact = 0;
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          const msg = msgs[i];
+          if (!msg?.id || !msg?.content) continue;
+          const lower = msg.content.toLowerCase();
+          const exactHit = lower.includes(q);
+          const allTermsHit =
+            queryTerms.length >= 2 && queryTerms.every((t) => lower.includes(t));
+          if (exactHit || allTermsHit) {
+            pushMessageItem(chat, msg, 'exact');
+            perChatExact += 1;
+            if (perChatExact >= 2 || messageItems.length >= 6) break;
+          }
+        }
+        if (messageItems.length >= 6) break;
+      }
+
+      // Merge AI Semantic hits from gemini-embedding-2 (surfaces conceptual matches missed by keywords)
+      for (const hit of semanticHits) {
+        const chat = chatById.get(hit.chatId);
+        if (!chat) continue;
+        const msg = (chat.messages || []).find((m) => m.id === hit.messageId);
+        if (!msg) continue;
+        pushMessageItem(chat, msg, hit.matchType);
+        if (messageItems.length >= 9) break;
+      }
+
+      result.push(...messageItems);
+    }
+
     // 2. Conversations (search title, folder name, #tags, and message content)
     const folderNameMap = new Map(folders.map((f) => [f.id, f.name]));
     const chatCandidates: PaletteItem[] = [];
@@ -396,8 +728,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       const folderHit = !!q && !!folderName && folderName.toLowerCase().includes(q);
       const tagHit =
         !!q && chatTags.some((t) => t.toLowerCase().includes(normalizedTagQ));
-      const snippet = q ? findMatchingSnippet(chat, trimmed) : undefined;
-      if (!q || titleHit || folderHit || tagHit || snippet) {
+      const matchedMsgHit = q ? findMatchingMessageHit(chat, trimmed) : undefined;
+      if (!q || titleHit || folderHit || tagHit || matchedMsgHit) {
         const msgCount = chat.messages?.length || 0;
         const metaParts: string[] = [];
         if (folderName) metaParts.push(folderName);
@@ -417,18 +749,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: `chat-${chat.id}`,
           group: 'chats',
           label: title,
-          subtitle: snippet || metaParts.join(' · '),
+          subtitle: matchedMsgHit?.snippet || metaParts.join(' · '),
           active: chat.id === currentChatId,
           icon: chat.pin ? (
             <Pin className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
           ) : (
             <MessageSquare className="w-3.5 h-3.5" />
           ),
-          run: () => onSelectChat(chat.id),
+          run: () => {
+            if (matchedMsgHit?.message?.id && onJumpToMessage) {
+              onJumpToMessage(chat.id, matchedMsgHit.message.id);
+            } else {
+              onSelectChat(chat.id);
+            }
+          },
         });
       }
     }
-    result.push(...chatCandidates.slice(0, q ? 10 : 6));
+    result.push(...chatCandidates.slice(0, q ? 8 : 6));
 
     // 3. Reasoning Depth
     const isUltraCode = isUltraCodeModel(selectedModel);
@@ -520,6 +858,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onOpenPromptLibrary,
     onUseSavedPrompt,
     onOpenNewFolder,
+    onOpenPersonalization,
+    activePersonaName,
+    activeMemoryCount,
     onExportMarkdown,
     onCopyMarkdown,
     onPrintChat,
@@ -532,12 +873,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onToggleLang,
     onOpenSettings,
     onSelectChat,
+    onJumpToMessage,
     onSelectDepth,
     onSelectModel,
+    semanticHits,
   ]);
 
   const groupLabels: Record<PaletteItem['group'], string> = isTr
     ? {
+        messages: 'Eşleşen Mesajlar ve Yanıtlar',
         actions: 'Hızlı İşlemler',
         prompts: 'Kayıtlı İstemler',
         chats: 'Sohbetler',
@@ -545,6 +889,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         models: 'Modeller',
       }
     : {
+        messages: 'Matched Answers & Messages',
         actions: 'Quick Actions',
         prompts: 'Saved Prompts',
         chats: 'Conversations',
@@ -554,7 +899,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const orderedItems = useMemo(() => {
     const groupedOrder: PaletteItem['group'][] = query.trim()
-      ? ['chats', 'prompts', 'actions', 'models', 'depth']
+      ? ['messages', 'chats', 'prompts', 'actions', 'models', 'depth']
       : ['actions', 'prompts', 'chats', 'models', 'depth'];
 
     const list: Array<{ item: PaletteItem; flatIndex: number; showHeader: boolean }> = [];
@@ -644,11 +989,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   isTr
-                    ? 'Sohbetlerde ara, model değiştir veya komut çalıştır…'
-                    : 'Search chats, switch models, or run an action…'
+                    ? 'Tüm sohbetlerde anlamla ara, mesaja atla veya komut çalıştır…'
+                    : 'Search answers by meaning across chats, or run a command…'
                 }
                 className="flex-1 bg-transparent text-[14.5px] text-[var(--tx)] placeholder:text-[var(--mut)] outline-none min-w-0"
               />
+              {semanticLoading && (
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--mut)] shrink-0"
+                  aria-live="polite"
+                >
+                  <Loader2 className="w-3 h-3 animate-spin text-[var(--editorial-accent)]" />
+                  <span className="hidden sm:inline">
+                    {isTr ? 'Anlamsal…' : 'Semantic…'}
+                  </span>
+                </span>
+              )}
               {query && (
                 <button
                   type="button"
@@ -672,10 +1028,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <div ref={listRef} className="overflow-y-auto px-2 py-2 flex-1 scroll-touch-smooth">
               {orderedItems.length === 0 ? (
                 <div className="py-12 text-center space-y-1.5">
-                  <Sparkles className="w-5 h-5 text-[var(--mut)]/60 mx-auto" />
-                  <p className="text-xs text-[var(--mut)]">
-                    {isTr ? 'Eşleşen sohbet veya komut bulunamadı.' : 'No matching chats or commands.'}
-                  </p>
+                  {semanticLoading ? (
+                    <>
+                      <Loader2 className="w-5 h-5 text-[var(--editorial-accent)] animate-spin mx-auto" />
+                      <p className="text-xs text-[var(--mut)]">
+                        {isTr
+                          ? 'Eski sohbetlerde anlamsal olarak aranıyor…'
+                          : 'Searching past answers by meaning…'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-5 h-5 text-[var(--mut)]/60 mx-auto" />
+                      <p className="text-xs text-[var(--mut)]">
+                        {isTr ? 'Eşleşen sohbet, yanıt veya komut bulunamadı.' : 'No matching chats, answers, or commands.'}
+                      </p>
+                    </>
+                  )}
                 </div>
               ) : (
                 orderedItems.map(({ item, flatIndex, showHeader }) => {
@@ -684,11 +1053,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <React.Fragment key={item.id}>
                       {showHeader && (
                         <div
-                          className={`px-2.5 pb-1 text-[11px] font-medium text-[var(--mut)] select-none ${
+                          className={`px-2.5 pb-1 text-[11px] font-medium text-[var(--mut)] select-none flex items-center justify-between ${
                             flatIndex === 0 ? 'pt-1' : 'pt-3 mt-1 border-t border-[var(--bd)]/55'
                           }`}
                         >
-                          {groupLabels[item.group]}
+                          <span>{groupLabels[item.group]}</span>
+                          {item.group === 'messages' && semanticHits.length > 0 && !semanticLoading && (
+                            <span className="inline-flex items-center gap-1 text-[10.5px] text-[var(--editorial-accent)] font-normal">
+                              <Sparkles className="w-2.5 h-2.5" />
+                              <span>{isTr ? 'Anlamsal arama aktif' : 'AI semantic active'}</span>
+                            </span>
+                          )}
                         </div>
                       )}
                       <button
@@ -696,15 +1071,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         data-palette-idx={flatIndex}
                         onMouseEnter={() => setSelectedIdx(flatIndex)}
                         onClick={() => executeItem(item)}
-                        className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                        className={`w-full flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-[var(--surf)] text-[var(--tx)]'
                             : 'text-[var(--tx)]/88 hover:bg-[var(--surf)]/65'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
                           <span
-                            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-lg ${
+                            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-lg mt-0.5 ${
                               isSelected ? 'text-[var(--tx)]' : 'text-[var(--mut)]'
                             }`}
                           >
@@ -715,14 +1090,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                               {item.label}
                             </div>
                             {item.subtitle && (
-                              <div className="text-[11.5px] text-[var(--mut)] truncate leading-snug mt-0.5">
-                                {item.subtitle}
+                              <div
+                                className={`text-[11.5px] text-[var(--mut)] leading-snug mt-0.5 ${
+                                  item.multilineSubtitle ? 'line-clamp-2' : 'truncate'
+                                }`}
+                              >
+                                {item.group === 'messages' && query.trim()
+                                  ? renderHighlightedSnippet(item.subtitle, query)
+                                  : item.subtitle}
                               </div>
                             )}
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 mt-0.5">
+                          {item.metaRight && (
+                            <span
+                              className={`text-[10.5px] font-medium ${
+                                item.isSemanticMatch
+                                  ? 'text-[var(--editorial-accent)]'
+                                  : 'text-[var(--mut)]'
+                              }`}
+                            >
+                              {item.metaRight}
+                            </span>
+                          )}
                           {item.active && (
                             <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
                           )}

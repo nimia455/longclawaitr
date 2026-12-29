@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
 import { FastDepthIcon, BalancedDepthIcon, DeepDepthIcon } from './Icons';
 import { Language } from '../lib/i18n';
-import { LIQUID_EASE, LIQUID_MORPH, LIQUID_TAP } from '../lib/motion';
+import { LIQUID_EASE, LIQUID_TAP } from '../lib/motion';
 
 export interface DepthAnswerItem {
   title: string;
@@ -214,27 +214,19 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
       ref={containerRef}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="border-y border-[var(--bd)]"
+      className="rounded-[24px] bg-[var(--surf)]/65 border border-[var(--bd)]/80 p-5 sm:p-8 space-y-6"
     >
-      {/* Interactive Hairline-Divided Depth Selector Bar */}
+      {/* Interactive Soft Segmented Depth Selector Bar (Pure Monochrome) */}
       <div
         role="tablist"
         aria-label={lang === 'tr' ? 'Düşünme derinliği' : 'Reasoning depth'}
         onKeyDown={handleKeyDown}
-        className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--bd)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--bd)]"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
       >
         {answers.map((d, i) => {
           const active = currentIdx === i;
           const Icon = depthIcons[i % depthIcons.length];
           const bars = i + 1;
-          const tierBarClass =
-            i === 0 ? 'bg-amber-600/85' : i === 1 ? 'bg-emerald-600/85' : 'bg-[var(--code-accent)]';
-          const tierTextClass =
-            i === 0
-              ? 'text-amber-700 dark:text-amber-400'
-              : i === 1
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-[var(--code-accent)]';
           return (
             <motion.button
               key={d.title}
@@ -244,28 +236,21 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
               whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
               transition={LIQUID_TAP}
               onClick={() => handleSelectDepth(i)}
-              className={`relative px-4 sm:px-5 first:sm:pl-0 last:sm:pr-0 py-4 text-left transition-colors cursor-pointer ${
-                active ? 'text-[var(--tx)]' : 'text-[var(--mut)] hover:text-[var(--tx)]'
+              className={`relative px-4 py-3.5 rounded-2xl text-left transition-all cursor-pointer border ${
+                active
+                  ? 'bg-[var(--bg)] border-[var(--bd)] text-[var(--tx)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+                  : 'bg-transparent border-transparent text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--bg)]/50'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="depths-active-tab-surface"
-                  transition={LIQUID_MORPH}
-                  className={`absolute inset-x-0 bottom-0 h-[2px] ${tierBarClass}`}
-                  aria-hidden="true"
-                />
-              )}
-
               <div className="relative z-10 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <Icon
                       className={`w-4 h-4 shrink-0 transition-colors ${
-                        active ? tierTextClass : 'text-[var(--mut)]'
+                        active ? 'text-[var(--tx)]' : 'text-[var(--mut)]'
                       }`}
                     />
-                    <span className="font-soft text-[15px] font-semibold tracking-tight whitespace-nowrap">
+                    <span className="text-[15px] font-medium tracking-[-0.01em] whitespace-nowrap">
                       {d.title}
                     </span>
                   </div>
@@ -281,13 +266,11 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
                       <motion.span
                         key={b}
                         animate={{
-                          opacity: filled ? (active ? 1 : 0.45) : 0.16,
+                          opacity: filled ? (active ? 1 : 0.42) : 0.14,
                           scaleY: active && filled ? 1 : 0.85,
                         }}
                         transition={{ duration: 0.24, ease: LIQUID_EASE }}
-                        className={`w-[3px] rounded-full origin-bottom ${
-                          active && filled ? tierBarClass : 'bg-[var(--tx)]'
-                        } ${heights[b]}`}
+                        className={`w-[3px] rounded-full origin-bottom bg-[var(--tx)] ${heights[b]}`}
                       />
                     );
                   })}
@@ -299,7 +282,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
       </div>
 
       {/* Animated Geometric Reasoning Stage */}
-      <div className="relative border-b border-[var(--bd)] py-6 overflow-hidden">
+      <div className="relative border-y border-[var(--bd)]/75 py-6 overflow-hidden">
         {/* Top micro-header inside stage */}
         <div className="flex items-center justify-between gap-3 mb-2">
           <div className="flex items-center gap-4 text-xs font-medium text-[var(--mut)] overflow-x-auto no-scrollbar">
@@ -334,7 +317,7 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
             onClick={() => setReplayNonce((n) => n + 1)}
             aria-label={copy.replayLabel}
             title={copy.replayLabel}
-            className="w-7 h-7 rounded-lg border border-[var(--bd)] bg-[var(--card)] text-[var(--mut)] hover:text-[var(--tx)] hover:border-[var(--tx)]/25 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full border border-[var(--bd)] bg-[var(--bg)] text-[var(--mut)] hover:text-[var(--tx)] hover:border-[var(--tx)]/25 flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -886,9 +869,9 @@ export function DepthsShowcase({ prompt, answers, lang }: DepthsShowcaseProps) {
       </div>
 
       {/* Synchronized Live Answer Stage */}
-      <div className="py-6 sm:py-8 space-y-5">
+      <div className="pt-1 pb-2 space-y-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-[var(--bd)]/75">
-          <p className="font-soft text-base sm:text-lg font-medium text-[var(--tx)]">
+          <p className="font-display text-lg sm:text-[1.35rem] font-normal text-[var(--tx)] leading-snug">
             “{prompt}”
           </p>
           <span className="text-xs font-medium tabular-nums text-[var(--mut)] shrink-0">

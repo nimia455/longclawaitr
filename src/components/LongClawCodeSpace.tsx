@@ -260,6 +260,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
   const [editorFindOpen, setEditorFindOpen] = useState(false);
   const [editorFindQuery, setEditorFindQuery] = useState('');
   const [editorMatchIdx, setEditorMatchIdx] = useState(0);
+  const [cursorPos, setCursorPos] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
 
   // Refs
   const abortRef = useRef<AbortController | null>(null);
@@ -315,6 +316,33 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
       }
     };
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable;
+        if (e.key === '1') {
+          e.preventDefault();
+          setFullscreenPreview(false);
+          setRightView('preview');
+          return;
+        }
+        if (e.key === '2') {
+          e.preventDefault();
+          setFullscreenPreview(false);
+          setRightView('split');
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          setFullscreenPreview(false);
+          setRightView('code');
+          return;
+        }
+        if (e.key.toLowerCase() === 'b' && !isEditable && !fullscreenPreview) {
+          e.preventDefault();
+          setChatPanelOpen((v) => !v);
+          return;
+        }
+      }
       if (e.key === 'Escape') {
         if (fullscreenPreview) setFullscreenPreview(false);
         else if (projectsMenuOpen) setProjectsMenuOpen(false);
@@ -979,8 +1007,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
     }
   };
 
-  const handleAddFile = () => {
-    const clean = newFileName.trim().replace(/^\/+/, '').replace(/\.\.\//g, '');
+  const handleAddFile = (overrideName?: string) => {
+    const raw = typeof overrideName === 'string' ? overrideName : newFileName;
+    const clean = raw.trim().replace(/^\/+/, '').replace(/\.\.\//g, '');
     if (!clean || !activeProject) {
       setAddingFile(false);
       return;
@@ -1006,6 +1035,19 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
     setSelectedFilePath(clean);
     setAddingFile(false);
     setNewFileName('');
+  };
+
+  const handleDownloadActiveFile = () => {
+    if (!selectedFile) return;
+    downloadStudioFile(selectedFile.path, selectedFile.content, 'text/plain');
+    showToast(isTr ? `${selectedFile.path} indirildi.` : `Downloaded ${selectedFile.path}`);
+  };
+
+  const syncEditorCursor = (el: HTMLTextAreaElement) => {
+    const pos = el.selectionStart ?? 0;
+    const before = el.value.slice(0, pos);
+    const lines = before.split('\n');
+    setCursorPos({ line: lines.length, col: lines[lines.length - 1].length + 1 });
   };
 
   const handleDeleteFile = (path: string) => {
@@ -1338,14 +1380,14 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Studio Top Bar — Minimal Single-Row */}
-      <header className="relative z-30 h-12 px-3.5 sm:px-5 border-b border-[var(--bd)] bg-[var(--bg)] flex items-center justify-between gap-4 shrink-0">
+      {/* Studio Top Bar — Pure Monochrome Single-Row */}
+      <header className="relative z-30 h-13 px-2.5 sm:px-5 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-2 sm:gap-4 shrink-0">
         {/* Left: Back + Sidebar Collapse + Brand + Project Switcher */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 lg:flex-initial">
           <button
             type="button"
             onClick={onBackToChat}
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
             title={isTr ? 'Longclaw Sohbete Dön' : 'Back to Longclaw Chat'}
             aria-label={isTr ? 'Longclaw Sohbete Dön' : 'Back to Longclaw Chat'}
           >
@@ -1356,39 +1398,40 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
             <button
               type="button"
               onClick={() => setChatPanelOpen((v) => !v)}
-              className={`hidden lg:inline-flex w-8 h-8 items-center justify-center rounded-lg transition-colors cursor-pointer shrink-0 ${
+              className={`hidden lg:inline-flex w-8 h-8 items-center justify-center rounded-full transition-colors cursor-pointer shrink-0 ${
                 chatPanelOpen
-                  ? 'text-[var(--tx)] hover:bg-[var(--surf)]'
+                  ? 'text-[var(--tx)] bg-[var(--surf)]/80 hover:bg-[var(--surf)]'
                   : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
               }`}
-              title={chatPanelOpen ? (isTr ? 'Sohbet panelini gizle' : 'Hide chat panel') : (isTr ? 'Sohbet panelini göster' : 'Show chat panel')}
+              title={chatPanelOpen ? (isTr ? 'Sohbet panelini gizle (⌘B)' : 'Hide chat panel (⌘B)') : (isTr ? 'Sohbet panelini göster (⌘B)' : 'Show chat panel (⌘B)')}
               aria-label={chatPanelOpen ? (isTr ? 'Sohbet panelini gizle' : 'Hide chat panel') : (isTr ? 'Sohbet panelini göster' : 'Show chat panel')}
             >
               <PanelLeft className="w-4 h-4" />
             </button>
           )}
 
-          <div className="flex items-center gap-2 shrink-0 select-none pl-1">
+          <div className="hidden md:flex items-center gap-2 shrink-0 select-none pl-1">
             <LongclawLogo className="w-[18px] h-[18px] text-[var(--tx)]" />
-            <span className="font-space font-semibold text-[14px] tracking-[-0.02em] text-[var(--tx)] whitespace-nowrap">
-              LongClaw <span className="text-[var(--code-accent)]">Code</span>
+            <span className="font-display font-medium text-[15px] tracking-[-0.025em] text-[var(--tx)] whitespace-nowrap">
+              LongClaw <span className="text-[var(--mut)] font-normal">Code</span>
             </span>
           </div>
 
-          <span className="hidden sm:inline text-[var(--bd)] shrink-0 px-0.5">/</span>
+          <span className="hidden md:inline text-[var(--bd)] shrink-0 px-0.5">/</span>
 
           {/* Project Switcher Dropdown */}
-          <div ref={projectsMenuRef} className="relative min-w-0">
+          <div ref={projectsMenuRef} className="relative min-w-0 flex-1 md:flex-initial">
             <button
               type="button"
               onClick={() => {
                 setStudioToolsOpen(false);
                 setProjectsMenuOpen((prev) => !prev);
               }}
-              className="h-8 flex items-center gap-2 px-2.5 rounded-lg text-[13px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer max-w-[155px] sm:max-w-[230px]"
+              className="h-8 max-w-full md:max-w-[230px] flex items-center gap-1.5 px-2 sm:px-3 rounded-full text-[12.5px] sm:text-[13px] font-medium text-[var(--tx)] md:text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
             >
-              <span className="truncate">{activeProject?.title}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              <LongclawLogo className="w-4 h-4 text-[var(--tx)] shrink-0 md:hidden" />
+              <span className="truncate min-w-0">{activeProject?.title}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
             </button>
 
             <AnimatePresence>
@@ -1398,18 +1441,18 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
                   transition={{ duration: 0.14 }}
-                  className="surface-3d-elevated absolute left-0 top-full mt-2 w-72 rounded-xl p-2 z-50 space-y-2"
+                  className="surface-3d-elevated fixed sm:absolute left-3 right-3 sm:left-0 sm:right-auto top-14 sm:top-full sm:mt-2 sm:w-72 rounded-2xl p-2 z-50 space-y-2"
                 >
                   <button
                     type="button"
                     onClick={handleCreateNewProject}
-                    className="btn-3d-primary w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium cursor-pointer"
+                    className="btn-3d-primary w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-full text-xs font-medium cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{isTr ? 'Yeni Kod Projesi' : 'New Coding Project'}</span>
                   </button>
 
-                  <div className="max-h-64 overflow-y-auto divide-y divide-[var(--bd)]">
+                  <div className="max-h-64 overflow-y-auto space-y-0.5">
                     {projects.map((p) => {
                       const isCurrent = p.id === activeProject?.id;
                       return (
@@ -1420,7 +1463,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             setPreviewFiles(p.files);
                             setProjectsMenuOpen(false);
                           }}
-                          className={`group flex items-center justify-between gap-2 px-2.5 py-2.5 cursor-pointer transition-colors ${
+                          className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
                             isCurrent
                               ? 'bg-[var(--surf)] text-[var(--tx)] font-semibold'
                               : 'text-[var(--tx)]/85 hover:bg-[var(--surf)]/70'
@@ -1439,7 +1482,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 e.stopPropagation();
                                 handleDeleteProject(p.id);
                               }}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded text-[var(--mut)] hover:text-rose-600 dark:hover:text-rose-400 transition-opacity cursor-pointer"
+                              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--bg)] transition-all cursor-pointer"
                               aria-label={isTr ? 'Projeyi sil' : 'Delete project'}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1455,38 +1498,39 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
           </div>
         </div>
 
-        {/* Center: Flat Underlined View Switcher (No Boxed Segmented Track) */}
-        <nav className="hidden lg:flex items-center gap-7 h-full shrink-0">
+        {/* Center: Crisp Monochrome Pill View Switcher (Desktop) */}
+        <nav className="hidden lg:inline-flex items-center p-0.5 rounded-full bg-[var(--surf)] border border-[var(--bd)]/75 shrink-0">
           {(
             [
-              { id: 'preview' as const, label: isTr ? 'Önizleme' : 'Preview' },
-              { id: 'split' as const, label: isTr ? 'Bölünmüş' : 'Split' },
-              { id: 'code' as const, label: isTr ? 'Kod' : 'Code' },
+              { id: 'preview' as const, label: isTr ? 'Önizleme' : 'Preview', shortcut: '⌘1' },
+              { id: 'split' as const, label: isTr ? 'Bölünmüş' : 'Split', shortcut: '⌘2' },
+              { id: 'code' as const, label: isTr ? 'Kod' : 'Code', shortcut: '⌘3' },
             ]
-          ).map(({ id, label }) => {
+          ).map(({ id, label, shortcut }) => {
             const active = rightView === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setRightView(id)}
-                className={`relative h-full px-1 inline-flex items-center text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
+                title={`${label} (${shortcut})`}
+                className={`h-7 px-3.5 rounded-full inline-flex items-center text-[12.5px] transition-all cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'text-[var(--tx)] font-semibold'
+                    ? 'bg-[var(--tx)] text-[var(--bg)] font-medium'
                     : 'text-[var(--mut)] hover:text-[var(--tx)] font-normal'
                 }`}
               >
                 <span>{label}</span>
-                {active && (
-                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[var(--code-accent)]" />
-                )}
               </button>
             );
           })}
         </nav>
 
-        {/* Mobile Flat View Tabs */}
-        <nav className="flex lg:hidden items-center gap-5 h-full shrink-0">
+        {/* Mobile Compact Monochrome Pill View Tabs (Always Visible) */}
+        <nav
+          aria-label={isTr ? 'Stüdyo görünümü' : 'Studio view'}
+          className="inline-flex lg:hidden items-center p-0.5 rounded-full bg-[var(--surf)] border border-[var(--bd)]/75 shrink-0"
+        >
           {(
             [
               { id: 'chat' as const, label: isTr ? 'Sohbet' : 'Chat', Icon: MessageSquare },
@@ -1500,29 +1544,30 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setMobileTab(id)}
-                className={`relative h-full px-1 inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                  active ? 'text-[var(--tx)] font-semibold' : 'text-[var(--mut)]'
+                title={label}
+                aria-label={label}
+                className={`h-7 w-8 sm:w-auto sm:px-2.5 rounded-full inline-flex items-center justify-center gap-1.5 text-xs transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[var(--tx)] text-[var(--bg)] font-medium'
+                    : 'text-[var(--mut)] hover:text-[var(--tx)]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{label}</span>
-                {active && (
-                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[var(--code-accent)]" />
-                )}
               </button>
             );
           })}
         </nav>
 
         {/* Right: Single Click-to-Open Studio Tools Popover */}
-        <div ref={studioToolsRef} className="relative flex items-center gap-2 shrink-0">
+        <div ref={studioToolsRef} className="relative flex items-center shrink-0">
           <button
             type="button"
             onClick={() => {
               setProjectsMenuOpen(false);
               setStudioToolsOpen((prev) => !prev);
             }}
-            className={`h-8 px-3 inline-flex items-center gap-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+            className={`h-8 w-8 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
               studioToolsOpen
                 ? 'bg-[var(--surf)] text-[var(--tx)]'
                 : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -1541,7 +1586,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
                 transition={{ duration: 0.14 }}
-                className="surface-3d-elevated absolute right-0 top-full mt-2 w-64 rounded-xl p-2.5 z-50 divide-y divide-[var(--bd)]"
+                className="surface-3d-elevated absolute right-0 top-full mt-2 w-64 rounded-2xl p-2.5 z-50 divide-y divide-[var(--bd)]"
               >
                 {/* Viewport Switcher Section */}
                 {rightView !== 'code' && hasFiles && (
@@ -1698,7 +1743,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
             {activeProject?.messages.length === 0 && !isGenerating ? (
               <div className="py-4 space-y-6">
                 <div className="space-y-2.5">
-                  <h1 className="font-display text-[1.9rem] leading-[1.12] tracking-[-0.025em] text-[var(--tx)]">
+                  <h1 className="font-display font-normal text-[2rem] leading-[1.1] tracking-[-0.03em] text-[var(--tx)]">
                     {isTr ? 'Ne inşa edelim?' : 'What should we build?'}
                   </h1>
                   <p className="text-[13.5px] leading-relaxed text-[var(--mut)]">
@@ -1708,22 +1753,22 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   </p>
                 </div>
 
-                {/* Flat Hairline Starter List on Mobile */}
-                <div className="lg:hidden border-t border-[var(--bd)] divide-y divide-[var(--bd)]">
+                {/* Soft Monochrome Starter Cards on Mobile */}
+                <div className="lg:hidden space-y-2">
                   {blueprints.slice(0, 4).map((bp) => (
                     <button
                       key={bp.id}
                       type="button"
                       onClick={() => void handleGenerate(bp.prompt)}
-                      className="group w-full text-left py-3.5 flex items-center justify-between gap-3 hover:opacity-75 transition-opacity cursor-pointer"
+                      className="group w-full text-left p-3.5 rounded-2xl border border-[var(--bd)]/80 bg-[var(--surf)]/45 hover:bg-[var(--surf)] flex items-center justify-between gap-3 transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
                         <p className="text-[13.5px] font-medium text-[var(--tx)] truncate">
                           {bp.title}
                         </p>
-                        <p className="text-[11.5px] text-[var(--editorial-accent)] mt-0.5">{bp.category}</p>
+                        <p className="text-[11.5px] text-[var(--mut)] mt-0.5">{bp.category}</p>
                       </div>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] shrink-0" />
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] shrink-0 transition-colors" />
                     </button>
                   ))}
                 </div>
@@ -1741,12 +1786,12 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 key={img.id}
                                 src={img.dataUrl}
                                 alt={img.name}
-                                className="w-16 h-16 object-cover rounded-lg border border-[var(--bd)]"
+                                className="w-16 h-16 object-cover rounded-xl border border-[var(--bd)]"
                               />
                             ))}
                           </div>
                         )}
-                        <div className="bubble-3d-user max-w-[92%] px-3.5 py-2.5 rounded-xl text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
+                        <div className="bubble-3d-user max-w-[92%] px-4 py-2.5 rounded-[20px] text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
                           {msg.content}
                         </div>
                       </div>
@@ -1776,7 +1821,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                               }
                               className="inline-flex items-center gap-1.5 py-1 text-[var(--mut)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                             >
-                              <ReasoningIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                              <ReasoningIcon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
                               <span className="font-medium tabular-nums">
                                 {isTr
                                   ? msg.thinkingDurationSec
@@ -1831,7 +1876,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                   'build'
                                 );
                               }}
-                              className="btn-3d-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium cursor-pointer"
+                              className="btn-3d-primary inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium cursor-pointer"
                             >
                               <Hammer className="w-3.5 h-3.5" />
                               <span>{isTr ? 'Bu planı inşa et' : 'Build this plan'}</span>
@@ -1839,9 +1884,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           </div>
                         )}
 
-                        {/* Flat Hairline Changed Files List (No Box Wrapper) */}
+                        {/* Monochrome Changed Files List */}
                         {msg.changedFiles && msg.changedFiles.length > 0 && (
-                          <div className="border-t border-[var(--bd)] divide-y divide-[var(--bd)]">
+                          <div className="border-t border-[var(--bd)] divide-y divide-[var(--bd)]/70">
                             {msg.changedFiles.map((filePath) => (
                               <button
                                 key={filePath}
@@ -1851,10 +1896,10 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                   if (rightView === 'preview') setRightView('split');
                                   setMobileTab('code');
                                 }}
-                                className="w-full flex items-center justify-between gap-3 py-2.5 text-left text-xs hover:bg-[var(--surf)] px-2 -mx-2 rounded-md transition-colors cursor-pointer"
+                                className="w-full flex items-center justify-between gap-3 py-2.5 text-left text-xs hover:bg-[var(--surf)] px-2.5 -mx-2.5 rounded-xl transition-colors cursor-pointer"
                               >
                                 <span className="inline-flex items-center gap-2 min-w-0 font-mono text-[12px] text-[var(--tx)]">
-                                  <FileCode2 className="w-3.5 h-3.5 text-[var(--code-accent)] shrink-0" />
+                                  <FileCode2 className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
                                   <span className="truncate">{filePath}</span>
                                 </span>
                                 <span className="text-[11px] text-[var(--mut)] shrink-0">
@@ -1869,7 +1914,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   </div>
                 ))}
 
-                {/* Live Streaming Thinking + Building Block (Flat Monochrome) */}
+                {/* Live Streaming Thinking + Building Block (Pure Monochrome) */}
                 {isGenerating && (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs text-[var(--mut)]">
@@ -1886,7 +1931,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                         }}
                         className="inline-flex items-center gap-2 py-1 text-xs text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer"
                       >
-                        <ReasoningIcon className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                        <ReasoningIcon className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
                         <span
                           className={`font-medium tabular-nums ${
                             thinkingFinishedSec === null ? 'animate-shimmer text-[var(--tx)]' : ''
@@ -1914,11 +1959,11 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
 
                       {thinkingFinishedSec === null && (
                         <div
-                          className="w-28 h-[1.5px] bg-[var(--bd)] overflow-hidden relative"
+                          className="w-28 h-[1.5px] bg-[var(--bd)] overflow-hidden relative rounded-full"
                           aria-hidden="true"
                         >
                           <motion.span
-                            className="absolute inset-y-0 left-0 w-1/2 bg-[var(--editorial-accent)]"
+                            className="absolute inset-y-0 left-0 w-1/2 bg-[var(--tx)]"
                             initial={{ x: '-100%' }}
                             animate={{ x: '220%' }}
                             transition={{
@@ -1943,7 +1988,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                     {(thinkingFinishedSec !== null || streamingActiveFile || streamingSummary) && (
                       <div className="space-y-2 pt-0.5">
                         <div className="flex items-center gap-2 text-xs">
-                          <Loader2 className="w-3.5 h-3.5 text-[var(--code-accent)] animate-spin shrink-0" />
+                          <Loader2 className="w-3.5 h-3.5 text-[var(--tx)] animate-spin shrink-0" />
                           <span className="font-medium text-[var(--tx)] animate-shimmer">
                             {streamingActiveFile
                               ? isTr
@@ -1981,9 +2026,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
             )}
           </div>
 
-          {/* Slim Monochrome Studio Composer with Click-to-Open Mode/Depth & Quick Suggestions */}
-          <div className="p-4 border-t border-[var(--bd)] bg-[var(--bg)] shrink-0">
-            <div className="composer-3d rounded-xl px-3.5 pt-3 pb-2.5 space-y-2.5">
+          {/* Slim Pure Monochrome Studio Composer */}
+          <div className="p-4 border-t border-[var(--bd)]/80 bg-[var(--bg)] shrink-0">
+            <div className="composer-3d rounded-[22px] px-4 pt-3.5 pb-2.5 space-y-2.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1998,7 +2043,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   {attachedImages.map((img) => (
                     <div
                       key={img.id}
-                      className="relative w-11 h-11 rounded-md overflow-hidden border border-[var(--bd)]"
+                      className="relative w-11 h-11 rounded-xl overflow-hidden border border-[var(--bd)]"
                     >
                       <img src={img.dataUrl} alt={img.name} className="w-full h-full object-cover" />
                       <button
@@ -2017,9 +2062,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
 
               {selectedElement && (
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--bd)] text-[11.5px]">
-                  <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--editorial-accent)] font-mono">
+                  <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--tx)] font-mono">
                     <MousePointerClick className="w-3 h-3 shrink-0" />
-                    <span className="truncate font-medium">&lt;{selectedElement.label}&gt;</span>
+                    <span className="truncate font-semibold">&lt;{selectedElement.label}&gt;</span>
                     {selectedElement.text && (
                       <span className="font-sans text-[var(--mut)] truncate">
                         “{selectedElement.text.slice(0, 32)}”
@@ -2029,7 +2074,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   <button
                     type="button"
                     onClick={handleClearSelection}
-                    className="p-0.5 rounded text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
+                    className="p-0.5 rounded-full text-[var(--mut)] hover:text-[var(--tx)] cursor-pointer shrink-0"
                     title={isTr ? 'Seçimi kaldır' : 'Clear target element'}
                   >
                     <X className="w-3 h-3" />
@@ -2072,12 +2117,12 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-[var(--tx)] placeholder:text-[var(--mut)] outline-none max-h-[150px]"
               />
 
-              <div className="flex items-center justify-between gap-3 pt-1.5">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                     title={isTr ? 'Görsel ekle' : 'Attach screenshot'}
                     aria-label={isTr ? 'Görsel ekle' : 'Attach image'}
                   >
@@ -2092,7 +2137,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                         setQuickActionsOpen(false);
                         setComposerOptionsOpen((v) => !v);
                       }}
-                      className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[12px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer whitespace-nowrap"
+                      className="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-[12px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                       <span>
@@ -2118,9 +2163,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
                           transition={{ duration: 0.14 }}
-                          className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-56 rounded-xl p-2 z-50 divide-y divide-[var(--bd)]"
+                          className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-56 rounded-2xl p-2 z-50 divide-y divide-[var(--bd)]"
                         >
-                          <div className="pb-2 space-y-1">
+                          <div className="pb-2 space-y-0.5">
                             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--mut)]">
                               {isTr ? 'Çalışma modu' : 'Mode'}
                             </div>
@@ -2134,20 +2179,20 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 key={id}
                                 type="button"
                                 onClick={() => setStudioAction(id)}
-                                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                                className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                               >
                                 <span className="inline-flex items-center gap-2.5">
                                   <Icon className="w-3.5 h-3.5 text-[var(--mut)]" />
                                   <span>{label}</span>
                                 </span>
                                 {studioAction === id && (
-                                  <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
+                                  <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                                 )}
                               </button>
                             ))}
                           </div>
 
-                          <div className="pt-2 space-y-1">
+                          <div className="pt-2 space-y-0.5">
                             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--mut)]">
                               {isTr ? 'Derinlik' : 'Depth'}
                             </div>
@@ -2167,14 +2212,14 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                   setCodeDepth(id);
                                   setComposerOptionsOpen(false);
                                 }}
-                                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                                className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                               >
                                 <span className="inline-flex items-center gap-2.5">
                                   <Icon className="w-3.5 h-3.5 text-[var(--mut)]" />
                                   <span>{label}</span>
                                 </span>
                                 {codeDepth === id && (
-                                  <Check className="w-3.5 h-3.5 text-[var(--editorial-accent)]" />
+                                  <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                                 )}
                               </button>
                             ))}
@@ -2193,7 +2238,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           setComposerOptionsOpen(false);
                           setQuickActionsOpen((v) => !v);
                         }}
-                        className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[12px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer whitespace-nowrap"
+                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-[12px] font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer whitespace-nowrap"
                         title={isTr ? 'Hızlı iyileştirmeler' : 'Quick actions'}
                       >
                         <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -2207,7 +2252,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             animate={{ opacity: 1, y: 0 }}
                             exit={prefersReducedMotion ? undefined : { opacity: 0, y: 3 }}
                             transition={{ duration: 0.14 }}
-                            className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-56 rounded-xl p-1.5 z-50 divide-y divide-[var(--bd)]"
+                            className="surface-3d-elevated absolute left-0 bottom-full mb-2 w-56 rounded-2xl p-1.5 z-50 space-y-0.5"
                           >
                             {quickIteratePrompts.map((q) => (
                               <button
@@ -2217,7 +2262,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                   setQuickActionsOpen(false);
                                   void handleGenerate(q.prompt, 'build');
                                 }}
-                                className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs text-[var(--tx)] hover:bg-[var(--surf)] rounded-lg transition-colors cursor-pointer"
+                                className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs text-[var(--tx)] hover:bg-[var(--surf)] rounded-xl transition-colors cursor-pointer"
                               >
                                 <span>{q.label}</span>
                                 <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] shrink-0" />
@@ -2234,7 +2279,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   <button
                     type="button"
                     onClick={handleStopGeneration}
-                    className="btn-3d-primary w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer shrink-0"
+                    className="btn-3d-primary w-8 h-8 inline-flex items-center justify-center rounded-full cursor-pointer shrink-0"
                     title={isTr ? 'Durdur' : 'Stop'}
                     aria-label={isTr ? 'Durdur' : 'Stop'}
                   >
@@ -2245,7 +2290,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                     type="button"
                     disabled={!promptInput.trim() && attachedImages.length === 0}
                     onClick={() => void handleGenerate()}
-                    className="btn-3d-primary w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="btn-3d-primary w-8 h-8 inline-flex items-center justify-center rounded-full cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed"
                     title={isTr ? 'Oluştur' : 'Build'}
                     aria-label={isTr ? 'Oluştur' : 'Build'}
                   >
@@ -2281,8 +2326,8 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                       : 'hidden'
               } min-h-0 flex-col bg-[var(--bg)]`}
             >
-              {/* Flat File Tab Strip */}
-              <div className="h-11 px-4 border-b border-[var(--bd)] bg-[var(--bg)] flex items-center justify-between gap-3 shrink-0">
+              {/* Flat Monochrome File Tab Strip */}
+              <div className="h-11 px-4 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-4 overflow-x-auto no-scrollbar min-w-0 flex-1 h-full">
                   {activeProject?.files.map((f) => {
                     const active = f.path === selectedFile?.path;
@@ -2291,7 +2336,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                         key={f.path}
                         className={`relative group inline-flex items-center gap-2 h-full px-0.5 text-xs font-mono transition-colors shrink-0 ${
                           active
-                            ? 'text-[var(--tx)] font-medium'
+                            ? 'text-[var(--tx)] font-semibold'
                             : 'text-[var(--mut)] hover:text-[var(--tx)]'
                         }`}
                       >
@@ -2306,42 +2351,63 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteFile(f.path)}
-                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-[var(--mut)] hover:text-[var(--tx)] transition-opacity cursor-pointer"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded-full text-[var(--mut)] hover:text-[var(--tx)] transition-opacity cursor-pointer"
                             aria-label={`Delete ${f.path}`}
                           >
                             <X className="w-3 h-3" />
                           </button>
                         )}
                         {active && (
-                          <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[var(--code-accent)]" />
+                          <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[var(--tx)] rounded-full" />
                         )}
                       </div>
                     );
                   })}
 
                   {addingFile ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleAddFile();
-                      }}
-                      className="inline-flex items-center shrink-0"
-                    >
-                      <input
-                        type="text"
-                        autoFocus
-                        value={newFileName}
-                        onChange={(e) => setNewFileName(e.target.value)}
-                        onBlur={handleAddFile}
-                        placeholder="utils.js"
-                        className="w-28 px-2.5 py-1 rounded-md bg-[var(--surf)] border border-[var(--bd)] text-xs font-mono text-[var(--tx)] outline-none"
-                      />
-                    </form>
+                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleAddFile();
+                        }}
+                        className="inline-flex items-center shrink-0"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={newFileName}
+                          onChange={(e) => setNewFileName(e.target.value)}
+                          onBlur={() => {
+                            if (newFileName.trim()) handleAddFile();
+                            else setAddingFile(false);
+                          }}
+                          placeholder="utils.js"
+                          className="w-28 px-2.5 py-1 rounded-full bg-[var(--surf)] border border-[var(--bd)] text-xs font-mono text-[var(--tx)] outline-none"
+                        />
+                      </form>
+                      {['style.css', 'app.js', 'data.json']
+                        .filter((tpl) => !activeProject?.files.some((f) => f.path.toLowerCase() === tpl))
+                        .slice(0, 2)
+                        .map((tpl) => (
+                          <button
+                            key={tpl}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleAddFile(tpl);
+                            }}
+                            className="px-2 py-0.5 rounded-full border border-[var(--bd)] text-[10.5px] font-mono text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                          >
+                            +{tpl}
+                          </button>
+                        ))}
+                    </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setAddingFile(true)}
-                      className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                       title={isTr ? 'Yeni dosya ekle' : 'New file'}
                       aria-label={isTr ? 'Yeni dosya ekle' : 'New file'}
                     >
@@ -2351,10 +2417,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 </div>
 
                 {selectedFile && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[var(--mut)] pr-1">
-                      {lineCount}L
-                    </span>
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -2364,9 +2427,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           return next;
                         });
                       }}
-                      className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                      className={`w-7 h-7 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                         editorFindOpen
-                          ? 'bg-[var(--surf)] text-[var(--tx)]'
+                          ? 'bg-[var(--tx)] text-[var(--bg)]'
                           : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                       }`}
                       title={isTr ? 'Dosyada ara (Ctrl+F)' : 'Find in file (Ctrl+F)'}
@@ -2377,14 +2440,22 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopyActiveFile()}
-                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                       title={isTr ? 'Dosyayı kopyala' : 'Copy file'}
                     >
                       {copiedFile ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadActiveFile}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                      title={isTr ? 'Dosyayı indir' : 'Download file'}
+                    >
+                      <Download className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
@@ -2451,34 +2522,54 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 </div>
               )}
 
-              {/* Editable Monospace Code Surface with Synced Line-Number Gutter */}
+              {/* Editable Monospace Code Surface with Synced Line-Number Gutter + Studio Status Bar */}
               {selectedFile ? (
-                <div className="flex-1 min-h-0 flex overflow-hidden bg-[var(--bg)]">
-                  <div
-                    ref={codeGutterRef}
-                    aria-hidden="true"
-                    className="hidden sm:block w-11 py-5 pr-2.5 pl-2 border-r border-[var(--bd-subtle)] text-right font-mono text-[11.5px] leading-[1.7] text-[var(--mut)]/55 select-none overflow-hidden shrink-0 tabular-nums"
-                  >
-                    {Array.from({ length: Math.max(1, lineCount) }, (_, idx) => (
-                      <div key={idx}>{idx + 1}</div>
-                    ))}
+                <>
+                  <div className="flex-1 min-h-0 flex overflow-hidden bg-[var(--bg)]">
+                    <div
+                      ref={codeGutterRef}
+                      aria-hidden="true"
+                      className="hidden sm:block w-11 py-5 pr-2.5 pl-2 border-r border-[var(--bd-subtle)] text-right font-mono text-[11.5px] leading-[1.7] text-[var(--mut)]/55 select-none overflow-hidden shrink-0 tabular-nums"
+                    >
+                      {Array.from({ length: Math.max(1, lineCount) }, (_, idx) => (
+                        <div key={idx}>{idx + 1}</div>
+                      ))}
+                    </div>
+                    <textarea
+                      ref={codeTextareaRef}
+                      value={selectedFile.content}
+                      onChange={(e) => {
+                        handleFileContentChange(e.target.value);
+                        syncEditorCursor(e.currentTarget);
+                      }}
+                      onKeyDown={handleEditorKeyDown}
+                      onKeyUp={(e) => syncEditorCursor(e.currentTarget)}
+                      onClick={(e) => syncEditorCursor(e.currentTarget)}
+                      onSelect={(e) => syncEditorCursor(e.currentTarget)}
+                      onScroll={(e) => {
+                        if (codeGutterRef.current) {
+                          codeGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                        }
+                      }}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      className="flex-1 w-full h-full resize-none bg-transparent py-5 px-4 font-mono text-[12.5px] leading-[1.7] text-[var(--tx)] outline-none overflow-auto whitespace-pre"
+                    />
                   </div>
-                  <textarea
-                    ref={codeTextareaRef}
-                    value={selectedFile.content}
-                    onChange={(e) => handleFileContentChange(e.target.value)}
-                    onKeyDown={handleEditorKeyDown}
-                    onScroll={(e) => {
-                      if (codeGutterRef.current) {
-                        codeGutterRef.current.scrollTop = e.currentTarget.scrollTop;
-                      }
-                    }}
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    className="flex-1 w-full h-full resize-none bg-transparent py-5 px-4 font-mono text-[12.5px] leading-[1.7] text-[var(--tx)] outline-none overflow-auto whitespace-pre"
-                  />
-                </div>
+                  <div className="h-8 px-4 border-t border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-3 text-[11px] font-mono text-[var(--mut)] shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0 truncate">
+                      <span className="text-[var(--tx)] truncate">{selectedFile.path}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="uppercase">{selectedFile.language}</span>
+                    </div>
+                    <div className="flex items-center gap-3 tabular-nums shrink-0">
+                      <span>Ln {cursorPos.line}, Col {cursorPos.col}</span>
+                      <span>{lineCount} {isTr ? 'satır' : 'lines'}</span>
+                      <span className="hidden sm:inline">{selectedFile.content.length.toLocaleString()} ch</span>
+                    </div>
+                  </div>
+                </>
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2 text-[var(--mut)]">
                   <FolderOpen className="w-5 h-5 opacity-50" />
@@ -2507,14 +2598,14 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
               } min-w-0 min-h-0 flex-col overflow-hidden bg-[var(--bg)]`}
             >
               {!hasFiles ? (
-                /* Flat, Airy Hairline Blueprint Launchpad (No Boxed Cards) */
+                /* Airy Monochrome Blueprint Launchpad */
                 <div className="flex-1 overflow-y-auto px-6 py-10 sm:px-12 sm:py-14 flex items-center justify-center">
                   <div className="w-full max-w-2xl space-y-8">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--code-accent)]">
+                    <div className="space-y-2.5">
+                      <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[var(--mut)]">
                         {isTr ? 'LongClaw Code Stüdyo' : 'LongClaw Code Studio'}
                       </p>
-                      <h2 className="font-display text-2xl sm:text-[2rem] leading-[1.12] tracking-[-0.025em] text-[var(--tx)]">
+                      <h2 className="font-display font-normal text-2xl sm:text-[2.15rem] leading-[1.1] tracking-[-0.03em] text-[var(--tx)]">
                         {isTr
                           ? 'Tek tıkla başla veya kendi fikrini yaz'
                           : 'Start from a blueprint or build anything'}
@@ -2526,27 +2617,25 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-[var(--bd)]">
-                      {blueprints.map((bp, idx) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {blueprints.map((bp) => (
                         <button
                           key={bp.id}
                           type="button"
                           disabled={isGenerating}
                           onClick={() => void handleGenerate(bp.prompt)}
-                          className={`group text-left py-5 px-2 sm:px-4 border-b border-[var(--bd)] ${
-                            idx % 2 === 0 ? 'sm:border-r sm:border-[var(--bd)]' : ''
-                          } hover:bg-[var(--surf)] transition-colors cursor-pointer disabled:opacity-45`}
+                          className="group text-left p-5 rounded-2xl border border-[var(--bd)]/80 bg-[var(--surf)]/45 hover:bg-[var(--surf)] hover:border-[var(--tx)]/25 transition-all cursor-pointer disabled:opacity-45"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-medium text-[var(--editorial-accent)]">
+                            <span className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--mut)]">
                               {bp.category}
                             </span>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--editorial-accent)] transition-colors" />
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--mut)] group-hover:text-[var(--tx)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                           </div>
-                          <h3 className="text-[14px] font-semibold text-[var(--tx)] mt-1.5">
+                          <h3 className="text-[14.5px] font-medium text-[var(--tx)] mt-2">
                             {bp.title}
                           </h3>
-                          <p className="text-[12.5px] text-[var(--mut)] mt-1 leading-relaxed">
+                          <p className="text-[12.5px] text-[var(--mut)] mt-1.5 leading-relaxed">
                             {bp.description}
                           </p>
                         </button>
@@ -2556,16 +2645,16 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                 </div>
               ) : (
                 <>
-                  {/* Minimal Unboxed Preview Bar */}
-                  <div className="h-11 px-3.5 sm:px-4 border-b border-[var(--bd)] bg-[var(--bg)] flex items-center justify-between gap-4 shrink-0">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {/* Sharp Monochrome Preview Bar with Direct Viewport Switcher */}
+                  <div className="h-11 px-3.5 sm:px-4 border-b border-[var(--bd)]/80 bg-[var(--bg)] flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={() => {
                           setPreviewFiles(activeProject.files);
                           setRunCounter((n) => n + 1);
                         }}
-                        className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                         title={isTr ? 'Önizlemeyi yeniden yükle' : 'Reload preview'}
                       >
                         <RotateCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
@@ -2575,12 +2664,12 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${
                             errorEntries.length > 0
-                              ? 'bg-rose-500'
+                              ? 'bg-[var(--tx)] ring-2 ring-[var(--tx)]/25'
                               : isGenerating
-                                ? 'bg-amber-500 animate-pulse'
+                                ? 'bg-[var(--tx)]/60 animate-pulse'
                                 : inspectMode
-                                  ? 'bg-[var(--editorial-accent)]'
-                                  : 'bg-emerald-500'
+                                  ? 'bg-[var(--tx)] ring-2 ring-[var(--tx)]/20'
+                                  : 'bg-[var(--tx)]/80'
                           }`}
                           aria-hidden="true"
                         />
@@ -2594,7 +2683,36 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Direct 1-Click Viewport Switcher */}
+                      <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-[var(--surf)] border border-[var(--bd)]/75 shrink-0">
+                        {(
+                          [
+                            { id: 'desktop' as const, label: isTr ? 'Masaüstü' : 'Desktop', Icon: Monitor },
+                            { id: 'tablet' as const, label: 'Tablet', Icon: Tablet },
+                            { id: 'mobile' as const, label: isTr ? 'Mobil' : 'Mobile', Icon: Smartphone },
+                          ]
+                        ).map(({ id, label, Icon }) => {
+                          const active = viewport === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setViewport(id)}
+                              title={label}
+                              aria-label={label}
+                              className={`w-6.5 h-6.5 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[var(--tx)] text-[var(--bg)]'
+                                  : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                              }`}
+                            >
+                              <Icon className="w-3 h-3" />
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       {/* Minimal Inline Click-to-Edit Inspector Trigger */}
                       <button
                         type="button"
@@ -2605,9 +2723,9 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             return next;
                           });
                         }}
-                        className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        className={`h-7 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           inspectMode
-                            ? 'bg-[var(--editorial-accent-soft)] text-[var(--editorial-accent)]'
+                            ? 'bg-[var(--tx)] text-[var(--bg)]'
                             : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
                         }`}
                         title={
@@ -2629,17 +2747,27 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           type="button"
                           onClick={handleFixPreviewError}
                           disabled={isGenerating}
-                          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-45"
+                          className="h-7 px-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 text-xs font-medium transition-opacity cursor-pointer disabled:opacity-45"
                         >
-                          <Wrench className="w-3.5 h-3.5" />
+                          <Wrench className="w-3 h-3" />
                           <span>{isTr ? 'Hatayı Düzelt' : 'Fix Error'}</span>
                         </button>
                       )}
 
                       <button
                         type="button"
+                        onClick={handleExportHtml}
+                        className="hidden sm:inline-flex w-7 h-7 items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                        title={isTr ? 'HTML olarak indir' : 'Export standalone HTML'}
+                        aria-label={isTr ? 'HTML olarak indir' : 'Export standalone HTML'}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setFullscreenPreview((prev) => !prev)}
-                        className="hidden lg:inline-flex w-8 h-8 items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                        className="hidden lg:inline-flex w-7 h-7 items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                         title={
                           fullscreenPreview
                             ? isTr
@@ -2673,7 +2801,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           {/* Primary Inspector Row: Element Badge + Inline AI Edit + Minimal Triggers */}
                           <div className="flex flex-wrap items-center gap-3">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono text-[11.5px] font-semibold text-[var(--editorial-accent)] truncate max-w-[170px]">
+                              <span className="font-mono text-[11.5px] font-semibold text-[var(--tx)] bg-[var(--surf)] px-2 py-0.5 rounded-full truncate max-w-[170px]">
                                 &lt;{selectedElement.label}&gt;
                               </span>
                               <span className="text-[11px] font-mono tabular-nums text-[var(--mut)] shrink-0">
@@ -2683,7 +2811,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => postToPreview({ type: 'select-parent' })}
-                                  className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                                   title={isTr ? 'Üst öğeyi seç' : 'Select parent element'}
                                   aria-label={isTr ? 'Üst öğeyi seç' : 'Select parent element'}
                                 >
@@ -2698,7 +2826,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 e.preventDefault();
                                 handleRunElementAiPrompt();
                               }}
-                              className="flex-1 min-w-[180px] flex items-center gap-2 border-b border-[var(--bd)] focus-within:border-[var(--editorial-accent)] pb-0.5 transition-colors"
+                              className="flex-1 min-w-[180px] flex items-center gap-2 border-b border-[var(--bd)] focus-within:border-[var(--tx)] pb-0.5 transition-colors"
                             >
                               <input
                                 ref={inspectorInputRef}
@@ -2716,7 +2844,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                               <button
                                 type="submit"
                                 disabled={isGenerating || (!elementPrompt.trim() && !hasPendingElementTweaks)}
-                                className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11.5px] font-medium text-[var(--editorial-accent)] hover:bg-[var(--editorial-accent-soft)] disabled:opacity-35 transition-colors cursor-pointer shrink-0"
+                                className="h-7 px-3 inline-flex items-center gap-1.5 rounded-full text-[11.5px] font-medium bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 disabled:opacity-35 transition-opacity cursor-pointer shrink-0"
                               >
                                 <Sparkles className="w-3 h-3" />
                                 <span>{isTr ? 'Uygula' : 'Apply'}</span>
@@ -2724,11 +2852,11 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             </form>
 
                             {/* Minimal Inline Actions */}
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setStyleTweaksOpen((v) => !v)}
-                                className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                                   styleTweaksOpen || hasPendingElementTweaks
                                     ? 'bg-[var(--surf)] text-[var(--tx)]'
                                     : 'text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)]'
@@ -2742,7 +2870,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                               <button
                                 type="button"
                                 onClick={handleJumpToElementCode}
-                                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                                className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                                 title={isTr ? 'Kaynak koda git' : 'Jump to source code'}
                               >
                                 <Code2 className="w-3.5 h-3.5" />
@@ -2752,7 +2880,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                               <button
                                 type="button"
                                 onClick={handleClearSelection}
-                                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                                className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                                 title={isTr ? 'Seçimi kapat' : 'Clear selection'}
                                 aria-label={isTr ? 'Seçimi kapat' : 'Clear selection'}
                               >
@@ -2889,7 +3017,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                   type="button"
                                   disabled={isGenerating}
                                   onClick={handleSaveElementTweaks}
-                                  className="btn-3d-primary ml-auto h-7 px-3 inline-flex items-center gap-1.5 rounded-lg text-[11.5px] font-medium cursor-pointer disabled:opacity-45"
+                                  className="btn-3d-primary ml-auto h-7 px-3.5 inline-flex items-center gap-1.5 rounded-full text-[11.5px] font-medium cursor-pointer disabled:opacity-45"
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                   <span>{isTr ? 'Koda kaydet' : 'Save to code'}</span>
@@ -2905,15 +3033,15 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   {/* Full-Bleed Sandboxed Preview Canvas */}
                   <div
                     className={`flex-1 min-h-0 flex items-center justify-center overflow-auto relative ${
-                      viewport === 'desktop' ? 'p-0 bg-[var(--bg)]' : 'p-4 bg-[var(--surf)]'
+                      viewport === 'desktop' ? 'p-0 bg-[var(--bg)]' : 'p-5 bg-[var(--surf)]/65'
                     }`}
                   >
                     <div
                       className={`h-full transition-all duration-200 bg-white overflow-hidden ${
                         viewport === 'mobile'
-                          ? 'w-[390px] max-w-full rounded-xl border border-[var(--bd)]'
+                          ? 'w-[390px] max-w-full rounded-[24px] border border-[var(--bd)] shadow-sm'
                           : viewport === 'tablet'
-                            ? 'w-[768px] max-w-full rounded-xl border border-[var(--bd)]'
+                            ? 'w-[768px] max-w-full rounded-[24px] border border-[var(--bd)] shadow-sm'
                             : 'w-full border-0'
                       }`}
                     >
@@ -2930,8 +3058,8 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
 
                     {/* Minimal Monochrome Generating Status */}
                     {isGenerating && (
-                      <div className="surface-3d-elevated absolute bottom-5 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-[var(--tx)] pointer-events-none">
-                        <Loader2 className="w-3.5 h-3.5 text-[var(--code-accent)] animate-spin" />
+                      <div className="surface-3d-elevated absolute bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-[var(--tx)] pointer-events-none">
+                        <Loader2 className="w-3.5 h-3.5 text-[var(--tx)] animate-spin" />
                         <span>
                           {streamingActiveFile
                             ? isTr
@@ -2946,13 +3074,13 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                   </div>
 
                   {/* Collapsed-by-Default Interactive Live Console Drawer */}
-                  <div className="border-t border-[var(--bd)] bg-[var(--bg)] shrink-0">
+                  <div className="border-t border-[var(--bd)]/80 bg-[var(--bg)] shrink-0">
                     <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
                       <div className="flex items-center gap-3 min-w-0">
                         <button
                           type="button"
                           onClick={() => setConsoleOpen((o) => !o)}
-                          className="h-7 px-2 -ml-2 inline-flex items-center gap-2 rounded-md font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
+                          className="h-7 px-2.5 -ml-2 inline-flex items-center gap-2 rounded-full font-medium text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer shrink-0"
                         >
                           <Terminal className="w-3.5 h-3.5" />
                           <span>{isTr ? 'Konsol' : 'Console'}</span>
@@ -2960,10 +3088,8 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             <span
                               className={`tabular-nums text-[11px] ${
                                 errorEntries.length > 0
-                                  ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                                  : warnEntries.length > 0
-                                    ? 'text-amber-600 dark:text-amber-400 font-medium'
-                                    : 'text-[var(--tx)]'
+                                  ? 'text-[var(--tx)] font-semibold'
+                                  : 'text-[var(--mut)]'
                               }`}
                             >
                               · {consoleLogs.length}
@@ -3018,13 +3144,13 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                       </div>
 
                       {consoleOpen && (
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           {errorEntries.length > 0 && (
                             <button
                               type="button"
                               onClick={handleFixPreviewError}
                               disabled={isGenerating}
-                              className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
+                              className="h-7 px-3 inline-flex items-center gap-1.5 rounded-full text-[11.5px] font-medium bg-[var(--tx)] text-[var(--bg)] hover:opacity-85 transition-opacity cursor-pointer disabled:opacity-40"
                             >
                               <Wrench className="w-3 h-3" />
                               <span className="hidden sm:inline">{isTr ? 'Tümünü Düzelt' : 'Fix all'}</span>
@@ -3034,11 +3160,11 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             <button
                               type="button"
                               onClick={() => void handleCopyConsole()}
-                              className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                              className="w-7 h-7 inline-flex items-center justify-center rounded-full text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                               title={isTr ? 'Konsolu kopyala' : 'Copy console output'}
                             >
                               {copiedConsole ? (
-                                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <Check className="w-3.5 h-3.5 text-[var(--tx)]" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -3048,7 +3174,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                             <button
                               type="button"
                               onClick={() => setConsoleLogs([])}
-                              className="h-7 px-2.5 inline-flex items-center rounded-md text-[11.5px] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
+                              className="h-7 px-2.5 inline-flex items-center rounded-full text-[11.5px] text-[var(--mut)] hover:text-[var(--tx)] hover:bg-[var(--surf)] transition-colors cursor-pointer"
                             >
                               {isTr ? 'Temizle' : 'Clear'}
                             </button>
@@ -3079,27 +3205,27 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                 key={entry.id}
                                 className={`group py-1.5 flex items-start justify-between gap-2 whitespace-pre-wrap break-words ${
                                   entry.level === 'error'
-                                    ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                    ? 'text-[var(--tx)] font-semibold'
                                     : entry.level === 'warn'
-                                      ? 'text-amber-600 dark:text-amber-400'
+                                      ? 'text-[var(--tx)]/80'
                                       : entry.level === 'command'
                                         ? 'text-[var(--tx)]'
                                         : entry.level === 'result'
-                                          ? 'text-[var(--code-accent)]'
+                                          ? 'text-[var(--tx)]/90'
                                           : 'text-[var(--mut)]'
                                 }`}
                               >
                                 <div className="flex items-start gap-2 min-w-0 flex-1">
                                   {entry.level === 'error' ? (
-                                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
+                                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--tx)]" />
                                   ) : entry.level === 'command' ? (
-                                    <ChevronRight className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--editorial-accent)]" />
+                                    <ChevronRight className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--tx)]" />
                                   ) : entry.level === 'result' ? (
                                     <span className="shrink-0 opacity-65 select-none">←</span>
                                   ) : null}
                                   <span className="min-w-0 break-words">
                                     {entry.level === 'error'
-                                      ? entry.text
+                                      ? `[ERR] ${entry.text}`
                                       : entry.level === 'warn'
                                         ? `[WARN] ${entry.text}`
                                         : entry.text}
@@ -3112,7 +3238,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                                       type="button"
                                       disabled={isGenerating}
                                       onClick={() => handleFixSingleError(entry.text)}
-                                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 text-[10.5px] font-sans font-medium text-rose-600 dark:text-rose-400 hover:underline transition-opacity cursor-pointer disabled:opacity-40"
+                                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 text-[10.5px] font-sans font-medium text-[var(--tx)] hover:underline transition-opacity cursor-pointer disabled:opacity-40"
                                     >
                                       <Wrench className="w-2.5 h-2.5" />
                                       <span>{isTr ? 'Düzelt' : 'Fix'}</span>
@@ -3138,7 +3264,7 @@ export const LongClawCodeSpace: React.FC<LongClawCodeSpaceProps> = ({
                           }}
                           className="flex items-center gap-2 px-3 sm:px-4 py-1.5 border-t border-[var(--bd-subtle)] bg-[var(--bg)]"
                         >
-                          <ChevronRight className="w-3.5 h-3.5 text-[var(--editorial-accent)] shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 text-[var(--tx)] shrink-0" />
                           <input
                             type="text"
                             value={consoleCmd}

@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BookOpen, Check, ChevronDown, ChevronUp, FileText, Globe, Sparkles, Telescope } from 'lucide-react';
 import type { DeepResearchStage, DeepResearchSummary } from '../lib/firebase';
 import { Language } from '../lib/i18n';
+import { IconSwap, OdometerNumber, TextMorph } from './HighCraftMotion';
 
 export interface LiveDeepResearchState {
   stage: DeepResearchStage;
@@ -146,9 +147,10 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
               {t.title}
             </span>
             {isLive ? (
-              <span className="text-[12px] text-[var(--mut)] truncate animate-shimmer">
-                {t.stageLabels[currentStage]}
-              </span>
+              <TextMorph
+                text={t.stageLabels[currentStage]}
+                className="text-[12px] text-[var(--mut)] truncate animate-shimmer"
+              />
             ) : metricParts.length > 0 ? (
               <span className="text-[12px] text-[var(--mut)] tabular-nums truncate">
                 {metricParts.join(' · ')}
@@ -158,12 +160,28 @@ export const DeepResearchCard: React.FC<DeepResearchCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 text-[var(--mut)]">
-          {isLive && metricParts.length > 0 && (
-            <span className="hidden sm:inline text-[11px] tabular-nums text-[var(--mut)]">
-              {metricParts.slice(0, 2).join(' · ')}
+          {isLive && (sourceCount > 0 || pagesRead > 0) && (
+            <span className="hidden sm:inline-flex items-baseline gap-1.5 text-[11px] tabular-nums text-[var(--mut)]">
+              {sourceCount > 0 && (
+                <span className="inline-flex items-baseline gap-1">
+                  <OdometerNumber value={sourceCount} />
+                  <span>{t.sourcesUnit}</span>
+                </span>
+              )}
+              {pagesRead > 0 && (
+                <>
+                  {sourceCount > 0 && <span aria-hidden="true">·</span>}
+                  <span className="inline-flex items-baseline gap-1">
+                    <OdometerNumber value={pagesRead} />
+                    <span>{t.pagesUnit}</span>
+                  </span>
+                </>
+              )}
             </span>
           )}
-          {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          <IconSwap iconKey={open ? 'open' : 'closed'}>
+            {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </IconSwap>
         </div>
       </button>
 
